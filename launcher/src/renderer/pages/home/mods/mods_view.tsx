@@ -11,7 +11,7 @@ import type {
   ModSdSync,
   ModsState,
 } from "@dolphin/mods/types";
-import { defaultController } from "@dolphin/mods/types";
+import { defaultController, emissaryCanPlay } from "@dolphin/mods/types";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
@@ -76,6 +76,10 @@ export type ModsViewProps = {
   /** The game's Codes dialog (docs/design/room-codes.md). */
   onCodes?: (build: ModBuild) => void;
   onHost: (build: ModBuild, isPublic: boolean) => void;
+  /** Plays a game alone in EmissaryRecomp (emissaryCanPlay); absent while EmissaryRecomp isn't set up. */
+  onEmissary?: (build: ModBuild) => void;
+  /** What is starting (startingBuildId) is the game in EmissaryRecomp, not a room. */
+  startingEmissary?: boolean;
   /** `discOnly`: the room plays `build`'s disc alone (room_match.ts). */
   onJoin: (build: ModBuild, code: string, discOnly?: boolean) => void;
   /** A room code typed by the public rooms (its game is looked up). */
@@ -171,7 +175,16 @@ export const ModsView = (props: ModsViewProps) => {
       {/* Left: the player's own room while Dolphin runs one, then the public rooms; right: the player's games. */}
       <div className={styles.columns}>
         <div className={styles.column}>
-          {state?.running && (
+          {state?.running && state.emissary && (
+            <section className={styles.section}>
+              <p className={styles.empty}>
+                {Messages.emissaryRunning(
+                  state.builds.find((b) => b.id === state.runningBuildId)?.name ?? Messages.playEmissary(),
+                )}
+              </p>
+            </section>
+          )}
+          {state?.running && !state.emissary && (
             <RoomPanel
               status={status}
               onRequest={(request) => {
@@ -242,6 +255,7 @@ export const ModsView = (props: ModsViewProps) => {
                   build={build}
                   progress={props.hashProgress[build.id]}
                   starting={props.startingBuildId === build.id}
+                  startingEmissary={!!props.startingEmissary}
                   disabled={!!state.running || props.startingBuildId !== null}
                   onEdit={() => props.onEditBuild(build)}
                   onRemove={() => props.onRemoveBuild(build)}
@@ -249,6 +263,7 @@ export const ModsView = (props: ModsViewProps) => {
                   isPublic={hostPublic}
                   onPublicChange={setHostPublic}
                   onHost={() => props.onHost(build, hostPublic)}
+                  onEmissary={props.onEmissary && emissaryCanPlay(build) ? () => props.onEmissary?.(build) : undefined}
                 />
               ))}
             </div>
@@ -795,6 +810,7 @@ const BuildRow = ({
   build,
   progress,
   starting,
+  startingEmissary,
   disabled,
   onEdit,
   onRemove,
@@ -802,6 +818,7 @@ const BuildRow = ({
   isPublic,
   onPublicChange,
   onHost,
+  onEmissary,
 }: {
   build: ModBuild;
   /** Hashing: the share done, null while not known; undefined when not hashing. */
@@ -815,6 +832,9 @@ const BuildRow = ({
   isPublic: boolean;
   onPublicChange: (isPublic: boolean) => void;
   onHost: () => void;
+  /** Plays it alone in EmissaryRecomp; absent when EmissaryRecomp can't (emissaryCanPlay) or isn't set up. */
+  onEmissary?: () => void;
+  startingEmissary: boolean;
 }) => {
   const hashing = progress !== undefined;
   return (
@@ -892,10 +912,19 @@ const BuildRow = ({
               disabled={disabled || hashing}
               onClick={onHost}
             >
-              {starting && !hashing ? Messages.opening() : Messages.host()}
+              {starting && !hashing && !startingEmissary ? Messages.opening() : Messages.host()}
             </Button>
           </span>
         </Tooltip>
+        {onEmissary && (
+          <Tooltip title={Messages.playEmissaryTooltip()}>
+            <span>
+              <Button variant="outlined" size="small" disabled={disabled || hashing} onClick={onEmissary}>
+                {starting && !hashing && startingEmissary ? Messages.openingEmissary() : Messages.playEmissary()}
+              </Button>
+            </span>
+          </Tooltip>
+        )}
         {/* The codes its rooms run, after Host so Host never moves. Not for a mod booted by its launcher (P+'s
             too): the launcher puts its own Gecko code handler where Dolphin's goes, and the mod's codes are in it. */}
         {onCodes && hasRoomCodes(build) && (

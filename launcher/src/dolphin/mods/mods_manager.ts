@@ -63,6 +63,7 @@ import type {
   ModSaveInfo,
   ModsController,
   ModSdCardCheck,
+  ModsEmissaryOptions,
   ModsEvent,
   ModsHostOptions,
   ModsJoinByCodeOptions,
@@ -72,6 +73,7 @@ import type {
   ModsRoomCardsOptions,
   ModsState,
 } from "./types";
+import { emissaryCanPlay } from "./types";
 
 const log = electronLog.scope("dolphin/mods");
 
@@ -233,6 +235,8 @@ export class ModsManager {
   private builtInRefresh: Promise<void> = Promise.resolve();
   /** The game the running room plays. */
   private runningBuildId: string | null = null;
+  /** The running game plays alone in EmissaryRecomp (playWithEmissary), not in a room. */
+  private runningEmissary = false;
   /** The room card's listing fetched last (the SD card question's), for the join its answer
    * starts: Dolphin reads it instead of waiting for the players to send the same list. */
   private lastListing: { uid: string; root: string; listing: Uint8Array; at: number } | null = null;
@@ -340,6 +344,7 @@ export class ModsManager {
       controllers: this.controllers,
       hashing: Object.fromEntries(this.hashProgress),
       runningBuildId: this.running ? this.runningBuildId : null,
+      emissary: this.running && this.runningEmissary,
       discAlone: Object.fromEntries(
         this.builds().flatMap((b) => (b.parts ? [[b.parts.disc, discAloneHash(b.parts.disc)]] : [])),
       ),
@@ -785,6 +790,44 @@ export class ModsManager {
         log.warn(`SD card listing of ${build.name} not sent: ${err}`),
       );
     }
+  }
+
+  /**
+   * Plays the game alone in EmissaryRecomp (docs/design/brawl-recompiled.md §8.4): no room, as the
+   * recomp can't play Other Games' sessions. Only a game whose disc is an unmodified NTSC-U Brawl
+   * (emissaryCanPlay); its SD card, its codes (none for a mod booted by its launcher: its codes are
+   * on its card, as in Dolphin) and its save, the one Dolphin plays it with.
+   */
+  async playWithEmissary(options: ModsEmissaryOptions): Promise<void> {
+    const build = await this.hashBuild(options.buildId);
+    if (!emissaryCanPlay(build)) {
+      throw new Error(
+        `EmissaryRecomp plays only Brawl (NTSC-U, Rev 1 or 2, unmodified) with a mod's SD card and codes: ${build.name} needs Dolphin.`,
+      );
+    }
+    if (this.running) {
+      throw new Error("A game is already open. Close it first.");
+    }
+    if (this.dolphin.isNetplayRunning() && !(await this.dolphin.closeNetplayForOtherGame())) {
+      throw new Error(this.dolphin.netplayOpenMessage());
+    }
+    const codes = build.launcherPath ? [] : roomCodes(await this.buildCodes(build.id));
+    if (codes.length > 0) {
+      log.info(`${build.name} in EmissaryRecomp runs ${codes.length} code(s): ${codes.map((c) => c.name).join(", ")}`);
+    }
+    const save = await this.saveFolder(build.id);
+    this.lastError = null;
+    await this.dolphin.launchModsEmissary(build, codes, save, () => {
+      this.running = false;
+      this.runningEmissary = false;
+      this.emitState();
+    });
+    this.running = true;
+    this.runningBuildId = build.id;
+    this.runningEmissary = true;
+    this.status = null;
+    this.statusText = "";
+    this.emitState();
   }
 
   /** Puts the build's SD card listing on the server, once per card per run of the launcher. */
@@ -1351,6 +1394,7 @@ export class ModsManager {
     await this.dolphin.launchModsDolphin(build, room, () => this.onDolphinClosed());
     this.running = true;
     this.runningBuildId = build.id;
+    this.runningEmissary = false;
     this.lastError = null;
     this.status = null;
     this.statusText = "";

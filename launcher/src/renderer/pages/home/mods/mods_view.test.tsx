@@ -1,3 +1,4 @@
+import { BRAWL_NTSC_U_DISC } from "@dolphin/brawl_disc";
 import type { ModBuild, ModRoomStatus, ModsState } from "@dolphin/mods/types";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -115,6 +116,30 @@ describe("ModsView", () => {
     fireEvent.change(boxes[0], { target: { value: "kfqb" } });
     fireEvent.keyDown(boxes[0], { key: "Enter" });
     expect(p.onJoinCode).toHaveBeenCalledWith("KFQB");
+  });
+
+  it("plays a mod on an unmodified Brawl disc in EmissaryRecomp, and no other game", () => {
+    const minusOnBrawl: ModBuild = { ...minus, parts: { disc: BRAWL_NTSC_U_DISC, launcher: "l", sd: true } };
+    const otherDisc: ModBuild = { ...nsmbw, parts: { disc: "0".repeat(40), launcher: null, sd: false } };
+    const p = props({ builds: [minusOnBrawl, otherDisc], running: false, status: null }, { onEmissary: vi.fn() });
+    const { getAllByText } = render(<ModsView {...p} />);
+    const buttons = getAllByText(Messages.playEmissary());
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(p.onEmissary).toHaveBeenCalledWith(minusOnBrawl);
+  });
+
+  it("has no Emissary button while EmissaryRecomp isn't set up", () => {
+    const minusOnBrawl: ModBuild = { ...minus, parts: { disc: BRAWL_NTSC_U_DISC, launcher: "l", sd: true } };
+    const { queryByText } = render(<ModsView {...props({ builds: [minusOnBrawl], running: false, status: null })} />);
+    expect(queryByText(Messages.playEmissary())).toBeNull();
+  });
+
+  it("says the game is open in EmissaryRecomp instead of showing a room", () => {
+    const p = props({ builds: [minus], running: true, status: null, emissary: true, runningBuildId: "minus" });
+    const { getByText, queryByText } = render(<ModsView {...p} />);
+    expect(getByText(Messages.emissaryRunning("Brawl Minus"))).toBeTruthy();
+    expect(queryByText("KFQB")).toBeNull();
   });
 
   it("hosts private from a game's own switch, which every game shares", () => {

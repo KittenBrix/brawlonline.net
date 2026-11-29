@@ -55,6 +55,11 @@ export const ModsMessages = {
   // The room.
   yourRoom: () => "Your room",
   opening: () => "Starting Dolphin…",
+  playEmissary: () => "Emissary",
+  playEmissaryTooltip: () =>
+    "Play this game by yourself in EmissaryRecomp, with its SD card and codes. Rooms always use Dolphin.",
+  openingEmissary: () => "Starting Emissary…",
+  emissaryRunning: (name: string) => `${name} is open in EmissaryRecomp. Close the game to host or join a room.`,
   joiningRoom: () => "Joining the room…",
   inRoom: (code: string) => `Room ${code}`,
   copyCode: () => "Copy code",

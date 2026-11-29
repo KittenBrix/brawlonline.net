@@ -262,3 +262,162 @@ export async function prepareEmissaryLaunch(
 
   return { BRAWL_SD_VOLATILE_WRITES: "1", BRAWL_ONLINE_CORE: path.resolve(input.onlineUserFolder) };
 }
+
+/** A Gecko code list's header and terminator (USB Loader GX's .gct). */
+const GCT_HEADER = Buffer.from("00d0c0de00d0c0de", "hex");
+const GCT_END = Buffer.from("f000000000000000", "hex");
+
+/** A code a game runs alone in EmissaryRecomp (Other Games' codes: ModOnCode's parts it needs). */
+export type EmissaryModCode = { name: string; kind: "gecko" | "ar"; lines: string[] };
+
+/**
+ * One .gct holding `base`'s codes (a mod's own code list, or null) and then `codes`' Gecko codes.
+ * Action Replay codes have no place in a Gecko list: they are left out, and so is a Gecko code with
+ * a line that is not two words of hex. Returns the list (null when there are no codes at all) and
+ * the names of the codes left out.
+ */
+export function mergeGeckoCodes(
+  base: Buffer | null,
+  codes: readonly EmissaryModCode[],
+): { gct: Buffer | null; skipped: string[] } {
+  let body: Buffer = Buffer.alloc(0);
+  if (base) {
+    if (base.length < GCT_HEADER.length || !base.subarray(0, GCT_HEADER.length).equals(GCT_HEADER)) {
+      throw new Error("The mod's code list (RSBE01.GCT) is not a Gecko code list.");
+    }
+    body = base.subarray(GCT_HEADER.length);
+    if (body.length >= GCT_END.length && body.subarray(body.length - GCT_END.length).equals(GCT_END)) {
+      body = body.subarray(0, body.length - GCT_END.length);
+    }
+  }
+  const skipped: string[] = [];
+  const added: Buffer[] = [];
+  for (const code of codes) {
+    const words =
+      code.kind === "gecko" ? code.lines.map((line) => /^\s*([0-9a-f]{8})\s+([0-9a-f]{8})\s*$/i.exec(line)) : [null];
+    if (words.length === 0 || words.some((m) => !m)) {
+      skipped.push(code.name);
+      continue;
+    }
+    added.push(...words.map((m) => Buffer.from(m![1] + m![2], "hex")));
+  }
+  if (!base && added.length === 0) {
+    return { gct: null, skipped };
+  }
+  return { gct: Buffer.concat([GCT_HEADER, body, ...added, GCT_END]), skipped };
+}
+
+/**
+ * The mod's codes on an SD card image: the first top folder (by name) with an `RSBE01.GCT`, as the
+ * recomp picks them from a card folder (gecko.cpp FindCodes), with that folder's `gc.txt` (null
+ * when it has none). Null when the card has no codes.
+ */
+export async function readCardCodes(
+  card: FatImage,
+): Promise<{ folder: string; gct: Buffer; gcTxt: Buffer | null } | null> {
+  const folders = (await card.readdir("/"))
+    .filter((e) => e.isDirectory && e.name !== "." && e.name !== "..")
+    .map((e) => e.name)
+    .sort();
+  for (const folder of folders) {
+    if (await card.exists(`/${folder}/RSBE01.GCT`)) {
+      const gcTxt = (await card.exists(`/${folder}/gc.txt`)) ? await card.readFile(`/${folder}/gc.txt`) : null;
+      return { folder, gct: await card.readFile(`/${folder}/RSBE01.GCT`), gcTxt };
+    }
+  }
+  return null;
+}
+
+export type EmissaryModLaunchInput = {
+  /** The recomp's UserData (`<emissary-recomp>/UserData`): Play's, which sets it all up again at its next start. */
+  userData: string;
+  /** The extracted disc (`.../game/DATA`). */
+  gameFolder: string;
+  /** The game's SD card image, or null for none. */
+  sdCardImage: string | null;
+  /** The codes the player has on for the game (Other Games' Codes), after the card's own. */
+  codes: readonly EmissaryModCode[];
+  /** The Brawl save template folder (`<netplay>/pplus/NetplaySave`): the rest of the NAND. */
+  netplaySave: string;
+  /** The game's own Brawl save, as Dolphin keeps it for that game (`<User>/Saves/<hash>/title/.../data`). */
+  buildSave: string;
+};
+
+/**
+ * Prepares `input.userData` for a game of Other Games played alone in the recomp (no Brawl Online
+ * core, so nobody online): the game's card as `UserData/sd.raw` (a hard link, opened read-only as
+ * for Play: the game's writes stay in memory, so the player's card is never changed), its codes as
+ * `UserData/Codes/RSBE01.gct` (the recomp reads codes from a card folder, not from an image), and
+ * the NAND with the game's own save linked in, the one Dolphin plays that game with. Returns the
+ * environment the program needs.
+ */
+export async function prepareEmissaryModLaunch(
+  input: EmissaryModLaunchInput,
+  log?: (message: string) => void,
+): Promise<Record<string, string>> {
+  const { userData } = input;
+  const codesDir = path.join(userData, "Codes");
+  await fs.promises.mkdir(codesDir, { recursive: true });
+
+  const config = path.join(userData, "Config.toml");
+  const existing = await fs.promises.readFile(config, "utf8").catch(() => "");
+  let text = setTomlValue(existing, "paths", "dvd_root", tomlString(input.gameFolder.replace(/\\/g, "/")));
+  // "vanilla" would load no codes; a card folder name, none from Codes/.
+  text = setTomlValue(text, "mods", "sd_codes", tomlString(""));
+  await fs.promises.writeFile(config, text.endsWith("\n") ? text : text + "\n");
+
+  // A card folder would be used before sd.raw (sd_card.cpp): the launcher never makes one.
+  if (await fs.promises.stat(path.join(userData, "SD")).catch(() => null)) {
+    throw new Error(`EmissaryRecomp has an SD folder of its own (${path.join(userData, "SD")}): remove it first.`);
+  }
+
+  let cardCodes: Awaited<ReturnType<typeof readCardCodes>> = null;
+  const sdRaw = path.join(userData, "sd.raw");
+  if (input.sdCardImage) {
+    await linkOrReplace(input.sdCardImage, sdRaw);
+    const card = await FatImage.open(input.sdCardImage);
+    try {
+      cardCodes = await readCardCodes(card);
+    } finally {
+      await card.close();
+    }
+    log?.(
+      cardCodes
+        ? `EmissaryRecomp: the card's codes are /${cardCodes.folder}/RSBE01.GCT`
+        : "EmissaryRecomp: the card has no codes",
+    );
+  } else {
+    await fs.promises.rm(sdRaw, { force: true });
+  }
+
+  const { gct, skipped } = mergeGeckoCodes(cardCodes?.gct ?? null, input.codes);
+  if (skipped.length > 0) {
+    log?.(`EmissaryRecomp: left out code(s) it can't run: ${skipped.join(", ")}`);
+  }
+  const gctPath = path.join(codesDir, "RSBE01.gct");
+  const gcTxtPath = path.join(codesDir, "gc.txt");
+  if (gct) {
+    await fs.promises.writeFile(gctPath, gct);
+  } else {
+    await fs.promises.rm(gctPath, { force: true });
+  }
+  if (cardCodes?.gcTxt) {
+    await fs.promises.writeFile(gcTxtPath, cardCodes.gcTxt);
+  } else {
+    await fs.promises.rm(gcTxtPath, { force: true });
+  }
+
+  const nand = path.join(userData, "NAND");
+  await unlinkBrawlSave(nand);
+  await removeTree(nand);
+  await fs.promises.cp(input.netplaySave, nand, { recursive: true });
+  // The template's Brawl save is P+'s: a game of Other Games never starts from it (template_saves.ts).
+  const link = brawlSaveDir(nand);
+  await removeTree(link);
+  await fs.promises.mkdir(path.dirname(link), { recursive: true });
+  await fs.promises.mkdir(input.buildSave, { recursive: true });
+  await fs.promises.symlink(path.resolve(input.buildSave), link, "junction");
+  log?.(`EmissaryRecomp plays with the game's own save (${input.buildSave})`);
+
+  return input.sdCardImage ? { BRAWL_SD_VOLATILE_WRITES: "1" } : {};
+}

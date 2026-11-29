@@ -13,6 +13,7 @@ import type {
   ModSaveInfo,
   ModsController,
   ModSdCardCheck,
+  ModsEmissaryOptions,
   ModsEvent,
   ModsHostOptions,
   ModsJoinByCodeOptions,
@@ -44,6 +45,12 @@ export const ipc_modsInspectFolder = makeEndpoint.main(
 );
 
 export const ipc_modsHost = makeEndpoint.main("mods_host", <ModsHostOptions>_, <SuccessPayload>_);
+
+export const ipc_modsPlayWithEmissary = makeEndpoint.main(
+  "mods_playWithEmissary",
+  <ModsEmissaryOptions>_,
+  <SuccessPayload>_,
+);
 
 export const ipc_modsJoin = makeEndpoint.main("mods_join", <ModsJoinOptions>_, <ModsJoinResult>_);
 

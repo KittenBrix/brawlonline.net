@@ -14,6 +14,7 @@ import {
   ipc_modsJoin,
   ipc_modsJoinByCode,
   ipc_modsOpenSaveFolder,
+  ipc_modsPlayWithEmissary,
   ipc_modsRefreshControllers,
   ipc_modsRemoveBuild,
   ipc_modsRequest,
@@ -50,6 +51,9 @@ const modsApi: ModsService = {
   },
   async host(options) {
     await ipc_modsHost.renderer!.trigger(options);
+  },
+  async playWithEmissary(options) {
+    await ipc_modsPlayWithEmissary.renderer!.trigger(options);
   },
   async join(options) {
     const { result } = await ipc_modsJoin.renderer!.trigger(options);

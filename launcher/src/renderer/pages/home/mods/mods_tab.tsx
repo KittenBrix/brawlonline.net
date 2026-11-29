@@ -20,6 +20,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
 import { usePlayDialogs } from "@/lib/dolphin/use_play";
+import { useEmissary, watchEmissary } from "@/lib/emissary/use_emissary";
 import { useAccount, useIsAdmin } from "@/lib/hooks/use_account";
 import { useLoginModal } from "@/lib/hooks/use_login_modal";
 import { useSettings } from "@/lib/hooks/use_settings";
@@ -73,6 +74,13 @@ export const ModsTab = React.memo(function ModsTab() {
   const [state, setState] = useState<ModsState | null>(null);
   const [hashProgress, setHashProgress] = useState<Record<string, number | null>>({});
   const [startingBuildId, setStartingBuildId] = useState<string | null>(null);
+  /** What is starting is the game in EmissaryRecomp (playWithEmissary), not a room. */
+  const [startingEmissary, setStartingEmissary] = useState(false);
+  // EmissaryRecomp is set up (Settings > Add-ons): its games can play in it (an update is downloaded first).
+  useEffect(() => watchEmissary(), []);
+  const emissaryStatus = useEmissary((s) => s.state?.status ?? null);
+  const emissaryReady =
+    emissaryStatus === "ready" || emissaryStatus === "updateAvailable" || emissaryStatus === "running";
   const [error, setError] = useState<string | null>(null);
   // The add dialog: closed, a game (a disc), a mod (found in a folder, on the Brawl disc), or a
   // game being edited (editingId).
@@ -191,6 +199,21 @@ export const ModsTab = React.memo(function ModsTab() {
     },
     [ensureOnline],
   );
+
+  // A game alone in EmissaryRecomp: no room, so no sign-in.
+  const startEmissary = async (build: ModBuild) => {
+    setError(null);
+    setStartingBuildId(build.id);
+    setStartingEmissary(true);
+    try {
+      await modsService.playWithEmissary({ buildId: build.id });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setStartingBuildId(null);
+      setStartingEmissary(false);
+    }
+  };
 
   // Joins a room; one whose SD card differs comes back to ask first (Dolphin starts on Yes).
   const joinRoom = async (buildId: string, code: string, sdSync?: ModsSdChoice, discOnly?: boolean) => {
@@ -412,6 +435,8 @@ export const ModsTab = React.memo(function ModsTab() {
         onLogIn={openLogin}
         hashProgress={hashProgress}
         startingBuildId={startingBuildId}
+        startingEmissary={startingEmissary}
+        onEmissary={emissaryReady ? (build) => void startEmissary(build) : undefined}
         error={error}
         onControllerChange={(controller) => void modsService.setController(controller).catch(showError)}
         onConfigureControllers={() => void modsService.configureControllers().catch(showError)}

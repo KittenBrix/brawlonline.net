@@ -6,6 +6,8 @@
  * file Dolphin writes (`mods-room.json`).
  */
 
+import { BRAWL_NTSC_U_DISC } from "../brawl_disc";
+
 /** What a player plays with (design §6.2): a GameCube controller or a Wii Remote. Dolphin plays
  * the first one of the kind plugged in, of the ones set up in its Controllers settings. */
 export type ModsController = "gc" | "wiimote";
@@ -104,6 +106,19 @@ export function defaultController(build: Pick<ModBuild, "gameId" | "platform">):
     return "wiimote";
   }
   return "gc";
+}
+
+/**
+ * Whether EmissaryRecomp can play the game alone (ModsManager.playWithEmissary): its disc is an
+ * unmodified NTSC-U Brawl, Rev 1 or 2 (the recomp runs its own copy of that disc, so any other disc,
+ * or a changed one, would not be the game the player added), and it is not the built-in Project+
+ * (Play plays that one with EmissaryRecomp already). Its SD card and codes come along.
+ */
+export function emissaryCanPlay(build: Pick<ModBuild, "parts" | "builtIn" | "builtInGame">): boolean {
+  if (build.builtIn && build.builtInGame !== "brawl") {
+    return false;
+  }
+  return build.parts?.disc === BRAWL_NTSC_U_DISC;
 }
 
 /** What "Add a mod folder" found (`folder_import.ts`). */
@@ -252,6 +267,8 @@ export type ModsState = {
   hashing: Record<string, number | null>;
   /** The game the running room plays (absent from an older launcher's state). */
   runningBuildId?: string | null;
+  /** The running game plays alone in EmissaryRecomp (playWithEmissary), with no room. */
+  emissary?: boolean;
   /** The build hash of each of the player's discs played alone (`matchRoom`'s `discAlone`), by
    * the disc's part. */
   discAlone?: Record<string, string>;
@@ -288,6 +305,7 @@ export type ModSaveImportResult = { save: ModSaveInfo; backup: string | null };
 /** `uid`: the account that hosts, whose launcher puts the game's SD card listing on the server
  * (docs/design/brawl-mods.md §6.5), so joiners see what differs before their Dolphin starts. */
 export type ModsHostOptions = { buildId: string; public: boolean; uid?: string };
+export type ModsEmissaryOptions = { buildId: string };
 
 /** What a joiner would download of a room's SD card, asked in the launcher before Dolphin starts
  * (docs/design/brawl-mods.md §6.5; the user's, 2026-10-19). */
@@ -347,6 +365,8 @@ export interface ModsService {
   /** Hashes the build's parts (when they changed since): progress comes as events. */
   hashBuild(id: string): Promise<ModBuild>;
   host(options: ModsHostOptions): Promise<void>;
+  /** Plays the game alone in EmissaryRecomp (emissaryCanPlay), with no room. */
+  playWithEmissary(options: ModsEmissaryOptions): Promise<void>;
   join(options: ModsJoinOptions): Promise<ModsJoinResult>;
   /** Joins the room with this code with the game whose hash it needs, if the player has it. */
   joinByCode(options: ModsJoinByCodeOptions): Promise<ModsJoinByCodeResult>;

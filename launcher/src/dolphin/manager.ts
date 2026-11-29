@@ -29,7 +29,13 @@ import { isAbnormalExit, keepCrashLog } from "./crash_log";
 import { dolphinToolNextTo } from "./dolphin_tool";
 import { closeEmissary, emissaryIdle } from "./emissary/close";
 import type { EmissaryRecomp } from "./emissary/emissary";
-import { configIniOverrides, prepareEmissaryLaunch, seedPlaybackUserData } from "./emissary/launch";
+import type { EmissaryModCode } from "./emissary/launch";
+import {
+  configIniOverrides,
+  prepareEmissaryLaunch,
+  prepareEmissaryModLaunch,
+  seedPlaybackUserData,
+} from "./emissary/launch";
 import type { EmissaryFallback, EmissaryJob } from "./emissary/types";
 import { clearInputDelayRequest, writeInputDelayRequest } from "./input_delay_handoff";
 import { brawlSaveDir, ensureBrawlSave, isUsableBrawlSave, listBrawlSaveFiles } from "./install/brawl_save";
@@ -138,6 +144,22 @@ const PPLUS_PHASES: Record<PPlusProgress["phase"], DolphinSetupPhase> = {
 };
 
 const log = electronLog.scope("dolphin/manager");
+
+/** Why EmissaryRecomp can't play a game of Other Games alone (launchModsEmissary): Dolphin is not used instead. */
+function emissaryModFallbackText(fallback: EmissaryFallback): string {
+  switch (fallback.reason) {
+    case "status":
+      return fallback.status === "notInstalled" || fallback.status === "needsFiles" || fallback.status === "needsDisc"
+        ? "EmissaryRecomp isn't set up. Set it up in Settings > Add-ons first."
+        : fallback.status === "unavailable"
+        ? "EmissaryRecomp isn't made for this computer."
+        : "EmissaryRecomp isn't ready yet. Try again when Settings > Add-ons says it is.";
+    case "noOnline":
+      return "This EmissaryRecomp release is too old for Brawl Online. Update it in Settings > Add-ons.";
+    case "updateFailed":
+      return `EmissaryRecomp could not be updated: ${fallback.message}`;
+  }
+}
 
 // DolphinManager should be in control of all dolphin instances that get opened for actual use.
 // This includes playing netplay, viewing replays and configuring Dolphin.
@@ -387,6 +409,11 @@ export class DolphinManager {
     if (!this.netplayIsEmissary) {
       return await this.closeNetplayIfIdle();
     }
+    // A game of Other Games played alone: no core says whether it is idle, so it is the player's to close.
+    if (this.netplayOtherGame != null) {
+      log.info(`EmissaryRecomp stays open for another game: it plays ${this.netplayOtherGame}`);
+      return false;
+    }
     const idle = await emissaryIdle(this.netplayOnlineDir(), instance.pid);
     if (!idle.idle) {
       log.info(`EmissaryRecomp stays open for another game: ${idle.why}`);
@@ -404,7 +431,7 @@ export class DolphinManager {
   async closeEmissaryForUpdate(): Promise<boolean> {
     const instance = this.netplayDolphinInstance;
     const emissary = this.emissary?.();
-    if (!instance || !this.netplayIsEmissary || !emissary) {
+    if (!instance || !this.netplayIsEmissary || !emissary || this.netplayOtherGame != null) {
       return false;
     }
     const staged = await emissary.stagedVersion();
@@ -1288,6 +1315,64 @@ export class DolphinManager {
       throw err;
     }
     this.netplayDolphinInstance = dolphinInstance;
+    this.netplayOtherGame = build.name;
+  }
+
+  /**
+   * Starts EmissaryRecomp with a game of Other Games, played alone (no room: the recomp can't play
+   * Other Games' whole-machine sessions, docs/design/brawl-recompiled.md §8.4): an unmodified
+   * NTSC-U Brawl disc (the recomp runs its own copy of it) with the game's SD card and codes
+   * (prepareEmissaryModLaunch), without Brawl Online's core. It is the netplay game while it runs,
+   * as a mod room's Dolphin is. `buildSave`: the game's Brawl save folder, Dolphin's for that game.
+   * `onClose` runs when it exits.
+   */
+  async launchModsEmissary(
+    build: ModBuild,
+    codes: readonly EmissaryModCode[],
+    buildSave: string,
+    onClose?: () => void | Promise<void>,
+  ): Promise<void> {
+    Preconditions.checkState(this.netplayDolphinInstance == null, this.netplayOpenMessage());
+    await this.launchGate();
+    const emissary = this.emissary?.();
+    if (!emissary) {
+      throw new Error("EmissaryRecomp isn't set up. Set it up in Settings > Add-ons first.");
+    }
+    const prepared = await emissary.prepareForPlay();
+    if ("fallback" in prepared) {
+      log.warn(`EmissaryRecomp can't play ${build.name}: ${JSON.stringify(prepared.fallback)}`);
+      throw new Error(emissaryModFallbackText(prepared.fallback));
+    }
+    const env = await prepareEmissaryModLaunch(
+      {
+        userData: emissary.userData,
+        gameFolder: emissary.gameFolder,
+        sdCardImage: build.sdPath,
+        codes,
+        netplaySave: netplaySaveStore(projectPlusStoreFolder(this.netplayFolder())),
+        buildSave,
+      },
+      (message) => log.info(message),
+    );
+    const exe = prepared.exe;
+    log.info(`Launching EmissaryRecomp ${prepared.version} with ${build.name} (played alone) at path: ${exe}`);
+    const instance = new DolphinInstance(exe, [], { env, cwd: path.dirname(exe), ignoreOutput: true });
+    instance.on("close", async (exitCode: number | null, signal: string | null) => {
+      emissary.setRunning(false);
+      if (this.netplayDolphinInstance === instance) {
+        this.netplayDolphinInstance = null;
+        this.netplayIsEmissary = false;
+        this.netplayOtherGame = null;
+      }
+      this.eventSubject.next({ type: DolphinEventType.CLOSED, dolphinType: DolphinLaunchType.NETPLAY, exitCode });
+      log.warn(`EmissaryRecomp (${build.name}) exit code: ${exitCode?.toString(16)}, signal: ${signal}`);
+      await Promise.resolve(onClose?.()).catch((err) => log.error(err));
+    });
+    instance.on("error", (err: Error) => log.error(err));
+    await instance.start();
+    emissary.setRunning(true);
+    this.netplayDolphinInstance = instance;
+    this.netplayIsEmissary = true;
     this.netplayOtherGame = build.name;
   }
 

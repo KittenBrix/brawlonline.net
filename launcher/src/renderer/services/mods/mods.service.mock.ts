@@ -12,6 +12,7 @@ import type {
   ModSaveInfo,
   ModsController,
   ModSdCardCheck,
+  ModsEmissaryOptions,
   ModsEvent,
   ModsHostOptions,
   ModsJoinOptions,
@@ -62,6 +63,8 @@ class MockModsClient implements ModsService {
     },
   ];
   private status: ModRoomStatus | null = null;
+  /** The game playing alone in EmissaryRecomp (playWithEmissary). */
+  private emissaryBuildId: string | null = null;
   private listeners = new Set<(event: ModsEvent) => void>();
   private hashing: Record<string, number | null> = {};
   private controller: ModsController = "gc";
@@ -75,8 +78,10 @@ class MockModsClient implements ModsService {
   private state(): ModsState {
     return {
       builds: this.builds,
-      running: this.status !== null,
+      running: this.status !== null || this.emissaryBuildId !== null,
       status: this.status,
+      runningBuildId: this.emissaryBuildId,
+      emissary: this.emissaryBuildId !== null,
       lastError: null,
       controller: this.controller,
       controllers: this.controllers,
@@ -187,6 +192,17 @@ class MockModsClient implements ModsService {
       updatedAt: new Date().toISOString(),
     };
     this.emit();
+  }
+
+  async playWithEmissary(options: ModsEmissaryOptions) {
+    const build = await this.hashBuild(options.buildId);
+    this.emissaryBuildId = build.id;
+    this.emit();
+    // The game "closes" after a while, as a player would close it.
+    setTimeout(() => {
+      this.emissaryBuildId = null;
+      this.emit();
+    }, 8000);
   }
 
   async host(options: ModsHostOptions) {
