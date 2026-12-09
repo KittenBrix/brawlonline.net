@@ -83,6 +83,12 @@ export interface SettingsSchema {
   // "inPlace" adds the plugin to the downloaded card itself and takes it out again before an update or repair (half
   // the space; the default on Android, where a card of several GB twice over is a phone's free space).
   modCardStorage: ModCardStorage;
+  // Settings > Game > Input Delay's "Offline" switch (common/input_delay.ts): offline play gets a delay that makes it
+  // feel like the player's online games. On by default. Dolphin.ini `[Online] OfflineInputDelay` has the frames.
+  offlineInputDelay: boolean;
+  // The delay the player's last online game played, in frames (game-status.json `inputDelay.current`), null before
+  // the first: what offline matches on Automatic.
+  lastOnlineInputDelay: number | null;
 
   // Online: the game's music in matches and menus. Synced to Dolphin.ini `[Online] Music`.
   enableMusic: boolean;

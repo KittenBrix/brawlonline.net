@@ -35,6 +35,8 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       matchMobile: true,
       // A phone's space: the plugin goes on the downloaded card (settings/types.ts).
       modCardStorage: "inPlace",
+      offlineInputDelay: true,
+      lastOnlineInputDelay: null,
       enableMusic: true,
       disableChat: false,
       quickChat: [...DEFAULT_QUICK_CHAT],
