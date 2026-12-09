@@ -60,6 +60,8 @@ on:
       - "launcher/**"
       - "game-code/**"
       - "tools/gamecode/**"
+      # (mm's games table, which the launcher bundles: its list of supported builds)
+      - "server/config/games.json"
       - "NOTICE"
       - ".github/workflows/client.yml"
       - ".github/scripts/**"
@@ -84,7 +86,8 @@ env:
 
 jobs:
   plugin:
-    # The game plugin (PPOnline.rel) is platform independent: built once, on Linux.
+    # The game plugin (PPOnline.rel, one for every build of the game) is platform independent:
+    # built once, on Linux.
     concurrency:
       group: client-plugin
       cancel-in-progress: false
@@ -132,7 +135,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: plugin
-          path: client/game-code/PPOnline/PPOnline.rel
+          path: |
+            client/game-code/PPOnline/PPOnline.rel
           retention-days: 1
           if-no-files-found: error
 

@@ -69,6 +69,14 @@ impl From<UserJsonFile> for Credentials {
     }
 }
 
+/// The build of the game a fake client says its Dolphin runs when nothing else names one:
+/// `MMCLIENT_GAME` (`<folder>:<hash>`), for the harness's tests on a mod of P+, whose fake room
+/// members and searches must be of the room's build (`docs/design/pplus-mods.md` §5). Unset: none
+/// (P+).
+pub fn default_game() -> String {
+    std::env::var("MMCLIENT_GAME").unwrap_or_default()
+}
+
 #[derive(Debug, Clone)]
 pub struct SearchOptions {
     pub server: SocketAddr,
@@ -90,6 +98,8 @@ pub struct SearchOptions {
     pub device: String,
     /// `matchMobile` ("Match with mobile players"); None like builds older than the field (true).
     pub match_mobile: Option<bool>,
+    /// The ticket's `game` (the build its game runs, `<folder>:<hash>`; empty: P+).
+    pub game: String,
     /// Forced local port ("Force Netplay Port"); random 41000-50999 otherwise.
     pub local_port: Option<u16>,
     /// Forced LAN IP ("Force LAN IP").
@@ -119,6 +129,7 @@ impl SearchOptions {
             netcode: Some(common::client_engine::NETCODE),
             device: String::new(),
             match_mobile: None,
+            game: String::new(),
             local_port: None,
             lan_ip: None,
             match_timeout: Some(Duration::from_secs(30)),
@@ -419,6 +430,7 @@ fn search_once(opts: &SearchOptions) -> anyhow::Result<SearchResult> {
         netcode: opts.netcode,
         device: opts.device.clone(),
         match_mobile: opts.match_mobile,
+        game: if opts.game.is_empty() { default_game() } else { opts.game.clone() },
         ip_address_lan: lan_address,
         ipv6_token: None,
     };
@@ -536,6 +548,7 @@ pub fn search_and_linger(
         netcode: opts.netcode,
         device: opts.device.clone(),
         match_mobile: opts.match_mobile,
+        game: if opts.game.is_empty() { default_game() } else { opts.game.clone() },
         ip_address_lan: format!("127.0.0.1:{local_port}"),
         ipv6_token: None,
     };
