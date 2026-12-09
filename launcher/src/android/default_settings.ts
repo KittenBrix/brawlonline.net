@@ -63,7 +63,8 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       enableRankDisplay: true,
       notificationSounds: true,
       notificationVolume: 15,
-      interfaceZoom: 100,
+      // Twice the desktop's size: at 100 % a phone's text is too small to read (viewport.ts).
+      interfaceZoom: 200,
       themeColor: null,
       discordActivity: false,
       discordShowPlayers: false,
