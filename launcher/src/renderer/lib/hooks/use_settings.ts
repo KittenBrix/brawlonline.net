@@ -89,6 +89,7 @@ export const useQuickChat = () => useSetting("quickChat");
 export const useInputDisplay = () => useSetting("inputDisplay");
 export const usePotatoMode = () => useSetting("potatoMode");
 export const useMatchMobile = () => useSetting("matchMobile");
+export const useModCardStorage = () => useSetting("modCardStorage");
 export const useDisableScreenShake = () => useSetting("disableScreenShake");
 export const useRedFlashLCancel = () => useSetting("redFlashLCancel");
 export const useEnableStreamGames = () => useSetting("enableStreamGames");

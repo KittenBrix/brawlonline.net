@@ -5,6 +5,7 @@
 import { readTestMode } from "@common/test_mode";
 import { app, shell } from "electron";
 import electronLog from "electron-log";
+import { mkdir } from "fs/promises";
 import path from "path";
 
 import { freeDiskBytes } from "../install/disk_space";
@@ -166,10 +167,13 @@ export default function setupGamesIpc({
   ipc_gamesOnDisk.main!.handle(async () => games().onDisk());
 
   ipc_gamesOpenFolder.main!.handle(async ({ id }) => {
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
+    // No id: the folder of every game's files (Settings > Game's "Open Card Folder").
+    if (id !== "" && !/^[a-z0-9][a-z0-9-]*$/.test(id)) {
       throw new Error("Not a game.");
     }
-    const error = await shell.openPath(games().folder(id));
+    const folder = id === "" ? path.join(dolphinManager.netplayFolder(), GAMES_FOLDER) : games().folder(id);
+    await mkdir(folder, { recursive: true });
+    const error = await shell.openPath(folder);
     if (error) {
       throw new Error(error);
     }

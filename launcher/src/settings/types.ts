@@ -78,6 +78,12 @@ export interface SettingsSchema {
   // matchmaking-settings.json.
   matchMobile: boolean;
 
+  // Built-in games' SD cards (Cobalt X, REX, vBrawl, ...): "copy" plays a copy of each card with the online plugin
+  // added (pponline-sd-<id>; the downloaded card stays as published, and updates and repairs check it as it is),
+  // "inPlace" adds the plugin to the downloaded card itself and takes it out again before an update or repair (half
+  // the space; the default on Android, where a card of several GB twice over is a phone's free space).
+  modCardStorage: ModCardStorage;
+
   // Online: the game's music in matches and menus. Synced to Dolphin.ini `[Online] Music`.
   enableMusic: boolean;
 
@@ -201,6 +207,9 @@ export interface RootSettingsSchema {
   // The page's localStorage was moved from file:// to app://launcher (main/app_scheme.ts); absent before.
   rendererStorageMoved?: boolean;
 }
+
+/** Settings `modCardStorage`: where the online plugin goes on a built-in game's card. */
+export type ModCardStorage = "copy" | "inPlace";
 
 /**
  * Application settings structure

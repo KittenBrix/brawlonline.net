@@ -33,6 +33,8 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       // 3 frames, fixed: a phone's re-run frames cost more, so fewer rollbacks (EmissaryRecomp docs/android.md).
       inputDelay: 3,
       matchMobile: true,
+      // A phone's space: the plugin goes on the downloaded card (settings/types.ts).
+      modCardStorage: "inPlace",
       enableMusic: true,
       disableChat: false,
       quickChat: [...DEFAULT_QUICK_CHAT],

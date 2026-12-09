@@ -54,6 +54,7 @@ export const defaultAppSettings: AppSettings = {
     brawlbackMaxPing: 150,
     inputDelay: INPUT_DELAY_NORMAL,
     matchMobile: true,
+    modCardStorage: "copy",
     enableMusic: true,
     disableChat: false,
     quickChat: [...DEFAULT_QUICK_CHAT],

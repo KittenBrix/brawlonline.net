@@ -2,13 +2,16 @@
 // handlers register with electron_shim's ipcMain, so the renderer's calls reach the same code as on desktop. What
 // needs the phone itself (files, HTTP the accounts server allows only outside a browser, the game) goes to the app
 // (EmissaryRecomp's LauncherBridge.java), which answers the endpoints that have no handler here.
+import { mkdir } from "fs/promises";
+
 import setupAccountsIpc from "../accounts/setup";
+import { ipc_gamesOpenFolder } from "../dolphin/games/ipc";
 import { ipc_cancelRoomLaunch, ipc_prepareRoomLaunch, ipc_setPlaybackOverlay } from "../dolphin/ipc";
 import { clearRoomRequest, writeRoomRequest } from "../dolphin/room_handoff";
 import { ipc_sendBugReport } from "../main/ipc";
 import setupSocialIpc from "../social/setup";
 import setupSpectateIpc from "../spectate/setup";
-import { callApp } from "./electron_shim";
+import { callApp, shell } from "./electron_shim";
 import { appPaths, gameManager, playback, settingsManager } from "./game";
 
 const { accountsManager, serviceUrls } = setupAccountsIpc();
@@ -45,6 +48,18 @@ ipc_sendBugReport.main!.handle(async ({ uid, description }) => {
     const { zipBase64 } = await callApp("android:logsZip", {});
     return Uint8Array.from(atob(zipBase64), (c) => c.charCodeAt(0)) as Uint8Array<ArrayBuffer>;
   });
+});
+
+// A game's folder, or with no id the folder of every game's files (Settings > Game's "Open Card Folder"): the app
+// shows its files in the phone's Files app (AppFilesProvider.java), where an old card is deleted by hand.
+// dolphin/games/games.ts GAMES_FOLDER (that module is not in this bundle yet).
+const GAMES_FOLDER = "games";
+ipc_gamesOpenFolder.main!.handle(async ({ id }) => {
+  if (id !== "" && !/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error("Not a game.");
+  const folder = id === "" ? `${appPaths().data}/${GAMES_FOLDER}` : `${appPaths().data}/${GAMES_FOLDER}/${id}`;
+  await mkdir(folder, { recursive: true });
+  await shell.openPath(folder);
+  return { success: true };
 });
 
 // The playback's seek bar colours and toasts (dolphin/ipc.ts setPlaybackOverlay).

@@ -28,6 +28,7 @@ import { GameSettingsMessages as Messages } from "./game_settings.messages";
 import { GeckoCodesSetting } from "./gecko_codes_setting";
 import { InputDelaySetting } from "./input_delay_setting";
 import { InputDisplaySetting } from "./input_display_setting";
+import { ModCardStorageSetting } from "./mod_card_storage_setting";
 import { NetplayNetworkSetting } from "./netplay_network_setting";
 import { PlayProjectPlusWithSetting } from "./play_project_plus_with_setting";
 
@@ -120,6 +121,7 @@ export const GameSettings = React.memo(() => {
       {/* High on the page, in view without scrolling (Sarah's board, 2026-11-30). */}
       <GeckoCodesSetting />
       <InputDelaySetting />
+      {window.electron.bootstrap.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
       {/* Changes a running game's next search too (matchmaking-settings.json). */}
       <SettingItem>
         <Toggle

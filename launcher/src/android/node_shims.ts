@@ -1,8 +1,16 @@
 // node_shims.ts - browser stand-ins for the Node modules the launcher's preload and shared code import, for the
 // Android WebView bundle (ANDROID.md; aliased in .erb/configs/webpack.config.android.ts). Only what that code uses.
 
-import { sha1 } from "@noble/hashes/legacy.js";
+import { md5, sha1 } from "@noble/hashes/legacy.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+
+type IncrementalHash = { update(data: Uint8Array): unknown; digest(): Uint8Array };
+const HASHES: Record<string, () => IncrementalHash> = {
+  sha1: () => sha1.create(),
+  sha256: () => sha256.create(),
+  md5: () => md5.create(),
+};
 
 // --- path (POSIX: Android paths) ---------------------------------------------------------------------------------
 function normalizeParts(parts: string[]): string[] {
@@ -65,17 +73,22 @@ export const crypto = {
   randomBytes(n: number): Uint8Array {
     return globalThis.crypto.getRandomValues(new Uint8Array(n));
   },
+  // sha1 (ipc payloads), sha256 (the built-in games' chunks and cards, dolphin/games) and md5 (discs), fed text or
+  // bytes as often as needed; digest() gives a Buffer, digest("hex") a string, as Node's.
   createHash(algorithm: string) {
-    if (algorithm !== "sha1") throw new Error(`crypto shim: ${algorithm} is not available`);
-    let data = "";
+    const make = HASHES[algorithm];
+    if (!make) throw new Error(`crypto shim: ${algorithm} is not available`);
+    const hash = make();
     return {
-      update(value: string) {
-        data += value;
+      update(value: string | Uint8Array) {
+        hash.update(typeof value === "string" ? utf8ToBytes(value) : value);
         return this;
       },
-      digest(encoding: string) {
-        if (encoding !== "hex") throw new Error(`crypto shim: digest ${encoding}`);
-        return bytesToHex(sha1(utf8ToBytes(data)));
+      digest(encoding?: string): any {
+        const bytes = hash.digest();
+        if (encoding === "hex") return bytesToHex(bytes);
+        if (encoding === undefined) return Buffer.from(bytes);
+        throw new Error(`crypto shim: digest ${encoding}`);
       },
     };
   },
