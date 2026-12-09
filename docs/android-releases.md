@@ -1,0 +1,68 @@
+# Android releases (the BrawlOnline app)
+
+The Android app is built and released from this repository (KittenBrix/brawlonline.net) by
+`.github/workflows/android.yml`, since 2026-12-09 (before that, from KittenBrix/EmissaryRecomp: releases
+`android-v0.7.13` to `android-v0.7.15`). One APK holds this repository's launcher (its Android bundle), game plugin,
+Dolphin and online core, and EmissaryRecomp, the recompiled game, built against that same core. The launcher's Android
+side is described in `launcher/ANDROID.md`; EmissaryRecomp's in its `docs/android.md`.
+
+## What a release is
+
+`android.lock` pins the two versions:
+
+```json
+{
+  "appVersion": "0.2.36",
+  "emissary": { "repo": "KittenBrix/EmissaryRecomp", "commit": "<full commit id>" }
+}
+```
+
+- **`appVersion`** is the Brawl Online launcher release the APK matches: what matchmaking sees, stamped into the
+  launcher, Dolphin and the core (`.github/scripts/stamp-version.sh`, as `client.yml` stamps a desktop release) and
+  passed to EmissaryRecomp's `build.ps1 -AppVersion`. Keep it at the live launcher's version
+  (`https://brawlonline.net/updates/launcher/latest.yml`, `version:`) for the code `main` has from upstream.
+- **`emissary`** is the EmissaryRecomp commit whose `tools/android/build.ps1`, runtime and Android app shell are built.
+  Its core is not used: the build takes this repository's (`-BrawlOnline`), so EmissaryRecomp's
+  `brawl-online-core-android.patch` doesn't matter here.
+
+The release is `android-v<appVersion>` (a rebuild of the same appVersion: `android-v<appVersion>-<n>`) with
+`BrawlOnline-<tag>-Android-arm64.apk`, EmissaryRecomp's Android pack (`EmissaryRecomp-v<recomp VERSION>-Android-arm64.zip`
+and `manifest-android.json`, which the app downloads from these releases) and `SHA256SUMS`. The app's versionCode is
+`major*1000000 + minor*10000 + patch*100 + n` of the tag, and the app updates itself from this repository's
+releases.
+
+## Keeping up with upstream
+
+1. Merge upstream (sarahkittyy/brawlonline.net) `main` into `main`.
+2. Set `android.lock`'s `appVersion` to the launcher release that code is (the live feed's version once upstream has
+   released it).
+3. When EmissaryRecomp (KittenBrix fork, synced with kalomaze/EmissaryRecomp) has a release or an Android change to
+   ship, set `emissary.commit` to its `master` commit.
+4. Push `main`: the workflow builds the APK as an artifact (a compile check), then publish.
+
+## Publishing
+
+Actions > Android > Run workflow on `main`, build number 0 (then 1, 2, ... for rebuilds of the same appVersion),
+"Publish" ticked. Or push a tag `android-v<appVersion>[-<n>]` (it builds without `main`'s build cache: slower). Every
+push to `main` that touches the launcher, core, Dolphin, the plugin or `android.lock` builds the next free tag's APK as
+the run's artifact (7 days), never published.
+
+Phones with an `android-v0.7.x` release from KittenBrix/EmissaryRecomp: uninstall it, then install a release from
+here (its versionCode is lower, so Android refuses it as an update, and that app looks for updates on EmissaryRecomp).
+
+## Setting up the repository
+
+Settings > Secrets and variables > Actions (and on a fork, open the Actions tab once and enable workflows):
+
+| Name | Kind | What |
+|---|---|---|
+| `EMISSARY_GAME_REPO` | variable | the private repository with the encrypted game code (`KittenBrix/emissary-game-code`); without it every job is skipped |
+| `EMISSARY_GAME_KEY` | secret | its passphrase |
+| `EMISSARY_GAME_DEPLOY_KEY` | secret | a read-only SSH deploy key of that repository (private part) |
+| `EMISSARY_KEYSTORE_BASE64` | secret | the release keystore (`emissary-release.jks`), base64 |
+| `EMISSARY_KEYSTORE_PASSWORD`, `EMISSARY_KEY_ALIAS`, `EMISSARY_KEY_PASSWORD` | secrets | its password, the key's alias and password |
+| `RANK_BADGES_TOKEN` | secret | optional: without it the rank badges are blank |
+
+The keystore is the one the EmissaryRecomp releases were signed with: keep using it, or later updates won't install.
+On this fork, upstream's own workflows (`client`, `server`, `website`, `client-mac-publish`, `mac-ping`) are disabled
+(`gh workflow disable`): they need upstream's runners and secrets.
