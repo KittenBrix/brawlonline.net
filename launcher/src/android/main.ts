@@ -90,6 +90,8 @@ ipc_sendBugReport.main!.handle(async ({ uid, description }) => {
 // (the logo's game menu): games.ts, mods.ts.
 import "./games";
 import "./mods";
+// Project Punch (Settings > Add-ons): project_punch.ts.
+import "./project_punch";
 
 // The playback's seek bar colours and toasts (dolphin/ipc.ts setPlaybackOverlay).
 ipc_setPlaybackOverlay.main!.handle(async ({ overlay }) => {

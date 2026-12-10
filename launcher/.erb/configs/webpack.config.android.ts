@@ -35,6 +35,7 @@ const configuration = mergeWithCustomize({
       "fs/promises$": android("modules/fs_promises.ts"),
       zlib$: android("modules/zlib.ts"),
       os$: android("modules/os.ts"),
+      "node-stream-zip$": android("modules/stream_zip.ts"),
     },
   },
   plugins: [

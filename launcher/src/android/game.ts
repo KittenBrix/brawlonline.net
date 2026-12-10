@@ -6,7 +6,15 @@ import type { ReplayCommunication, ReplayPlaybackStatus } from "../dolphin/types
 import { readFile, rename, unlink, writeFile, mkdir } from "./modules/fs";
 import { callApp, ipcRenderer } from "./electron_shim";
 
-type Paths = { data: string; online: string; launcher: string; replays: string };
+type Paths = {
+  data: string;
+  online: string;
+  launcher: string;
+  replays: string;
+  /** The phone's Project+ card (files/data/sd.raw) and its P+ release ("v3.2.1"). */
+  card: string;
+  pplusRelease: string;
+};
 
 export function appPaths(): Paths {
   return JSON.parse(window.AndroidLauncherBridge!.sendSync("android:paths", "null"));

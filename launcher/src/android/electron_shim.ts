@@ -228,7 +228,8 @@ ipcRenderer.on("__androidStream", (_event: unknown, e: StreamEvent) => {
 });
 
 const pageFetch = window.fetch.bind(window);
-const APP_HOSTS = /^https:\/\/([a-z0-9-]+\.)*brawlonline\.net(\/|$)/i;
+// Brawl Online's servers, and GitHub's (Project Punch's release: its downloads send no CORS headers).
+const APP_HOSTS = /^https:\/\/(([a-z0-9-]+\.)*brawlonline\.net|github\.com|api\.github\.com)(\/|$)/i;
 function bytesToBase64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
