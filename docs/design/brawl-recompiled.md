@@ -967,9 +967,23 @@ already running stops.
 
 **Checked:** `pad.cpp` and `brawl_online_core.cpp` compile with the build's flags. The exe was not built or run.
 
-**Not fixed, same cause:** in an online match the plugin's other rule (only this player's port, sent to their
-controller) does not run in the recomp either. So a recomp player at P2 whose controller is in port 1 likely feels
-P1's rumble, and none of their own (the 2026-10-20 report `test_online_rumble.py` covers in Dolphin). Not tested.
+**Same cause, the online match (bug report #536, 2026-12-09):** the plugin's other rule (only this player's port,
+sent to their controller) did not run in the recomp either. A player whose friend had a second controller plugged
+into the player's port number on the friend's recomp felt nothing, but that controller rumbled whenever the player
+was hit; a recomp player at P2 on controller port 1 got P1's rumble and none of their own (the 2026-10-20 report
+`test_online_rumble.py` covers in Dolphin).
+
+**Fixed (recomp windows-build 99fc357, core `Gprb::SetMotorRoute`):** the core keeps the rule's route. A network
+session's start sets it (in-game port `local_slot` to the controller `local_pad`); after the session's end it holds
+until the match scene ends, as the plugin's does from `tickMatch` until `offMatch`. `PAD__ControlMotor_HLE` asks
+`Gprb::MotorPadOf(chan)` (over the bridge's `CoreMotorPad`): outside a match the port itself, in one the player's
+own controller for their own port and nothing for any other (a Wii Remote player's GameCube ports rumble nothing;
+`WPADControlMotor` is a native no-op here anyway). When the route changes, all four motors stop first, as the
+plugin's `setRumblePorts` does. Dolphin does not use the route: the plugin already maps its commands, and mapping
+them twice would drop the player's own.
+
+**Checked:** the changed core and runtime files compile with the build's flags. The exe was not built or run, and
+nothing measured a motor in the recomp (its harness has no `rumble_status`).
 
 ## 36. First time settings (2026-12-04)
 
@@ -1224,3 +1238,75 @@ file the cache never held (on an SSD, no measurable change per frame, card 1036)
 Not done: the Config.toml write stays on the game's thread (on a PC that pages, anything there can stall);
 the launcher does not tell a player that the PC is short of memory. Checked: dvd.cpp compiles with the release's flags;
 no recomp build or run of the fix. Takes the next EmissaryRecomp release.
+
+## 44. Cobalt's matches without music (board card 1485, 2026-12-09)
+
+Cobalt X 1.35 on v0.7.15 played no song in any match, offline as online, nor in the waiting room; the menus had
+music and the sound effects played. Not the recomp's sound: the song's StrmSound was prepared and never got its
+start (`+0x64` stayed 0), because sora_melee's song task waited `0xCCCC` frames (about 14.5 minutes) before
+starting it. The wait is `fn_800791F0`'s return value, which Cobalt's codeset makes a read of the u16 0x1024 bytes
+below the song manager's song table (Project+ Ex's CustomEnding hook and P+'s My Music both patch that function, and
+the hook wins). That memory belongs to another object. On Dolphin it held zeros during a match; on the recomp, whose
+MEM2 heap is laid out differently, it held that object's unwritten `0xCC` padding. The plugin now makes the hook
+return My Music's address, so the delay is the tracklist's own on both engines (`docs/game-code.md`, "A match's song
+waited on memory 4 KiB below the song table"; `game-code/PPOnline/source/bgm_start_delay.cpp`). No recomp change.
+
+Ways of looking that served here: `BRAWL_INTERPRET=<lo>-<hi>` plus `BRAWL_TRACE_PC` on functions a mod does not patch
+(the music's StrmSound came from `PrepareStrmImpl` 0x801C9F9C's r4, the task from the prepare's caller), a harness
+thread polling the sound object every 4 ms across the match start, and the same probe on Dolphin for the values
+that differ. Cobalt's IdleAudioFade counter (0x805A7400, its hook at 0x801BCE60 in `BasicSound::Update`) only
+advances in the update of a started sound whose fade is done, so with idle fighters and no song it stands still.
+
+## 45. REX's Sceptile: the down special drew giant polygons over the screen (bug report #551, 2026-12-09)
+
+Prod launcher 0.2.36, v0.7.15. About half a second after Sceptile's down special in REX, huge green polygons
+covered part of the screen, then brown ones, for about two seconds; Dolphin draws a small sprout that grows leaves
+behind Sceptile and withers. The move plants `WpnJukainSeed`, whose model's stem (`sporut1m_shape`) is a skinned
+shape with 18 position matrices in one palette: its primitive list loads them with `GX_LOAD_INDX_A` into XF rows 0,
+3, ..., 51 (and their normal matrices to 0x400 + 9k), and its vertices' `PNMTXIDX` run 0..51. Nintendo's tools stop
+at ten (rows 0..27, `GX_PNMTX0..9`), but XF matrix memory is one bank of 64 rows and the hardware takes a position
+matrix from any of them. Aurora kept rows 30..59 as texture matrices only: the loads landed in `texMtxs`, but a
+shader with per-vertex indices had `postex_mtx[10]` and `nrm_mtx[10]`, so `postex_mtx[in_pnmtxidx]` for 30..51 read
+past the array (whatever the uniform held next). The game side was right: the seed's bone matrices, read from memory
+during the artifact, were sane and matched Dolphin's.
+
+Fixed in recomp windows-build 18dab65 (aurora `lib/gx`): `GXState::pnMtxTexRows` is set by an indexed position matrix load
+into rows 30..59 and cleared by one into row 0 (a g3d palette loads from row 0 up, so the next skinned shape clears
+it); while it is set, a draw with per-vertex indices gets `ShaderConfig::pnMtxTexRows` (a spare bit, the struct and the
+saved pipeline configurations unchanged), whose shader has all twenty slots in both arrays. The normal matrices loaded
+at 0x45A..0x4B3 for those rows are kept (`texRowNrmMtxs`); the console's normal memory ends at 0x45F, so there (and in
+Dolphin) those vertices light with other rows' normals, here with their own. Every other draw builds the same
+pipeline and uniform as before. Limits: position matrices put in rows 30+ by direct XF writes
+(`GXLoadPosMtxImm` with such an id) do not set the flag; frame interpolation glides only slots 0..9 (slots 10..19 show
+the frame's own matrices).
+
+Checked on a dev build of the fix (staging's build with the changed aurora objects): the down special on Final
+Destination draws the sprout as Dolphin does, frames 20-120 after the press, with interpolation off and on. Takes the
+next EmissaryRecomp release.
+
+Ways of looking that served here: the model instance's address is the same on both engines (look for the ResMdl's
+address in MEM1), so its world and view matrix arrays compare directly between a Dolphin and a recomp run; the
+draw dump (`AURORA_DRAW_DUMP`) shows which draws a frame gains; parsing the MDL0 object's primitive list gives its
+matrix loads and per-vertex indices.
+
+## 46. Interpolate drew jumps half way: the waiting room's banner and Yoshi's Island's birds (bug report #561, 2026-12-09)
+
+Prod launcher 0.2.36, v0.7.15, Interpolate at 120 frames a second. The reporter saw the waiting room's search line
+flash in the middle of the screen once it had scrolled off, and Yoshi's Island's background birds flicker. Interpolate
+draws each matched draw at the pose between the two last game frames and kept the newest pose only for a move over
+1500 units in one frame. The banner's text scrolls left about 0.008 of the screen a frame and then goes back 127 units,
+past the right edge, so the in-between frame drew the whole line in the middle for one picture. Each bird (depth ~715)
+stands still and then starts its flight about 170 units away, so a bird showed for one picture where it never is.
+Predict already held such draws (`predict_jumps`, made for the character select's hover outline), Interpolate did not.
+
+Fixed in recomp windows-build 3228ff8 (branch `brawlonline/bug561` bc4fc14, aurora `lib/gx/frame_interpolation.cpp`):
+Interpolate measures each coupled unit's step on screen as Predict does, and a unit that moves over 0.2 (a tenth of the
+screen's width) and over 4 times its step of the frame before keeps the newest pose in the inserted frames
+(`interpolate_jumps`). Predict is unchanged. The `[vi] frames:` line counts the draws held (`jumps held N draws`);
+`AURORA_INTERPOLATE_JUMP_LOG=1` logs each one with its step.
+
+Checked with the harness (`harness/tests/test_scratch_b561.py`, not committed: the waiting room after an Unranked
+search, and a local Mario vs Kirby match on Yoshi's Island), Interpolate 120, the window recorded with ffmpeg's
+gfxcapture at up to 240 pictures a second: v0.7.15 drew the banner line in the middle 4 times in 25 s, the fix 0 times
+in 40 s; on Yoshi's Island v0.7.15 drew a bird that is in neither neighbouring picture 91 times in 40 s, the fix none.
+Takes the next EmissaryRecomp release.

@@ -117,6 +117,7 @@ import { findModTextures } from "./mods/mod_textures";
 import type { ModsOfflineSaves, ModsRoomArg } from "./mods/mods_args";
 import { buildModsDolphinArgs } from "./mods/mods_args";
 import { netplayMenuFix } from "./mods/netplay_menu";
+import { netplayStageSwitchFix } from "./mods/netplay_stages";
 import type { PlusFamilyCard } from "./mods/plus_family";
 import {
   cardKey,
@@ -132,6 +133,8 @@ import {
   replayPlaysOn,
 } from "./mods/plus_family";
 import { clearModRoomFiles } from "./mods/room_files";
+import { roomStageFix } from "./mods/room_stage";
+import { substageFix } from "./mods/stage_substages";
 import { clearTemplateSeededSaves } from "./mods/template_saves";
 import type { ModBuild } from "./mods/types";
 import type { RenderDolphinSettings } from "./netplay_args";
@@ -157,6 +160,7 @@ import {
   fileStamp,
   folderStamp,
   orderSnapshotTargets,
+  saveStamp,
   SNAPSHOT_MAKER_TIMEOUT_MS,
   snapshotKeyFile,
   SnapshotMakers,
@@ -1888,7 +1892,8 @@ export class DolphinManager {
           ? this._makeEmissarySnapshot(target, signal)
           : this._makeDolphinSnapshot(target, signal),
       recordFile: () => path.join(dir(), "made.json"),
-      log: (message) => log.info(message),
+      // In the log a bug report sends (warnings): when makers ran and how they ended.
+      log: (message) => log.warn(message),
     });
     this.snapshotMakers.start();
     setInterval(() => void this._snapshotRequest().catch((err) => log.error(err)), 500);
@@ -2011,18 +2016,23 @@ export class DolphinManager {
     }
   }
 
-  /** What else goes into a snapshot: the engine, its settings and the Brawl save. */
+  /**
+   * What else goes into a snapshot: the engine, its settings and the Brawl save, the save as the engine reckons it
+   * (saveStamp; an EmissaryRecomp from before it, by the save's newest time).
+   */
   private async _snapshotInputs(target: SnapshotTarget): Promise<string[]> {
     const installation = this.getInstallation(DolphinLaunchType.NETPLAY);
     const config = path.join(installation.userFolder, "Config");
     const emissaryExe = target.engine === "emissary" ? await this.emissary?.()?.engine() : null;
+    const save = brawlSaveDir(await installation.nandRoot());
+    const byContent = target.engine === "dolphin" || ((await this.emissary?.()?.savesByContent()) ?? false);
     return [
       target.engine === "emissary"
         ? await fileStamp(emissaryExe ?? "")
         : await fileStamp(await installation.findDolphinExecutable()),
       await contentStamp(path.join(config, "Dolphin.ini")),
       await contentStamp(path.join(config, "GFX.ini")),
-      await folderStamp(brawlSaveDir(await installation.nandRoot())),
+      byContent ? await saveStamp(save) : await folderStamp(save),
     ];
   }
 
@@ -2112,8 +2122,16 @@ export class DolphinManager {
         done(false);
       }, SNAPSHOT_MAKER_TIMEOUT_MS);
       signal.addEventListener("abort", onAbort);
-      child.once("exit", (code) => done(code === 0));
-      child.once("error", () => done(false));
+      child.once("exit", (code, sig) => {
+        if (code !== 0 && !signal.aborted) {
+          log.warn(`The game switch snapshot maker of ${target.name} quit with ${code ?? sig}`);
+        }
+        done(code === 0);
+      });
+      child.once("error", (err) => {
+        log.warn(`The game switch snapshot maker of ${target.name} did not start: ${err.message}`);
+        done(false);
+      });
     });
     if (!exited || signal.aborted) {
       return false;
@@ -2121,6 +2139,7 @@ export class DolphinManager {
     const made = path.join(user, "Online", "game-switch", "dolphin", snapshotKeyFile(target.key));
     const dest = path.join(installation.userFolder, "Online", "game-switch", "dolphin", snapshotKeyFile(target.key));
     if (!existsSync(`${made}.sav`) || !existsSync(`${made}.json`)) {
+      log.warn(`The game switch snapshot maker of ${target.name} quit without keeping ${snapshotKeyFile(target.key)}`);
       return false;
     }
     await mkdir(path.dirname(dest), { recursive: true });
@@ -3545,7 +3564,15 @@ export class DolphinManager {
       const plugin = await loadPlugin(defaultPluginLocation({ ...env, resourcesPath: process.resourcesPath }));
       const outputDir = plusFamilySdCardFolder(env.netplayFolder, card.build.id);
       // Add-ons built for data.cmnu on a card whose netplay menu has its lines elsewhere (Cobalt X): the copy points them at dnet.cmnu.
-      const files = await netplayMenuFix(sourceImage, card.build.folder, (message) => log.info(message));
+      // And a card whose waiting room stage has no files (Raturdays): the copy plays the room on another stage.
+      // And a mod's netplay random stage switch (Cobalt ships P+'s): the copy has the mod's own casual list on.
+      // And a random stage variant whose file the card lacks (Cobalt X's Shadow Moses): the copy has a stand-in.
+      const files = [
+        ...(await netplayMenuFix(sourceImage, card.build.folder, (message) => log.info(message))),
+        ...(await roomStageFix(sourceImage, card.build.folder, (message) => log.info(message))),
+        ...(await netplayStageSwitchFix(sourceImage, card.build.folder, card.build.id, (message) => log.info(message))),
+        ...(await substageFix(sourceImage, card.build.folder, (message) => log.info(message))),
+      ];
       const step = async (onProgress?: (current: number, total: number) => void) => {
         let running = this.plusFamilySdCardJobs.get(outputDir);
         while (running) {
