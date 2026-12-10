@@ -640,6 +640,14 @@
 
   .bar .toolbar {
     flex: 1 1 100%;
+    flex-wrap: wrap;
+    row-gap: 8px;
     justify-content: space-between;
+  }
+
+  /* The code box keeps its width, Join beside it: shrunk, Join drew over the ruleset box. What doesn't fit after it
+     (the ruleset box, Create room) goes to the next line. */
+  .bar .joinCode {
+    flex: none;
   }
 }
