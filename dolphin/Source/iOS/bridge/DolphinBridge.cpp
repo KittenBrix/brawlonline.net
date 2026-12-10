@@ -13,6 +13,7 @@
 #include "Core/ConfigLoaders/GameConfigLoader.h"
 #include "Core/ConfigLoaders/IsSettingSaveable.h"
 #include "UICommon/UICommon.h"
+#include "VideoCommon/VideoBackendBase.h"
 
 namespace
 {
@@ -189,6 +190,18 @@ extern "C"
   {
     Config::RemoveLayer(Config::LayerType::GlobalGame);
     Config::RemoveLayer(Config::LayerType::LocalGame);
+  }
+
+  const char* DolphinBridge_GetAvailableBackends(void)
+  {
+    g_string_result.clear();
+    for (const auto& backend : VideoBackendBase::GetAvailableBackends())
+    {
+      if (!g_string_result.empty())
+        g_string_result += ',';
+      g_string_result += backend->GetConfigName();
+    }
+    return g_string_result.c_str();
   }
 
 }  // extern "C"

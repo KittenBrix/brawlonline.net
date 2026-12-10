@@ -73,6 +73,12 @@ extern "C"
   DOLPHIN_BRIDGE_EXPORT void DolphinBridge_LoadGameInis(const char* game_id, int revision);
   DOLPHIN_BRIDGE_EXPORT void DolphinBridge_UnloadGameInis(void);
 
+  // The video backends actually compiled into this build (VideoBackendBase::GetAvailableBackends(), the same
+  // list DolphinQt's graphics backend dropdown and Android's GraphicsBackendStringSetting build from) - comma-
+  // separated Config::MAIN_GFX_BACKEND values ("OGL,Vulkan,Software Renderer,Null" on iOS; Metal is macOS-only).
+  // None of these names contain a comma, so a plain split is enough; same string-ownership rule as GetString.
+  DOLPHIN_BRIDGE_EXPORT const char* DolphinBridge_GetAvailableBackends(void);
+
 #ifdef __cplusplus
 }
 #endif
