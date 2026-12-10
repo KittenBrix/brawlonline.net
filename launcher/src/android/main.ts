@@ -2,17 +2,19 @@
 // handlers register with electron_shim's ipcMain, so the renderer's calls reach the same code as on desktop. What
 // needs the phone itself (files, HTTP the accounts server allows only outside a browser, the game) goes to the app
 // (EmissaryRecomp's LauncherBridge.java), which answers the endpoints that have no handler here.
-import { mkdir } from "fs/promises";
+import { mkdir, rename, writeFile } from "fs/promises";
 
 import setupAccountsIpc from "../accounts/setup";
-import { ipc_gamesOpenFolder } from "../dolphin/games/ipc";
 import { PPLUS_ONLINE_GAME } from "@common/online_games";
 
+import { ipc_brawlbackGetState } from "../dolphin/brawlback/ipc";
+import { ipc_gamesGetState, ipc_gamesOpenFolder } from "../dolphin/games/ipc";
 import {
   ipc_cancelRoomLaunch,
   ipc_closeNetplayForSwitch,
   ipc_gameSwitchRequest,
   ipc_prepareRoomLaunch,
+  ipc_prepareSearchGames,
   ipc_setPlaybackOverlay,
 } from "../dolphin/ipc";
 import { clearRoomRequest, readGameStatus, writeRoomRequest } from "../dolphin/room_handoff";
@@ -90,6 +92,40 @@ ipc_gameSwitchRequest.main!.handle(async () => {
   }
   return { request: { gameId: PPLUS_ONLINE_GAME, mode: s.mode === "ranked" ? "ranked" : "unranked", at: s.at } };
 });
+// The games a search plays (DolphinManager.prepareSearchGames: search-games.json, which the game reads for every
+// search). Project+ is the one game here so far, so the list is "this game only", as the desktop's for a search of
+// one game.
+ipc_prepareSearchGames.main!.handle(async () => {
+  const dir = appPaths().online;
+  await mkdir(dir, { recursive: true });
+  await writeFile(`${dir}/search-games.json.tmp`, JSON.stringify({ version: 1, games: [], onlyThis: false }));
+  await rename(`${dir}/search-games.json.tmp`, `${dir}/search-games.json`);
+  return { names: [] };
+});
+
+// Brawlback is a desktop Dolphin: not on a phone (Settings hides it; Home asks for its state).
+ipc_brawlbackGetState.main!.handle(async () => ({
+  status: "unsupported",
+  folder: "",
+  account: null,
+  dolphin: { installed: null, latest: null },
+  cardReady: false,
+  cardBytes: 0,
+  disc: { status: "none", md5: null },
+  job: null,
+  enabled: false,
+  connection: "off",
+  online: null,
+  queue: "idle",
+  match: null,
+  rooms: null,
+  room: null,
+  error: null,
+}));
+
+// The built-in games' store (dolphin/games): nothing installed here yet, so their chips offer no game to set up.
+ipc_gamesGetState.main!.handle(async () => ({ catalog: "ready", coversUrl: "", games: [], job: null, error: null }));
+
 // Closes the game for that switch.
 ipc_closeNetplayForSwitch.main!.handle(async () => {
   await callApp("android:closeGame", {});
