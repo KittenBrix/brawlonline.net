@@ -70,8 +70,33 @@ export function rmSync(path: string, options?: { recursive?: boolean; force?: bo
 export function rmdirSync(path: string): void {
   fsCall("rmdir", { path });
 }
-export function readdirSync(path: string): string[] {
-  return fsCall("readdir", { path }).data as string[];
+/** A folder's names, or with `withFileTypes` Node's Dirents (the games store lists its games' folders so). */
+export function readdirSync(path: string, options?: { withFileTypes?: boolean } | string): any[] {
+  const names = fsCall("readdir", { path }).data as string[];
+  if (typeof options !== "object" || !options?.withFileTypes) return names;
+  return names.map((name) => {
+    let file = false;
+    let dir = false;
+    try {
+      const s = statSync(`${path.replace(/\/+$/, "")}/${name}`);
+      file = s.isFile();
+      dir = s.isDirectory();
+    } catch {
+      // gone since the listing: neither
+    }
+    return {
+      name,
+      parentPath: path,
+      path,
+      isFile: () => file,
+      isDirectory: () => dir,
+      isSymbolicLink: () => false,
+      isFIFO: () => false,
+      isSocket: () => false,
+      isBlockDevice: () => false,
+      isCharacterDevice: () => false,
+    };
+  });
 }
 export function linkSync(from: string, to: string): void {
   fsCall("link", { path: from, to });
@@ -154,7 +179,7 @@ export const promises = {
   unlink: async (path: string) => unlinkSync(path),
   rm: async (path: string, options?: { recursive?: boolean; force?: boolean }) => rmSync(path, options),
   rmdir: async (path: string) => rmdirSync(path),
-  readdir: async (path: string) => readdirSync(path),
+  readdir: async (path: string, options?: { withFileTypes?: boolean } | string) => readdirSync(path, options),
   link: async (from: string, to: string) => linkSync(from, to),
   stat: async (path: string) => statSync(path),
   lstat: async (path: string) => statSync(path),
