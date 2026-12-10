@@ -1,14 +1,17 @@
-// fs.ts - the `fs` / `fs/promises` calls the main-process modules run in the page make (ANDROID.md: accounts'
-// sessions, social's chat history and shared files, spectate's live game file), as synchronous requests to the app
-// (LauncherBridge's android:fs, LauncherFiles.java), inside the app's own folders. Binary data travels as base64.
+// fs.ts - the `fs` / `fs/promises` calls the main-process modules run in the page make (ANDROID.md, docs/ios.md:
+// accounts' sessions, social's chat history and shared files, spectate's live game file), as synchronous requests
+// to the app (LauncherBridge's android:fs, LauncherFiles.java, and its iOS twin), inside the app's own folders.
+// Binary data travels as base64.
 import { Buffer } from "buffer";
+
+import { nativeBridge } from "../electron_shim";
 
 type FsAnswer = { ok: boolean; data?: any; error?: string; code?: string };
 
 function fsCall(op: string, args: Record<string, unknown>): FsAnswer {
-  const bridge = window.AndroidLauncherBridge;
-  if (!bridge) throw new Error("AndroidLauncherBridge is missing");
-  const answer: FsAnswer = JSON.parse(bridge.sendSync("android:fs", JSON.stringify({ op, ...args })) || "null") || {
+  const answer: FsAnswer = JSON.parse(
+    nativeBridge().sendSync("android:fs", JSON.stringify({ op, ...args })) || "null",
+  ) || {
     ok: false,
     error: "no answer",
   };
@@ -21,22 +24,32 @@ function fsCall(op: string, args: Record<string, unknown>): FsAnswer {
 }
 
 function encodingOf(options: unknown): string | undefined {
-  if (typeof options === "string") return options;
-  if (options && typeof options === "object" && "encoding" in options) return (options as any).encoding ?? undefined;
+  if (typeof options === "string") {
+    return options;
+  }
+  if (options && typeof options === "object" && "encoding" in options) {
+    return (options as any).encoding ?? undefined;
+  }
   return undefined;
 }
 
 function payload(data: unknown): { data?: string; dataBase64?: string } {
-  if (typeof data === "string") return { data };
-  if (data instanceof Uint8Array) return { dataBase64: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64") };
-  if (data instanceof ArrayBuffer) return { dataBase64: Buffer.from(data).toString("base64") };
+  if (typeof data === "string") {
+    return { data };
+  }
+  if (data instanceof Uint8Array) {
+    return { dataBase64: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64") };
+  }
+  if (data instanceof ArrayBuffer) {
+    return { dataBase64: Buffer.from(data).toString("base64") };
+  }
   return { data: String(data) };
 }
 
 export function readFileSync(path: string, options?: unknown): any {
   const enc = encodingOf(options);
   const answer = fsCall("read", { path, binary: !enc });
-  return enc ? (answer.data ?? "") : Buffer.from(answer.data ?? "", "base64");
+  return enc ? answer.data ?? "" : Buffer.from(answer.data ?? "", "base64");
 }
 export function writeFileSync(path: string, data: unknown, _options?: unknown): void {
   fsCall("write", { path, ...payload(data) });
@@ -64,7 +77,9 @@ export function rmSync(path: string, options?: { recursive?: boolean; force?: bo
   try {
     fsCall("rm", { path, recursive: !!options?.recursive });
   } catch (err: any) {
-    if (!(options?.force && err?.code === "ENOENT")) throw err;
+    if (!(options?.force && err?.code === "ENOENT")) {
+      throw err;
+    }
   }
 }
 export function rmdirSync(path: string): void {
@@ -113,7 +128,14 @@ export class FileHandle {
   }
   async stat() {
     const s = fsCall("hstat", { path: "", handle: this.fd }).data as { size: number; mtimeMs: number };
-    return { size: s.size, mtimeMs: s.mtimeMs, mtime: new Date(s.mtimeMs), birthtime: new Date(s.mtimeMs), isFile: () => true, isDirectory: () => false };
+    return {
+      size: s.size,
+      mtimeMs: s.mtimeMs,
+      mtime: new Date(s.mtimeMs),
+      birthtime: new Date(s.mtimeMs),
+      isFile: () => true,
+      isDirectory: () => false,
+    };
   }
   async sync() {}
   async datasync() {}

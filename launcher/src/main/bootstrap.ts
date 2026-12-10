@@ -18,6 +18,8 @@ export type AppBootstrap = {
   isWindows: boolean;
   /** The Android app (EmissaryRecomp's LauncherBridge answers the bootstrap there); absent on the desktop. */
   isAndroid?: boolean;
+  /** The iOS app (EmissaryRecomp's iOS bridge answers the bootstrap there, docs/ios.md); absent on the desktop. */
+  isIOS?: boolean;
   /** process.arch: "x64" or "arm64" (Linux has a build of each). */
   arch: string;
   locale: string;

@@ -1,11 +1,16 @@
-// default_settings.ts - src/settings/default_settings.ts for the Android app (ANDROID.md): the same defaults, with the
-// phone's folders. The app keeps only what was changed (LauncherSettings.java); the shim merges it over these.
+// default_settings.ts - src/settings/default_settings.ts for the Android and iOS apps (ANDROID.md, docs/ios.md): the
+// same defaults, with the phone's folders. The app keeps only what was changed (LauncherSettings.java and its iOS
+// twin); the shim merges it over these.
 import { DEFAULT_INPUT_DISPLAY } from "@common/input_display";
 import { DEFAULT_QUICK_CHAT } from "@common/quick_chat";
 
 import type { AppSettings } from "../settings/types";
 
-export function androidDefaultSettings(paths: { replays: string; disc?: string }): AppSettings {
+export function mobileDefaultSettings(
+  platform: "android" | "ios",
+  paths: { replays: string; disc?: string },
+): AppSettings {
+  const ios = platform === "ios";
   return {
     accounts: {
       activeId: null,
@@ -19,8 +24,9 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       useMonthlySubfolders: true,
       extraSlpPaths: [],
       launchGameOnPlay: true,
-      // BrawlOnline carries Dolphin; EmissaryRecomp is the add-on it downloads (Settings > Add-ons), as on the desktop.
-      playProjectPlusWith: "dolphin",
+      // BrawlOnline carries Dolphin; EmissaryRecomp is the add-on it downloads (Settings > Add-ons), as on the
+      // desktop. iOS has no Dolphin at all (no JIT): EmissaryRecomp is the only way to play, not a choice.
+      playProjectPlusWith: ios ? "emissary" : "dolphin",
       onlineGame: "pplus",
       emissaryAutoUpdate: false,
       // Brawlback's Dolphin is a desktop program: no crossplay search and no Brawlback button on a phone.
@@ -41,7 +47,8 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       potatoMode: false,
       disableScreenShake: false,
       redFlashLCancel: false,
-      enableStreamGames: true,
+      // Other Games / mods rooms and Project Punch need Dolphin: not on iOS.
+      enableStreamGames: !ios,
       netplayNetwork: "",
       closeDolphinAfterSpectating: true,
       inputDisplay: DEFAULT_INPUT_DISPLAY,
@@ -72,7 +79,9 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
 
 /** `stored` (the app's saved changes: root keys, and `settings`) over the defaults. */
 export function mergeSettings(defaults: AppSettings, stored: any): AppSettings {
-  if (!stored || typeof stored !== "object") return defaults;
+  if (!stored || typeof stored !== "object") {
+    return defaults;
+  }
   const merged: any = { ...defaults, ...stored };
   merged.settings = { ...defaults.settings, ...(stored.settings || {}) };
   return merged as AppSettings;

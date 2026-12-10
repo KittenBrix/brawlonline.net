@@ -23,17 +23,19 @@ export const ModCardStorageSetting = ({ disabled }: { disabled?: boolean }) => {
   return (
     <SettingItem name={Messages.modCardStorage()} description={Messages.modCardStorageDescription()}>
       <Tooltip title={disabled ? Messages.closeDolphinToChange() : ""} placement="bottom-start">
-        <RadioGroup
-          value={value ?? "inPlace"}
-          onChange={(_e, v) => void setValue(v === "copy" ? "copy" : "inPlace")}
-        >
+        <RadioGroup value={value ?? "inPlace"} onChange={(_e, v) => void setValue(v === "copy" ? "copy" : "inPlace")}>
           <FormControlLabel
             value="inPlace"
             disabled={disabled}
             control={<Radio />}
             label={Messages.modCardStorageInPlace()}
           />
-          <FormControlLabel value="copy" disabled={disabled} control={<Radio />} label={Messages.modCardStorageCopy()} />
+          <FormControlLabel
+            value="copy"
+            disabled={disabled}
+            control={<Radio />}
+            label={Messages.modCardStorageCopy()}
+          />
         </RadioGroup>
       </Tooltip>
       <Button

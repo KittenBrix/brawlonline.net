@@ -25,7 +25,9 @@ function iniPath(): string {
 }
 
 async function write(options: Record<string, unknown>): Promise<void> {
-  if (Object.keys(options).length === 0) return;
+  if (Object.keys(options).length === 0) {
+    return;
+  }
   await IniFile.modify(iniPath(), (ini) => setOnlineSettings(ini, options as any)).catch((err) =>
     console.warn("[android] could not write the game's Dolphin.ini", err),
   );
@@ -34,11 +36,19 @@ async function write(options: Record<string, unknown>): Promise<void> {
 export function setupGameSettings(): void {
   const settings = ipcRenderer.sendSync("getAppSettingsSync")?.settings ?? {};
   const all: Record<string, unknown> = {};
-  for (const [key, option] of Object.entries(KEYS)) if (settings[key] !== undefined) all[option] = settings[key];
+  for (const [key, option] of Object.entries(KEYS)) {
+    if (settings[key] !== undefined) {
+      all[option] = settings[key];
+    }
+  }
   void write(all);
   ipcRenderer.on("settings_settingChanged", (_e: unknown, payload: { updates?: { key: string; value: unknown }[] }) => {
     const changed: Record<string, unknown> = {};
-    for (const u of payload?.updates ?? []) if (KEYS[u.key]) changed[KEYS[u.key]] = u.value;
+    for (const u of payload?.updates ?? []) {
+      if (KEYS[u.key]) {
+        changed[KEYS[u.key]] = u.value;
+      }
+    }
     void write(changed);
   });
 }

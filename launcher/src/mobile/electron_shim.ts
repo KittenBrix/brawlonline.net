@@ -1,15 +1,24 @@
-// electron_shim.ts - what the launcher's preload and renderer use of Electron, for the Android app's WebView
-// (ANDROID.md). Aliased as `electron` in the Android bundle (.erb/configs/webpack.config.android.ts).
+// electron_shim.ts - what the launcher's preload and renderer use of Electron, for the Android and iOS apps' web
+// views (ANDROID.md, docs/ios.md). Aliased as `electron` in both bundles (.erb/configs/webpack.config.android.ts,
+// webpack.config.ios.ts).
 //
-// The app gives the page a JavaScript interface, `AndroidLauncherBridge` (EmissaryRecomp's LauncherBridge.java):
+// The app gives the page a bridge object with the same four calls on either platform:
 //   invoke(callId, name, payloadJson)  an IPC main endpoint (src/utils/ipc.ts); answered later through
 //                                      window.__androidBridge.resolve(callId, resultJson) or .reject(callId, message)
 //   send(name, payloadJson)            a one-way message (ipcRenderer.send)
 //   sendSync(name, payloadJson)        a synchronous one (the preload's bootstrap): returns the JSON answer
 //   shell(action, argument)            shell.openExternal / openPath / showItemInFolder
 // and calls window.__androidBridge.emit(name, payloadJson) for a main-to-renderer event (webContents.send).
+//
+// On Android this is `AndroidLauncherBridge`, a `@JavascriptInterface` (EmissaryRecomp's LauncherBridge.java):
+// `sendSync` blocks the JS thread and returns synchronously, same as a real `ipcRenderer.sendSync`.
+// On iOS there is no such synchronous JS-to-native call over `WKScriptMessageHandler`. `IOSLauncherBridge` gives the
+// same four-method shape by running a synchronous XHR (`open(..., async=false)`) against a custom URL scheme that a
+// `WKURLSchemeHandler` answers after the native call completes (blocking, as a `WKWebView` allows); the Swift side
+// installs it with a `WKUserScript` before the page's own code runs, so this shim never needs to know which platform
+// it is talking to. `docs/ios.md` (brawlonline.net) covers the TS side; EmissaryRecomp's `docs/ios.md` the app shell.
 
-import { androidDefaultSettings, mergeSettings } from "./default_settings";
+import { mergeSettings, mobileDefaultSettings } from "./default_settings";
 
 type Listener = (event: unknown, ...args: any[]) => void;
 
@@ -23,11 +32,13 @@ type NativeBridge = {
 declare global {
   interface Window {
     AndroidLauncherBridge?: NativeBridge;
+    IOSLauncherBridge?: NativeBridge;
     __androidBridge?: {
       resolve(callId: number, resultJson: string): void;
       reject(callId: number, message: string): void;
       emit(name: string, payloadJson: string): void;
     };
+    __appBridge?: Window["__androidBridge"];
   }
 }
 
@@ -35,12 +46,22 @@ const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) 
 const listeners = new Map<string, Set<Listener>>();
 let nextCallId = 1;
 
+/** "android" or "ios", from whichever bridge the app installed. Used for the platform's own settings defaults. */
+export function mobilePlatform(): "android" | "ios" {
+  return window.IOSLauncherBridge ? "ios" : "android";
+}
+
 function native(): NativeBridge {
-  const bridge = window.AndroidLauncherBridge;
+  const bridge = window.AndroidLauncherBridge ?? window.IOSLauncherBridge;
   if (!bridge) {
-    throw new Error("AndroidLauncherBridge is missing: the launcher runs only inside the Android app");
+    throw new Error("No native bridge: the launcher runs only inside the Android or iOS app");
   }
   return bridge;
+}
+
+/** The native bridge, for modules that need it directly (game.ts's paths/gameRunning, the fs shim). */
+export function nativeBridge(): NativeBridge {
+  return native();
 }
 
 // `undefined` survives the trip as the string "__undefined" (src/utils/ipc.ts does the same for payload hashes).
@@ -48,26 +69,34 @@ function encode(value: unknown): string {
   return JSON.stringify(value === undefined ? null : value, (_, v) => (v === undefined ? "__undefined" : v));
 }
 function decode(json: string): any {
-  if (!json) return undefined;
+  if (!json) {
+    return undefined;
+  }
   return JSON.parse(json, (_, v) => (v === "__undefined" ? undefined : v));
 }
 
-window.__androidBridge = {
+window.__androidBridge = window.__appBridge = {
   resolve(callId, resultJson) {
     const call = pending.get(callId);
-    if (!call) return;
+    if (!call) {
+      return;
+    }
     pending.delete(callId);
     call.resolve(decode(resultJson));
   },
   reject(callId, message) {
     const call = pending.get(callId);
-    if (!call) return;
+    if (!call) {
+      return;
+    }
     pending.delete(callId);
     call.reject(new Error(message));
   },
   emit(name, payloadJson) {
     const set = listeners.get(name);
-    if (!set) return;
+    if (!set) {
+      return;
+    }
     const payload = decode(payloadJson);
     for (const listener of Array.from(set)) {
       try {
@@ -79,7 +108,7 @@ window.__androidBridge = {
   },
 };
 
-// Main-process modules running in the page (src/android/main.ts; utils/ipc.ts registers their handlers here).
+// Main-process modules running in the page (src/mobile/main.ts; utils/ipc.ts registers their handlers here).
 const localHandlers = new Map<string, (event: unknown, payload: any) => Promise<any>>();
 
 /** A request to one of the app's own endpoints (LauncherBridge): its result. */
@@ -102,7 +131,9 @@ export const ipcRenderer = {
   },
   invoke(name: string, ...args: any[]): Promise<any> {
     const local = localHandlers.get(name);
-    if (local) return local(null, args.length <= 1 ? args[0] : args);
+    if (local) {
+      return local(null, args.length <= 1 ? args[0] : args);
+    }
     const callId = nextCallId++;
     return new Promise((resolve, reject) => {
       pending.set(callId, { resolve, reject });
@@ -122,12 +153,17 @@ export const ipcRenderer = {
     if (name === "getAppSettingsSync") {
       // The app keeps the changed settings; the defaults are the desktop's, with the phone's folders.
       const paths = decode(native().sendSync("android:paths", "null")) || {};
-      return mergeSettings(androidDefaultSettings({ replays: paths.replays || "", disc: paths.disc }), answer);
+      return mergeSettings(
+        mobileDefaultSettings(mobilePlatform(), { replays: paths.replays || "", disc: paths.disc }),
+        answer,
+      );
     }
     return answer;
   },
   on(name: string, listener: Listener) {
-    if (!listeners.has(name)) listeners.set(name, new Set());
+    if (!listeners.has(name)) {
+      listeners.set(name, new Set());
+    }
     listeners.get(name)!.add(listener);
     return ipcRenderer;
   },
@@ -143,8 +179,11 @@ export const ipcRenderer = {
     return ipcRenderer;
   },
   removeAllListeners(name?: string) {
-    if (name) listeners.delete(name);
-    else listeners.clear();
+    if (name) {
+      listeners.delete(name);
+    } else {
+      listeners.clear();
+    }
     return ipcRenderer;
   },
 };
@@ -189,7 +228,9 @@ export const ipcMain = {
 // --- electron.app / safeStorage for main-process modules in the page ------------------------------------------------
 let appPaths: Record<string, string> | null = null;
 function paths(): Record<string, string> {
-  if (!appPaths) appPaths = decode(native().sendSync("android:paths", "null")) || {};
+  if (!appPaths) {
+    appPaths = decode(native().sendSync("android:paths", "null")) || {};
+  }
   return appPaths!;
 }
 export const app = {
@@ -220,21 +261,28 @@ const streamSinks = new Map<number, (e: StreamEvent) => void>();
 const streamEarly = new Map<number, StreamEvent[]>();
 ipcRenderer.on("__androidStream", (_event: unknown, e: StreamEvent) => {
   const sink = streamSinks.get(e.id);
-  if (sink) sink(e);
-  else streamEarly.set(e.id, [...(streamEarly.get(e.id) || []), e]);
+  if (sink) {
+    sink(e);
+  } else {
+    streamEarly.set(e.id, [...(streamEarly.get(e.id) || []), e]);
+  }
 });
 
 const pageFetch = window.fetch.bind(window);
 const APP_HOSTS = /^https:\/\/([a-z0-9-]+\.)*brawlonline\.net(\/|$)/i;
 function bytesToBase64(bytes: Uint8Array): string {
   let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
   return btoa(s);
 }
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
   return out;
 }
 function abortError(signal?: AbortSignal | null): unknown {
@@ -243,26 +291,38 @@ function abortError(signal?: AbortSignal | null): unknown {
 
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-  if (!APP_HOSTS.test(url)) return pageFetch(input, init);
+  if (!APP_HOSTS.test(url)) {
+    return pageFetch(input, init);
+  }
   const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-  if (signal?.aborted) throw abortError(signal);
+  if (signal?.aborted) {
+    throw abortError(signal);
+  }
   const headers: Record<string, string> = {};
   new Headers(init?.headers || (input instanceof Request ? input.headers : undefined)).forEach((v, k) => {
     headers[k] = v;
   });
   const request: Record<string, unknown> = { url, method: init?.method || "GET", headers };
   const b = init?.body;
-  if (typeof b === "string") request.body = b;
-  else if (b instanceof URLSearchParams) request.body = b.toString();
-  else if (b instanceof Uint8Array) request.bodyBase64 = bytesToBase64(b);
-  else if (b instanceof ArrayBuffer) request.bodyBase64 = bytesToBase64(new Uint8Array(b));
-  else if (b instanceof Blob) request.bodyBase64 = bytesToBase64(new Uint8Array(await b.arrayBuffer()));
+  if (typeof b === "string") {
+    request.body = b;
+  } else if (b instanceof URLSearchParams) {
+    request.body = b.toString();
+  } else if (b instanceof Uint8Array) {
+    request.bodyBase64 = bytesToBase64(b);
+  } else if (b instanceof ArrayBuffer) {
+    request.bodyBase64 = bytesToBase64(new Uint8Array(b));
+  } else if (b instanceof Blob) {
+    request.bodyBase64 = bytesToBase64(new Uint8Array(await b.arrayBuffer()));
+  }
 
   const pending = callApp("android:httpStream", request);
   const res: { id: number; status: number; headers: Record<string, string> } = await (signal
     ? Promise.race([
         pending,
-        new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(abortError(signal)), { once: true })),
+        new Promise<never>((_resolve, reject) =>
+          signal.addEventListener("abort", () => reject(abortError(signal)), { once: true }),
+        ),
       ]).catch((err) => {
         // Aborted while waiting: the answer, when it comes, is closed.
         pending.then((r) => r && callApp("android:httpAbort", { id: r.id })).catch(() => undefined);
@@ -289,8 +349,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     },
   });
   const sink = (e: StreamEvent) => {
-    if (done) return;
-    if (e.chunk) controller.enqueue(base64ToBytes(e.chunk));
+    if (done) {
+      return;
+    }
+    if (e.chunk) {
+      controller.enqueue(base64ToBytes(e.chunk));
+    }
     if (e.error !== undefined) {
       finish();
       controller.error(new TypeError(`network error: ${e.error}`));
@@ -300,12 +364,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     }
   };
   streamSinks.set(id, sink);
-  for (const e of streamEarly.get(id) || []) sink(e);
+  for (const e of streamEarly.get(id) || []) {
+    sink(e);
+  }
   streamEarly.delete(id);
   signal?.addEventListener(
     "abort",
     () => {
-      if (done) return;
+      if (done) {
+        return;
+      }
       finish();
       controller.error(abortError(signal));
       void callApp("android:httpAbort", { id }).catch(() => undefined);

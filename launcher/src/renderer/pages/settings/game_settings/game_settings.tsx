@@ -117,11 +117,14 @@ export const GameSettings = React.memo(() => {
           }
         />
       </SettingItem>
-      <PlayProjectPlusWithSetting disabled={netplayDolphinOpen} />
+      {/* No Dolphin on iOS (no JIT, docs/ios.md): EmissaryRecomp is the only way to play, not a choice. */}
+      {!window.electron.bootstrap.isIOS && <PlayProjectPlusWithSetting disabled={netplayDolphinOpen} />}
       {/* High on the page, in view without scrolling (Sarah's board, 2026-11-30). */}
       <GeckoCodesSetting />
       <InputDelaySetting />
-      {window.electron.bootstrap.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
+      {(window.electron.bootstrap.isAndroid || window.electron.bootstrap.isIOS) && (
+        <ModCardStorageSetting disabled={netplayDolphinOpen} />
+      )}
       {/* Changes a running game's next search too (matchmaking-settings.json). */}
       <SettingItem>
         <Toggle
@@ -157,19 +160,22 @@ export const GameSettings = React.memo(() => {
           </div>
         </Tooltip>
       </SettingItem>
-      <SettingItem>
-        <Tooltip title={netplayDolphinOpen ? Messages.closeDolphinToChange() : ""} placement="bottom-start">
-          <div>
-            <Toggle
-              value={enableStreamGames}
-              onChange={(checked) => setEnableStreamGames(checked)}
-              label={Messages.enableStreamGames()}
-              description={Messages.enableStreamGamesDescription()}
-              disabled={netplayDolphinOpen}
-            />
-          </div>
-        </Tooltip>
-      </SettingItem>
+      {/* Other Games / mods rooms need Dolphin: not on iOS (docs/ios.md). */}
+      {!window.electron.bootstrap.isIOS && (
+        <SettingItem>
+          <Tooltip title={netplayDolphinOpen ? Messages.closeDolphinToChange() : ""} placement="bottom-start">
+            <div>
+              <Toggle
+                value={enableStreamGames}
+                onChange={(checked) => setEnableStreamGames(checked)}
+                label={Messages.enableStreamGames()}
+                description={Messages.enableStreamGamesDescription()}
+                disabled={netplayDolphinOpen}
+              />
+            </div>
+          </Tooltip>
+        </SettingItem>
+      )}
       <NetplayNetworkSetting />
       <SettingItem>
         <Toggle

@@ -5,7 +5,6 @@
 // desktop's (replays/stats/brawl_stats.ts); playing one is the app's playback (game.ts).
 import type { ReplayFilter } from "../database/filters/types";
 import { ipc_viewSlpReplay } from "../dolphin/ipc";
-import { isReplayFileName, readReplayHeader, type ReplayHeaderInfo } from "../replays/replay_format";
 import {
   ipc_calculateGameStats,
   ipc_calculateStadiumStats,
@@ -17,6 +16,7 @@ import {
   ipc_searchPlayers,
   ipc_selectTreeFolder,
 } from "../replays/ipc";
+import { type ReplayHeaderInfo, isReplayFileName, readReplayHeader } from "../replays/replay_format";
 import { readStats } from "../replays/stats/brawl_stats";
 import type { FileResult, FolderResult, GameEnding, ReplayPlayer, SearchGamesOptions } from "../replays/types";
 import { playback } from "./game";
@@ -51,7 +51,9 @@ async function tree(folder: string, depth = 0): Promise<FolderResult> {
     const names = await readdir(folder).catch(() => [] as string[]);
     for (const name of names.sort()) {
       const p = join(folder, name);
-      if (await isDir(p)) subdirectories.push(await tree(p, depth + 1));
+      if (await isDir(p)) {
+        subdirectories.push(await tree(p, depth + 1));
+      }
     }
   }
   return { name: baseName(folder), fullPath: folder, subdirectories };
@@ -63,8 +65,11 @@ export async function replayFiles(folder: string, depth = 0): Promise<string[]> 
   const names = await readdir(folder).catch(() => [] as string[]);
   for (const name of names) {
     const p = join(folder, name);
-    if (isReplayFileName(name)) out.push(p);
-    else if (depth < MAX_DEPTH && (await isDir(p))) out.push(...(await replayFiles(p, depth + 1)));
+    if (isReplayFileName(name)) {
+      out.push(p);
+    } else if (depth < MAX_DEPTH && (await isDir(p))) {
+      out.push(...(await replayFiles(p, depth + 1)));
+    }
   }
   return out;
 }
@@ -97,7 +102,8 @@ function toResult(fullPath: string, h: ReplayHeaderInfo | null, mtimeMs: number)
       platform: "brawlonline",
       consoleNickname: undefined,
       mode: 8,
-      lastFrame: h?.end && h.end.lastFrame >= 0 ? h.end.lastFrame + (m?.startFrame ?? 0) + SLIPPI_FIRST_FRAME : undefined,
+      lastFrame:
+        h?.end && h.end.lastFrame >= 0 ? h.end.lastFrame + (m?.startFrame ?? 0) + SLIPPI_FIRST_FRAME : undefined,
       timerType: undefined,
       startingTimerSeconds: m?.minutes ? m.minutes * 60 : undefined,
       pplusRelease: m?.pplusRelease ?? undefined,
@@ -116,7 +122,9 @@ async function load(fullPath: string): Promise<Entry> {
     // Gone: listed from what was known, if anything.
   }
   const known = cache.get(fullPath);
-  if (known && known.key === key) return known;
+  if (known && known.key === key) {
+    return known;
+  }
   const header = await readReplayHeader(fullPath).catch(() => null);
   const entry = { key, header, result: toResult(fullPath, header, mtimeMs) };
   cache.set(fullPath, entry);
@@ -125,9 +133,15 @@ async function load(fullPath: string): Promise<Entry> {
 
 function gameEndingOf(h: ReplayHeaderInfo | null): GameEnding {
   const end = h?.end;
-  if (!end) return "unfinished";
-  if (end.winnerPort != null) return "won";
-  if (end.draw) return "draw";
+  if (!end) {
+    return "unfinished";
+  }
+  if (end.winnerPort != null) {
+    return "won";
+  }
+  if (end.draw) {
+    return "draw";
+  }
   switch (end.endMethod) {
     case "quit":
     case "quit-left":
@@ -141,8 +155,12 @@ function gameEndingOf(h: ReplayHeaderInfo | null): GameEnding {
 }
 
 function includes(hay: string | undefined, needle: string | undefined, exact?: boolean): boolean {
-  if (!needle) return true;
-  if (!hay) return false;
+  if (!needle) {
+    return true;
+  }
+  if (!hay) {
+    return false;
+  }
   return exact ? hay.toLowerCase() === needle.toLowerCase() : hay.toLowerCase().includes(needle.toLowerCase());
 }
 
@@ -157,7 +175,9 @@ function matches(e: Entry, filter: ReplayFilter): boolean {
       hit =
         (filter.minFrames == null || (frames != null && frames >= filter.minFrames)) &&
         (filter.maxFrames == null || (frames != null && frames <= filter.maxFrames));
-      if (!hit && filter.orWon) hit = g.players.some((p) => p.isWinner);
+      if (!hit && filter.orWon) {
+        hit = g.players.some((p) => p.isWinner);
+      }
       break;
     case "player":
       hit = g.players.some(
@@ -225,7 +245,9 @@ async function search(options: SearchGamesOptions): Promise<Entry[]> {
   filtered.sort((a, b) => {
     const va = value(a);
     const vb = value(b);
-    if (va === vb) return a.result.fullPath < b.result.fullPath ? dir : -dir;
+    if (va === vb) {
+      return a.result.fullPath < b.result.fullPath ? dir : -dir;
+    }
     return va < vb ? -dir : dir;
   });
   return filtered;
@@ -254,11 +276,16 @@ ipc_searchPlayers.main!.handle(async ({ query, limit }) => {
   for (const e of cache.values()) {
     for (const p of e.result.game.players) {
       const code = p.connectCode ?? "";
-      if (!code) continue;
-      if (q && !code.toLowerCase().includes(q) && !(p.displayName ?? "").toLowerCase().includes(q)) continue;
+      if (!code) {
+        continue;
+      }
+      if (q && !code.toLowerCase().includes(q) && !(p.displayName ?? "").toLowerCase().includes(q)) {
+        continue;
+      }
       const known = byCode.get(code);
-      if (known) known.games += 1;
-      else
+      if (known) {
+        known.games += 1;
+      } else {
         byCode.set(code, {
           connectCode: code,
           displayName: p.displayName ?? "",
@@ -266,6 +293,7 @@ ipc_searchPlayers.main!.handle(async ({ query, limit }) => {
           costume: p.characterColor ?? null,
           games: 1,
         });
+      }
     }
   }
   return [...byCode.values()].sort((a, b) => b.games - a.games).slice(0, limit);

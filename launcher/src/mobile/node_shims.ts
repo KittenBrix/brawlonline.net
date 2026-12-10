@@ -1,5 +1,6 @@
 // node_shims.ts - browser stand-ins for the Node modules the launcher's preload and shared code import, for the
-// Android WebView bundle (ANDROID.md; aliased in .erb/configs/webpack.config.android.ts). Only what that code uses.
+// Android and iOS WebView bundles (ANDROID.md, docs/ios.md; aliased in .erb/configs/webpack.config.android.ts and
+// webpack.config.ios.ts). Only what that code uses.
 
 import { md5, sha1 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -16,10 +17,15 @@ const HASHES: Record<string, () => IncrementalHash> = {
 function normalizeParts(parts: string[]): string[] {
   const out: string[] = [];
   for (const part of parts) {
-    if (!part || part === ".") continue;
+    if (!part || part === ".") {
+      continue;
+    }
     if (part === "..") {
-      if (out.length && out[out.length - 1] !== "..") out.pop();
-      else out.push("..");
+      if (out.length && out[out.length - 1] !== "..") {
+        out.pop();
+      } else {
+        out.push("..");
+      }
     } else {
       out.push(part);
     }
@@ -39,14 +45,18 @@ function join(...parts: string[]): string {
 }
 function resolve(...parts: string[]): string {
   let out = "";
-  for (const part of parts) out = isAbsolute(part) ? part : out ? `${out}/${part}` : part;
+  for (const part of parts) {
+    out = isAbsolute(part) ? part : out ? `${out}/${part}` : part;
+  }
   return normalize(isAbsolute(out) ? out : `/${out}`);
 }
 function relative(from: string, to: string): string {
   const a = normalizeParts(resolve(from).split("/"));
   const b = normalizeParts(resolve(to).split("/"));
   let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  while (i < a.length && i < b.length && a[i] === b[i]) {
+    i++;
+  }
   return [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/");
 }
 function basename(p: string, ext?: string): string {
@@ -63,7 +73,18 @@ function extname(p: string): string {
   const dot = base.lastIndexOf(".");
   return dot > 0 ? base.slice(dot) : "";
 }
-export const path = { join, resolve, relative, isAbsolute, normalize, basename, dirname, extname, sep: "/", delimiter: ":" };
+export const path = {
+  join,
+  resolve,
+  relative,
+  isAbsolute,
+  normalize,
+  basename,
+  dirname,
+  extname,
+  sep: "/",
+  delimiter: ":",
+};
 
 // --- crypto (src/utils/ipc.ts hashes payloads with sha1) ---------------------------------------------------------
 export const crypto = {
@@ -77,7 +98,9 @@ export const crypto = {
   // bytes as often as needed; digest() gives a Buffer, digest("hex") a string, as Node's.
   createHash(algorithm: string) {
     const make = HASHES[algorithm];
-    if (!make) throw new Error(`crypto shim: ${algorithm} is not available`);
+    if (!make) {
+      throw new Error(`crypto shim: ${algorithm} is not available`);
+    }
     const hash = make();
     return {
       update(value: string | Uint8Array) {
@@ -86,8 +109,12 @@ export const crypto = {
       },
       digest(encoding?: string): any {
         const bytes = hash.digest();
-        if (encoding === "hex") return bytesToHex(bytes);
-        if (encoding === undefined) return Buffer.from(bytes);
+        if (encoding === "hex") {
+          return bytesToHex(bytes);
+        }
+        if (encoding === undefined) {
+          return Buffer.from(bytes);
+        }
         throw new Error(`crypto shim: digest ${encoding}`);
       },
     };
@@ -100,7 +127,10 @@ type Logger = Record<"error" | "warn" | "info" | "verbose" | "debug" | "silly" |
 };
 function makeLogger(scopeName?: string): Logger {
   const prefix = scopeName ? `[${scopeName}]` : "";
-  const at = (fn: (...args: any[]) => void) => (...args: any[]) => (prefix ? fn(prefix, ...args) : fn(...args));
+  const at =
+    (fn: (...args: any[]) => void) =>
+    (...args: any[]) =>
+      prefix ? fn(prefix, ...args) : fn(...args);
   return {
     error: at(console.error),
     warn: at(console.warn),
@@ -121,7 +151,7 @@ export const electronLog = Object.assign(makeLogger(), {
 // --- fs-extra (the preload's utils.pathExists): asks the app ---------------------------------------------------------
 export const fsExtra = {
   async pathExists(p: string): Promise<boolean> {
-    const bridge = (window as any).AndroidLauncherBridge;
+    const bridge = (window as any).AndroidLauncherBridge ?? (window as any).IOSLauncherBridge;
     return bridge ? JSON.parse(bridge.sendSync("android:pathExists", JSON.stringify({ path: p })) || "false") : false;
   },
 };

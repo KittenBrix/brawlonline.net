@@ -3,17 +3,17 @@
 // game, a replay) starts it with the comm file's path, as the desktop starts EmissaryRecomp with
 // BRAWL_ONLINE_REPLAY_COMM; its status, spectator chat and list are the files beside the comm file, as there.
 import type { ReplayCommunication, ReplayPlaybackStatus } from "../dolphin/types";
-import { readFile, rename, unlink, writeFile, mkdir } from "./modules/fs";
-import { callApp, ipcRenderer } from "./electron_shim";
+import { callApp, ipcRenderer, nativeBridge } from "./electron_shim";
+import { mkdir, readFile, rename, unlink, writeFile } from "./modules/fs";
 
 type Paths = { data: string; online: string; launcher: string; replays: string };
 
 export function appPaths(): Paths {
-  return JSON.parse(window.AndroidLauncherBridge!.sendSync("android:paths", "null"));
+  return JSON.parse(nativeBridge().sendSync("android:paths", "null"));
 }
 
 function gameRunning(): boolean {
-  return JSON.parse(window.AndroidLauncherBridge!.sendSync("android:gameRunning", "null")) === true;
+  return JSON.parse(nativeBridge().sendSync("android:gameRunning", "null")) === true;
 }
 
 let commPath: string | null = null;
@@ -36,7 +36,9 @@ async function writeComm(comm: ReplayCommunication): Promise<void> {
   // second write within a second of the last waits for it, except highlights (the next row, at once).
   if (comm.mode !== "highlights" && comm.mode !== "render") {
     const diff = Date.now() - lastWriteMs;
-    if (diff < 1000) await new Promise((resolve) => setTimeout(resolve, 1000 - diff));
+    if (diff < 1000) {
+      await new Promise((resolve) => setTimeout(resolve, 1000 - diff));
+    }
   }
   await writeJson(commPath!, comm);
   lastWriteMs = Date.now();
@@ -55,18 +57,26 @@ export const playback = {
     commPath = `${dir}/playback-comms-${Date.now().toString(16)}.json`;
     lastWriteMs = 0;
     await writeComm(comm);
-    if (overlay) await writeJson(`${commPath}.overlay.json`, overlay);
+    if (overlay) {
+      await writeJson(`${commPath}.overlay.json`, overlay);
+    }
     await callApp("android:playback", { comm: commPath });
   },
   async setOverlay(next: unknown): Promise<void> {
     overlay = next;
-    if (this.isOpen()) await writeJson(`${commPath}.overlay.json`, next);
+    if (this.isOpen()) {
+      await writeJson(`${commPath}.overlay.json`, next);
+    }
   },
   close(): void {
-    if (commPath && gameRunning()) void callApp("android:closeGame", {}).catch(() => undefined);
+    if (commPath && gameRunning()) {
+      void callApp("android:closeGame", {}).catch(() => undefined);
+    }
   },
   async status(): Promise<ReplayPlaybackStatus | null> {
-    if (!commPath) return null;
+    if (!commPath) {
+      return null;
+    }
     try {
       return JSON.parse(await readFile(`${commPath}.status.json`, "utf8"));
     } catch {
@@ -74,7 +84,9 @@ export const playback = {
     }
   },
   async writeSide(suffix: "chat" | "spectators" | "overlay", data: unknown): Promise<boolean> {
-    if (!this.isOpen()) return false;
+    if (!this.isOpen()) {
+      return false;
+    }
     await writeJson(`${commPath}.${suffix}.json`, data);
     return true;
   },
@@ -102,9 +114,14 @@ export const settingsManager = {
   getCloseDolphinAfterSpectating: (): boolean => settings().closeDolphinAfterSpectating !== false,
   getEnableMusic: (): boolean => settings().enableMusic !== false,
   onSettingChange(key: string, handler: (value: unknown) => void) {
-    ipcRenderer.on("settings_settingChanged", (_e: unknown, payload: { updates?: { key: string; value: unknown }[] }) => {
-      const update = payload?.updates?.find((u) => u.key === key);
-      if (update) handler(update.value);
-    });
+    ipcRenderer.on(
+      "settings_settingChanged",
+      (_e: unknown, payload: { updates?: { key: string; value: unknown }[] }) => {
+        const update = payload?.updates?.find((u) => u.key === key);
+        if (update) {
+          handler(update.value);
+        }
+      },
+    );
   },
 };

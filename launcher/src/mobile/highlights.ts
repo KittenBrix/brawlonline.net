@@ -37,7 +37,9 @@ async function optionsFor(file: string, mtime: number): Promise<AnalyzeOptions |
   const s = settings();
   const detect = !s.disableHighlightDetection;
   const clips = !!s.clipOnLrz;
-  if (!detect && !clips) return null;
+  if (!detect && !clips) {
+    return null;
+  }
   const options: AnalyzeOptions = { highlights: detect, clips, clipPlayers: "local" };
   const hotkeys = s.clipHotkeys ?? [];
   if (clips && hotkeys.length > 0) {
@@ -61,7 +63,9 @@ async function loadCache(): Promise<Map<string, Cached>> {
     cache = new Map();
     try {
       const saved = JSON.parse(await readFile(cacheFile(), "utf8"));
-      for (const [file, entry] of Object.entries(saved.entries ?? {})) cache.set(file, entry as Cached);
+      for (const [file, entry] of Object.entries(saved.entries ?? {})) {
+        cache.set(file, entry as Cached);
+      }
     } catch {
       // none yet, or unreadable: found again
     }
@@ -70,7 +74,9 @@ async function loadCache(): Promise<Map<string, Cached>> {
 }
 
 function saveSoon() {
-  if (saveTimer) return;
+  if (saveTimer) {
+    return;
+  }
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const entries = Object.fromEntries(cache ?? []);
@@ -87,9 +93,15 @@ async function cached(file: string): Promise<ReplayHighlights | null> {
     const { size, mtimeMs } = await stat(file);
     const mtime = Math.floor(mtimeMs);
     const options = await optionsFor(file, mtime);
-    if (!options) return null;
+    if (!options) {
+      return null;
+    }
     const hit = (await loadCache()).get(file);
-    return hit && hit.size === size && hit.mtime === mtime && hit.version === DETECTOR_VERSION && hit.mode === JSON.stringify(options)
+    return hit &&
+      hit.size === size &&
+      hit.mtime === mtime &&
+      hit.version === DETECTOR_VERSION &&
+      hit.mode === JSON.stringify(options)
       ? hit.result
       : null;
   } catch {
@@ -97,7 +109,13 @@ async function cached(file: string): Promise<ReplayHighlights | null> {
   }
 }
 
-const empty = (): ReplayHighlights => ({ detectorVersion: DETECTOR_VERSION, players: [], isTeams: false, highlights: [], clips: [] });
+const empty = (): ReplayHighlights => ({
+  detectorVersion: DETECTOR_VERSION,
+  players: [],
+  isTeams: false,
+  highlights: [],
+  clips: [],
+});
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -105,11 +123,15 @@ let queue: Promise<unknown> = Promise.resolve();
 function getHighlights(file: string): Promise<ReplayHighlights> {
   const run = async () => {
     const hit = await cached(file);
-    if (hit) return hit;
+    if (hit) {
+      return hit;
+    }
     const { size, mtimeMs } = await stat(file);
     const mtime = Math.floor(mtimeMs);
     const options = await optionsFor(file, mtime);
-    if (!options) return empty();
+    if (!options) {
+      return empty();
+    }
     let result: ReplayHighlights;
     const t0 = Date.now();
     try {
@@ -118,7 +140,11 @@ function getHighlights(file: string): Promise<ReplayHighlights> {
       // An older replay (no fighter memory) or a damaged one: nothing to list, and not asked again.
       result = { ...empty(), error: err instanceof Error ? err.message : String(err) };
     }
-    console.info(`[android] ${result.highlights.length} highlights, ${result.clips.length} clips in ${Date.now() - t0} ms: ${file}`);
+    console.info(
+      `[android] ${result.highlights.length} highlights, ${result.clips.length} clips in ${
+        Date.now() - t0
+      } ms: ${file}`,
+    );
     (await loadCache()).set(file, { size, mtime, version: DETECTOR_VERSION, mode: JSON.stringify(options), result });
     saveSoon();
     return result;
@@ -131,7 +157,9 @@ function getHighlights(file: string): Promise<ReplayHighlights> {
 /** When the game was played: from our replays' names ("2026-10-20 1635 ..."), else the file's time. */
 async function replayDate(file: string): Promise<string> {
   const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2})(\d{2})/.exec(file.slice(file.lastIndexOf("/") + 1));
-  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).toISOString();
+  if (m) {
+    return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).toISOString();
+  }
   try {
     return new Date((await stat(file)).mtimeMs).toISOString();
   } catch {
@@ -147,15 +175,21 @@ let generation = 0;
 async function fill(gen: number, files: string[], total: number) {
   const done0 = total - files.length;
   for (let i = 0; i < files.length; i++) {
-    if (gen !== generation) return;
+    if (gen !== generation) {
+      return;
+    }
     let game: GameHighlights | undefined;
     try {
       const highlights = await getHighlights(files[i]);
-      if (hasAny(highlights)) game = { path: files[i], date: await replayDate(files[i]), highlights };
+      if (hasAny(highlights)) {
+        game = { path: files[i], date: await replayDate(files[i]), highlights };
+      }
     } catch (err) {
       console.warn(`[android] highlights of ${files[i]}:`, err);
     }
-    if (gen !== generation) return;
+    if (gen !== generation) {
+      return;
+    }
     void ipc_allHighlightsEvent.main!.trigger({ game, done: done0 + i + 1, total });
     await new Promise((resolve) => setTimeout(resolve, BETWEEN_REPLAYS_MS));
   }
@@ -168,11 +202,16 @@ ipc_getAllHighlights.main!.handle(async () => {
   const pending: string[] = [];
   for (const file of files) {
     const highlights = await cached(file);
-    if (!highlights) pending.push(file);
-    else if (hasAny(highlights)) games.push({ path: file, date: await replayDate(file), highlights });
+    if (!highlights) {
+      pending.push(file);
+    } else if (hasAny(highlights)) {
+      games.push({ path: file, date: await replayDate(file), highlights });
+    }
   }
   const s = settings();
-  if (pending.length && (!s.disableHighlightDetection || s.clipOnLrz)) void fill(gen, pending, files.length);
+  if (pending.length && (!s.disableHighlightDetection || s.clipOnLrz)) {
+    void fill(gen, pending, files.length);
+  }
   return { games, pending: pending.length, total: files.length };
 });
 
@@ -180,7 +219,9 @@ ipc_getReplayHighlights.main!.handle(async ({ filePath }) => getHighlights(fileP
 
 // Playing them: the app's playback, as the desktop's playback Dolphin (its seek bar's stars and the list's place too).
 ipc_playHighlights.main!.handle(async ({ items, commandId, list, updateOnly }) => {
-  if (updateOnly && !playback.isOpen()) return { status: "playing" as const, release: null, skipped: 0 };
+  if (updateOnly && !playback.isOpen()) {
+    return { status: "playing" as const, release: null, skipped: 0 };
+  }
   await playback.launch({ mode: "highlights", queue: items, commandId, marks: list?.marks, nav: list?.nav } as any);
   return { status: "playing" as const, release: null, skipped: 0 };
 });

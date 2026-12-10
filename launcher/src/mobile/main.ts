@@ -55,7 +55,9 @@ ipc_sendBugReport.main!.handle(async ({ uid, description }) => {
 // dolphin/games/games.ts GAMES_FOLDER (that module is not in this bundle yet).
 const GAMES_FOLDER = "games";
 ipc_gamesOpenFolder.main!.handle(async ({ id }) => {
-  if (id !== "" && !/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error("Not a game.");
+  if (id !== "" && !/^[a-z0-9][a-z0-9-]*$/.test(id)) {
+    throw new Error("Not a game.");
+  }
   const folder = id === "" ? `${appPaths().data}/${GAMES_FOLDER}` : `${appPaths().data}/${GAMES_FOLDER}/${id}`;
   await mkdir(folder, { recursive: true });
   await shell.openPath(folder);

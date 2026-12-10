@@ -16,9 +16,7 @@ function apply() {
   const portrait = window.innerHeight > window.innerWidth;
   const cssHeight = (BASE_HEIGHT * 100) / zoom;
   // Upright, a zoom above 100 % cannot narrow the page below the desktop's smallest window.
-  const width = Math.round(
-    portrait ? Math.max(PORTRAIT_WIDTH, (PORTRAIT_WIDTH * 100) / zoom) : (cssHeight * w) / h,
-  );
+  const width = Math.round(portrait ? Math.max(PORTRAIT_WIDTH, (PORTRAIT_WIDTH * 100) / zoom) : (cssHeight * w) / h);
   let meta = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null;
   if (!meta) {
     meta = document.createElement("meta");
@@ -29,7 +27,9 @@ function apply() {
 }
 
 export function setupViewport(initialZoom: number | undefined) {
-  if (typeof initialZoom === "number" && initialZoom > 0) zoom = initialZoom;
+  if (typeof initialZoom === "number" && initialZoom > 0) {
+    zoom = initialZoom;
+  }
   apply();
   window.addEventListener("resize", apply);
   ipcRenderer.on("settings_settingChanged", (_e: unknown, payload: { updates?: { key: string; value: unknown }[] }) => {

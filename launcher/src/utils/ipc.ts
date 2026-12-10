@@ -248,12 +248,15 @@ export const makeEndpoint: EndpointMaker = {
           },
         },
         // The Android app (ANDROID.md) runs main-process modules in the page itself: their handlers register with
-        // src/android/electron_shim.ts's ipcMain, which answers the renderer's invoke before asking the app.
+        // src/mobile/electron_shim.ts's ipcMain, which answers the renderer's invoke before asking the app.
         ...(process.env.ANDROID_LAUNCHER === "1"
           ? {
               main: {
                 handle: (handler: MainHandler<I, O>): BoundHandler => {
-                  ipcMain.handle(name, async (_: unknown, payload: I) => ({ result: await handler(payload), payloadHash: "" }));
+                  ipcMain.handle(name, async (_: unknown, payload: I) => ({
+                    result: await handler(payload),
+                    payloadHash: "",
+                  }));
                   return { destroy: () => ipcMain.removeHandler(name) };
                 },
               },
