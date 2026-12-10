@@ -4,8 +4,7 @@
 // catalog, the records (installed.json), the launcher files (a MB or two), the saves.
 //
 // The routes of a download are the desktop's: our store's pack by its list of files or its chunks, or the makers'
-// plain card file (vBrawl). The makers' archives (zip, rar) are not read on a phone: those routes fail at once and
-// the store's is taken, as the desktop does when one fails.
+// plain card file (vBrawl), or the makers' zip (Brawl Minus), which the app reads by Range requests.
 import { createHash } from "crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "fs/promises";
 
@@ -50,7 +49,7 @@ const CATALOG_URL = "https://brawlonline.net/downloads/games/catalog.json";
 
 type Progress = {
   job: string;
-  phase: PackProgress["phase"] | "copy";
+  phase: PackProgress["phase"] | "unpack" | "copy";
   done: number;
   total: number;
 };
@@ -67,7 +66,11 @@ async function appJob<T>(
   name: string,
   payload: Record<string, unknown>,
   signal: AbortSignal | undefined,
-  onProgress: (p: PackProgress) => void
+  onProgress: (p: {
+    phase: PackProgress["phase"] | "unpack";
+    done: number;
+    total: number;
+  }) => void
 ): Promise<T> {
   const job = `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   progressOf.set(
@@ -277,14 +280,49 @@ proto.fromList = async function (
   return fetched + result.fetchedBytes;
 };
 
-// games.ts fromSource: the makers' archives. Not on a phone: the store's route is next.
+// games.ts fromSource: the makers' zip, read by the app (GameCards.java android:cardFromZip): the launcher file and
+// the card out of it by Range requests, the card checked against the index. (Their rar downloads are not read
+// anywhere: the catalog's reader leaves them out.)
 proto.fromSource = async function (
-  _game: CatalogGame,
-  source: CatalogSource
+  this: any,
+  game: CatalogGame,
+  source: CatalogSource,
+  _index: PackIndex,
+  opts: {
+    launcherPath: string | null;
+    sdPath: string;
+    sameRelease: boolean;
+    signal: AbortSignal;
+  }
 ): Promise<number> {
-  throw new GamesError(
-    `The makers' ${source.kind} download is not read on a phone.`
+  if (source.kind !== "zip") {
+    throw new GamesError(
+      `The makers' ${source.kind} download is not read on a phone.`
+    );
+  }
+  if (!game.launcher || !opts.launcherPath) {
+    throw new GamesError("This game has no download of its makers.");
+  }
+  const result = await appJob<{ fetchedBytes: number }>(
+    "android:cardFromZip",
+    {
+      name: game.name,
+      url: source.url,
+      zipBytes: source.bytes,
+      launcherEntry: source.launcherEntry,
+      cardEntry: source.cardEntry,
+      launcherFile: opts.launcherPath,
+      launcherBytes: game.launcher.bytes,
+      launcherSha256: game.launcher.sha256,
+      file: opts.sdPath,
+      cardBytes: game.card.bytes,
+      index: game.card.index,
+      sameRelease: opts.sameRelease,
+    },
+    opts.signal,
+    (p) => this.setJob(game.id, p)
   );
+  return result.fetchedBytes;
 };
 
 let store: AndroidGames | null = null;
