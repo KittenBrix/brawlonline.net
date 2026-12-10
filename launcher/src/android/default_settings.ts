@@ -1,5 +1,6 @@
 // default_settings.ts - src/settings/default_settings.ts for the Android app (ANDROID.md): the same defaults, with the
 // phone's folders. The app keeps only what was changed (LauncherSettings.java); the shim merges it over these.
+import { INPUT_DELAY_NORMAL } from "@common/input_delay";
 import { DEFAULT_INPUT_DISPLAY } from "@common/input_display";
 import { DEFAULT_QUICK_CHAT } from "@common/quick_chat";
 
@@ -30,8 +31,8 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       brawlbackDelay: null,
       brawlbackBuffer: null,
       brawlbackMaxPing: 150,
-      // 3 frames, fixed: a phone's re-run frames cost more, so fewer rollbacks (EmissaryRecomp docs/android.md).
-      inputDelay: 3,
+      // As the desktop: Settings > Game > Input Delay sets it, and the game takes it from there (game_settings.ts).
+      inputDelay: INPUT_DELAY_NORMAL,
       matchMobile: true,
       // A phone's space: the plugin goes on the downloaded card (settings/types.ts).
       modCardStorage: "inPlace",
