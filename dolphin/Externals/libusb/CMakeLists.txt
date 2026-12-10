@@ -31,7 +31,9 @@ if(WIN32 OR CYGWIN)
     libusb/libusb/os/events_windows.c
   )
   set(PLATFORM_WINDOWS TRUE)
-elseif(APPLE)
+elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  # darwin_usb.c needs IOKit/IOCFBundle.h, a macOS-only IOKit header; not reachable from an iOS app's sandbox
+  # anyway. iOS falls through with no platform backend, the same place Android already was (below).
   target_sources(usb PRIVATE libusb/libusb/os/darwin_usb.c)
   find_library(COREFOUNDATION_LIBRARY CoreFoundation)
   find_library(IOKIT_LIBRARY IOKit)

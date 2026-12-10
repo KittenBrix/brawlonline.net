@@ -108,7 +108,9 @@ if(WIN32)
     ControllerInterface/ForceFeedback/ForceFeedbackDevice.cpp
     ControllerInterface/ForceFeedback/ForceFeedbackDevice.h
   )
-elseif(APPLE)
+elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  # Quartz needs Carbon/Cocoa (keyboard-and-mouse-as-pad), desktop-only; iOS has no keyboard to map in the first
+  # place. SDL's gamepad backend (ControllerInterface/SDL, below) covers iOS input instead.
   target_sources(inputcommon PRIVATE
     ControllerInterface/Quartz/Quartz.h
     ControllerInterface/Quartz/Quartz.mm

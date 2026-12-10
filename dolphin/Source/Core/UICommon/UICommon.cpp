@@ -54,7 +54,12 @@
 #endif
 
 #ifdef __APPLE__
+#include <TargetConditionals.h>
+#if !TARGET_OS_IOS
+// IOPMLib (IOKit power management, below) is macOS-only; iOS apps instead set
+// UIApplication.idleTimerDisabled, a UIKit call not reachable from this plain .cpp file - not wired up here yet.
 #include <IOKit/pwr_mgt/IOPMLib.h>
+#endif
 #endif
 
 namespace UICommon
@@ -514,7 +519,7 @@ void InhibitScreenSaver(bool inhibit)
                           (inhibit ? (ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) : 0));
 #endif
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !TARGET_OS_IOS
   static IOPMAssertionID s_power_assertion = kIOPMNullAssertionID;
   if (inhibit)
   {

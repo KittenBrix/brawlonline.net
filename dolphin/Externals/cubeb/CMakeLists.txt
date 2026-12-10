@@ -239,7 +239,14 @@ if(USE_AAUDIO)
   # target_compile_definitions(cubeb PRIVATE CUBEB_AAUDIO_EXCLUSIVE_STREAM)
 endif()
 
+# AudioUnit/AudioUnit.h exists on iOS too (a cut-down subset), so this header-existence check alone can't tell
+# iOS apart from macOS; cubeb_audiounit.cpp/cubeb_osx_run_loop.cpp use the full CoreAudio HAL (AudioHardware.h,
+# AudioObjectPropertyAddress device enumeration) that iOS's AudioUnit does not have - iOS routes audio through
+# AVAudioSession instead, not implemented here yet.
 check_include_files(AudioUnit/AudioUnit.h USE_AUDIOUNIT)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  set(USE_AUDIOUNIT OFF)
+endif()
 if(USE_AUDIOUNIT)
   target_sources(cubeb PRIVATE
     cubeb/src/cubeb_audiounit.cpp

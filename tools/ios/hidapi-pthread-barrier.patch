@@ -1,0 +1,19 @@
+diff --git a/libusb/hidapi_thread_pthread.h b/libusb/hidapi_thread_pthread.h
+index 0abe733..439de3a 100644
+--- a/libusb/hidapi_thread_pthread.h
++++ b/libusb/hidapi_thread_pthread.h
+@@ -24,9 +24,12 @@
+ 
+ #include <pthread.h>
+ 
+-#if defined(__ANDROID__) && __ANDROID_API__ < __ANDROID_API_N__
++#if (defined(__ANDROID__) && __ANDROID_API__ < __ANDROID_API_N__) || defined(__APPLE__)
+ 
+-/* Barrier implementation because Android/Bionic don't have pthread_barrier.
++/* Barrier implementation because Android/Bionic don't have pthread_barrier (older API levels), and neither does
++   Apple's libc on any platform (macOS or iOS) - this backend was never compiled for Apple before (both normally
++   use mac/hid.c's IOHIDManager instead; iOS has no IOHIDManager, so brawlonline.net's CMakeLists.txt falls
++   through to this libusb-based backend there, same as Android already does for a different reason).
+    This implementation came from Brent Priddy and was posted on
+    StackOverflow. It is used with his permission. */
+ typedef int pthread_barrierattr_t;

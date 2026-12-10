@@ -8,7 +8,10 @@ if(WIN32)
   add_subdirectory(D3D12)
 endif()
 
-if(APPLE)
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  # MTLUtil.h uses AppKit (NSScreen) for display queries; no AppKit on iOS. Vulkan (via MoltenVK) is iOS's video
+  # backend instead - it already builds clean, so this is left as a native-Metal-API backend for macOS only
+  # rather than porting its NSScreen bits to iOS's UIScreen.
   add_subdirectory(Metal)
 endif()
 

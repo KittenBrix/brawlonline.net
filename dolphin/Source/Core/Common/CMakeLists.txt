@@ -320,7 +320,10 @@ if(WIN32)
     WindowsDevice.h
     WindowsRegistry.cpp
   )
-elseif(APPLE)
+elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  # AGL.mm uses AppKit (NSOpenGLContext), macOS's desktop UI framework - no AppKit on iOS (UIKit instead, with no
+  # equivalent desktop-style GL context API; EGL isn't available on iOS either, only EAGL, not wired up here).
+  # iOS is left with no OpenGL GLInterface backend; Vulkan (via MoltenVK, Externals/MoltenVK) is its video backend.
   target_sources(common PRIVATE
     GL/GLInterface/AGL.h
     GL/GLInterface/AGL.mm

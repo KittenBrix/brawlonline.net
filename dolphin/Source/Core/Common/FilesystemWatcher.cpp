@@ -3,6 +3,12 @@
 
 #include "Common/FilesystemWatcher.h"
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
+#if !TARGET_OS_IOS
+
 #include <wtr/watcher.hpp>
 
 #include "Common/Logging/Log.h"
@@ -65,3 +71,38 @@ void FilesystemWatcher::Unwatch(const std::string& path)
   m_watched_paths.erase(path);
 }
 }  // namespace Common
+
+#else
+
+// wtr::watch's Apple backend uses FSEvents (CoreServices), which iOS apps cannot use at all (no client access to
+// the FSEvents API in the sandbox); kqueue is wtr::watcher's only non-Apple, non-Linux fallback, so it is never
+// tried here. The one caller (VideoCommon's WatchableFilesystemAssetLibrary, graphics-mod hot-reload) only loses
+// live-reload-on-file-change; assets still load normally without a watcher.
+//
+// m_watched_paths (std::map<std::string, std::unique_ptr<wtr::watch>>) still needs wtr::watch's complete type at
+// this file's scope, even though it is always empty here (Watch() never inserts into it) - unique_ptr's destructor
+// is instantiated statically regardless of runtime content. A trivial stand-in completes the type without pulling
+// in wtr/watcher.hpp (and its FSEvents-only Apple backend) at all.
+namespace wtr
+{
+inline namespace watcher
+{
+class watch
+{
+};
+}  // namespace watcher
+}  // namespace wtr
+
+namespace Common
+{
+FilesystemWatcher::FilesystemWatcher() = default;
+FilesystemWatcher::~FilesystemWatcher() = default;
+void FilesystemWatcher::Watch(const std::string& path)
+{
+}
+void FilesystemWatcher::Unwatch(const std::string& path)
+{
+}
+}  // namespace Common
+
+#endif

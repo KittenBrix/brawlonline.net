@@ -4,7 +4,9 @@ add_library(hidapi STATIC hidapi-src/hidapi/hidapi.h)
 dolphin_disable_warnings(hidapi)
 target_include_directories(hidapi PUBLIC hidapi-src/hidapi)
 
-if(APPLE)
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  # IOKit/hid/IOHIDManager.h (the full HID device manager) is macOS-only; iOS falls through to the generic
+  # libusb-based backend below, same as Android already does (it isn't Linux+udev either).
   target_sources(hidapi PRIVATE hidapi-src/mac/hid.c)
   # SDL3's own copy of hidapi defines the same macOS-only extras. Apple's ld64 lets the first
   # archive win; LLVM's ld64.lld (the macOS cross build) refuses the duplicates. Dolphin never
