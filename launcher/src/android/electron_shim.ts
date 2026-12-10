@@ -96,6 +96,9 @@ export function callApp(name: string, payload: unknown): Promise<any> {
   }).then((response) => response?.result);
 }
 
+// For the fs stand-in (modules/fs.ts copyFile, statfs), which can't import this file.
+(globalThis as any).__androidCallApp = callApp;
+
 export const ipcRenderer = {
   emitLocal(name: string, payload: unknown) {
     window.__androidBridge!.emit(name, encode(payload));

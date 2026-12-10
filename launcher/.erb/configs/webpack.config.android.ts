@@ -42,6 +42,8 @@ const configuration = mergeWithCustomize({
     new webpack.NormalModuleReplacementPlugin(/^node:/, (resource: any) => {
       resource.request = resource.request.replace(/^node:/, "");
     }),
+    // The makers' archives' reader (Node's streams): a stand-in that says they are not read on a phone.
+    new webpack.NormalModuleReplacementPlugin(/brawlback[\\/]remote_zip$/, android("modules/remote_zip.ts")),
     new webpack.ProvidePlugin({ Buffer: ["buffer", "Buffer"] }),
     new webpack.DefinePlugin({
       "process.type": JSON.stringify("renderer"),

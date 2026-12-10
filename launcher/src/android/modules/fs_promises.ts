@@ -19,5 +19,7 @@ export const {
   mkdtemp,
   access,
   open,
+  copyFile,
+  statfs,
 } = promises;
 export default promises;
