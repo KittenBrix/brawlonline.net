@@ -25,8 +25,12 @@
 #include <sys/time.h>
 #include <unistd.h>
 #ifdef __APPLE__
+#include <TargetConditionals.h>
+#if !TARGET_OS_IOS
+// net/route.h and the PF_ROUTE sysctl below are macOS-only: not reachable from an iOS app's sandbox.
 #include <net/route.h>
 #include <sys/sysctl.h>
+#endif
 #endif
 #endif
 
@@ -200,7 +204,7 @@ std::optional<u32> DefaultGateway()
   if (GetBestRoute(htonl(0x08080808), 0, &row) != NO_ERROR || row.dwForwardNextHop == 0)
     return std::nullopt;
   return static_cast<u32>(row.dwForwardNextHop);
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) && !TARGET_OS_IOS
   int mib[] = {CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, RTF_GATEWAY};
   size_t size = 0;
   if (sysctl(mib, 6, nullptr, &size, nullptr, 0) != 0 || size == 0)

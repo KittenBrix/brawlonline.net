@@ -276,6 +276,12 @@ set(BO_DOLPHIN_INPUT_DEFAULT OFF)
 if(WIN32 OR APPLE)
   set(BO_DOLPHIN_INPUT_DEFAULT ON)
 endif()
+# Quartz (Dolphin's macOS keyboard-and-mouse-as-pad input) is desktop-only: no Carbon/Cocoa/QuartzCore on iOS, and
+# a phone has no keyboard to map in the first place - MFi/SDL gamepads (BRAWL_ONLINE_SDL3_TARGET) cover iOS input.
+set(BO_DOLPHIN_INPUT_QUARTZ_AVAILABLE OFF)
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  set(BO_DOLPHIN_INPUT_QUARTZ_AVAILABLE ON)
+endif()
 option(BRAWL_ONLINE_DOLPHIN_INPUT "Build Dolphin's controller settings for the engine's pads" ${BO_DOLPHIN_INPUT_DEFAULT})
 set(BRAWL_ONLINE_SDL3_TARGET "" CACHE STRING "The parent's SDL 3 target, for SDL gamepads")
 if(BRAWL_ONLINE_DOLPHIN_INPUT)
@@ -313,7 +319,7 @@ if(BRAWL_ONLINE_DOLPHIN_INPUT)
       ControllerInterface/ForceFeedback/ForceFeedbackDevice.cpp
       ControllerInterface/XInput/XInput.cpp
     )
-  elseif(APPLE)
+  elseif(BO_DOLPHIN_INPUT_QUARTZ_AVAILABLE)
     # Dolphin's macOS keyboard and mouse ("Quartz/0/Keyboard & Mouse" in GCPadNew.ini), Objective-C++.
     list(APPEND BO_INPUT_SOURCES
       ControllerInterface/Quartz/Quartz.mm
@@ -348,7 +354,7 @@ if(BRAWL_ONLINE_DOLPHIN_INPUT)
     # MSVC's xinput.h names the DLL (Windows 8 and later); MinGW's does not.
     set_source_files_properties("${BO_IC}/ControllerInterface/XInput/XInput.cpp" PROPERTIES
       COMPILE_DEFINITIONS "XINPUT_DLL=L\"xinput1_4.dll\"")
-  elseif(APPLE)
+  elseif(BO_DOLPHIN_INPUT_QUARTZ_AVAILABLE)
     # Compiled as C++ told it is Objective-C++: enabling the OBJCXX language here, inside a parent's build, made
     # CMake compile the parent's SDL Objective-C files with C++ options.
     set_source_files_properties("${BO_IC}/ControllerInterface/Quartz/Quartz.mm"

@@ -23,7 +23,12 @@
 #define CIFACE_USE_XLIB
 #endif
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if !TARGET_OS_IOS
+// Quartz (keyboard/mouse as a pad) needs Carbon/Cocoa and a physical keyboard, neither on iOS; the generic SDL
+// gamepad backend (HAVE_SDL3 below) covers iOS input instead.
 #define CIFACE_USE_OSX
+#endif
 #endif
 #if defined(HAVE_LIBEVDEV) && defined(HAVE_LIBUDEV)
 #define CIFACE_USE_EVDEV
