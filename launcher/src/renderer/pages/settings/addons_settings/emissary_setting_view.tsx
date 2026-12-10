@@ -157,7 +157,11 @@ export const EmissarySettingView = ({
           <div style={{ display: "flex", alignItems: "center", gap: "8px 32px", marginTop: 12, flexWrap: "wrap" }}>
             {installed && (
               <Tooltip title={playWithDisabledReason ?? ""} placement="bottom-start">
-                <div data-testid="emissary-play-with" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div
+                  data-testid="emissary-play-with"
+                  // Wraps under its label where the two don't fit on a line (a phone upright: the toggle went past the card).
+                  style={{ display: "flex", alignItems: "center", gap: "8px 12px", flexWrap: "wrap", minWidth: 0 }}
+                >
                   <Typography component="span">{GameSettingsMessages.playProjectPlusWith()}</Typography>
                   <TwoWayToggle
                     aria-label={GameSettingsMessages.playProjectPlusWith()}

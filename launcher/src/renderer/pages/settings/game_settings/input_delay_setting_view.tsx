@@ -93,7 +93,8 @@ export const InputDelaySettingView = ({
         aria-label={Messages.inputDelay()}
         css={css`
           display: grid;
-          grid-template-columns: 1fr 1fr;
+          /* Side by side; one above the other where two don't fit (a phone upright: the second went off screen). */
+          grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
           gap: 10px;
           margin-top: 4px;
         `}

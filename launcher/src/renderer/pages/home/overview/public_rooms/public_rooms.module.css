@@ -628,3 +628,18 @@
   margin: 6px 12px;
   background-color: var(--line-soft);
 }
+
+/* A phone's width (the Android app at its 200 % default, upright): the title, the code box and Create room no longer
+   fit on one line and drew over each other. The row under the title takes its own line, the code box at its start
+   and Create room at its end. */
+@container (width < 600px) {
+  .bar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .bar .toolbar {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+}
