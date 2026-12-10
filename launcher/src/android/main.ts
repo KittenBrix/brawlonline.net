@@ -6,8 +6,17 @@ import { mkdir } from "fs/promises";
 
 import setupAccountsIpc from "../accounts/setup";
 import { ipc_gamesOpenFolder } from "../dolphin/games/ipc";
-import { ipc_cancelRoomLaunch, ipc_prepareRoomLaunch, ipc_setPlaybackOverlay } from "../dolphin/ipc";
-import { clearRoomRequest, writeRoomRequest } from "../dolphin/room_handoff";
+import { PPLUS_ONLINE_GAME } from "@common/online_games";
+
+import {
+  ipc_cancelRoomLaunch,
+  ipc_closeNetplayForSwitch,
+  ipc_gameSwitchRequest,
+  ipc_prepareRoomLaunch,
+  ipc_setPlaybackOverlay,
+} from "../dolphin/ipc";
+import { clearRoomRequest, readGameStatus, writeRoomRequest } from "../dolphin/room_handoff";
+import { ipc_getGameStageIcons } from "../game_assets/ipc";
 import { ipc_sendBugReport } from "../main/ipc";
 import setupSocialIpc from "../social/setup";
 import setupSpectateIpc from "../spectate/setup";
@@ -67,6 +76,29 @@ ipc_setPlaybackOverlay.main!.handle(async ({ overlay }) => {
   await playback.setOverlay(overlay);
   return { success: true };
 });
+
+// A search of several games whose match is in a game the running one could not switch to by itself
+// (DolphinManager.gameSwitchRequest, docs/design/game-switch.md §4.3): game-status.json's `switchTo`. Project+ is the
+// one game the app plays so far; a mod's id comes with mods on Android.
+ipc_gameSwitchRequest.main!.handle(async () => {
+  if (!JSON.parse(window.AndroidLauncherBridge!.sendSync("android:gameRunning", "null"))) return { request: null };
+  const read = await readGameStatus(appPaths().online);
+  if (read.kind !== "fresh") return { request: null };
+  const s = (read.status as { switchTo?: { game?: unknown; mode?: unknown; at?: unknown } }).switchTo;
+  if (!s || typeof s.game !== "string" || typeof s.at !== "string" || !s.game.startsWith("Project+:")) {
+    return { request: null };
+  }
+  return { request: { gameId: PPLUS_ONLINE_GAME, mode: s.mode === "ranked" ? "ranked" : "unranked", at: s.at } };
+});
+// Closes the game for that switch.
+ipc_closeNetplayForSwitch.main!.handle(async () => {
+  await callApp("android:closeGame", {});
+  return { success: true };
+});
+
+// A mod's stage icons (game_assets' GameStageIcons, from its card): none until mods are on Android, so the stage
+// pickers show the names, as the desktop does when a card cannot be read.
+ipc_getGameStageIcons.main!.handle(async () => ({ stages: null }));
 
 // The Replays tab (replays.ts).
 import "./replays";
