@@ -12,7 +12,8 @@ export function appPaths(): Paths {
   return JSON.parse(window.AndroidLauncherBridge!.sendSync("android:paths", "null"));
 }
 
-function gameRunning(): boolean {
+/** Whether the app's game (Dolphin or EmissaryRecomp) is running. */
+export function gameRunning(): boolean {
   return JSON.parse(window.AndroidLauncherBridge!.sendSync("android:gameRunning", "null")) === true;
 }
 

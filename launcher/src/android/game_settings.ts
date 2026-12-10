@@ -15,7 +15,7 @@ import { writeInputDelayRequest } from "../dolphin/input_delay_handoff";
 import { onlineDelayOf } from "../dolphin/last_online_delay";
 import { readGameStatus } from "../dolphin/room_handoff";
 import { ipcRenderer } from "./electron_shim";
-import { appPaths } from "./game";
+import { appPaths, gameRunning } from "./game";
 import { mkdir, readFile, rename, writeFile } from "./modules/fs";
 
 type Settings = Record<string, any>;
@@ -23,10 +23,6 @@ type Update = { key: string; value: unknown };
 
 function settings(): Settings {
   return ipcRenderer.sendSync("getAppSettingsSync")?.settings ?? {};
-}
-
-function gameRunning(): boolean {
-  return JSON.parse(window.AndroidLauncherBridge!.sendSync("android:gameRunning", "null")) === true;
 }
 
 /**

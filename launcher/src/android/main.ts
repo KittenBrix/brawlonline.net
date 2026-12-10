@@ -21,7 +21,7 @@ import { ipc_sendBugReport } from "../main/ipc";
 import setupSocialIpc from "../social/setup";
 import setupSpectateIpc from "../spectate/setup";
 import { callApp, shell } from "./electron_shim";
-import { appPaths, gameManager, playback, settingsManager } from "./game";
+import { appPaths, gameManager, gameRunning, playback, settingsManager } from "./game";
 
 const { accountsManager, serviceUrls } = setupAccountsIpc();
 
@@ -81,7 +81,7 @@ ipc_setPlaybackOverlay.main!.handle(async ({ overlay }) => {
 // (DolphinManager.gameSwitchRequest, docs/design/game-switch.md §4.3): game-status.json's `switchTo`. Project+ is the
 // one game the app plays so far; a mod's id comes with mods on Android.
 ipc_gameSwitchRequest.main!.handle(async () => {
-  if (!JSON.parse(window.AndroidLauncherBridge!.sendSync("android:gameRunning", "null"))) return { request: null };
+  if (!gameRunning()) return { request: null };
   const read = await readGameStatus(appPaths().online);
   if (read.kind !== "fresh") return { request: null };
   const s = (read.status as { switchTo?: { game?: unknown; mode?: unknown; at?: unknown } }).switchTo;
