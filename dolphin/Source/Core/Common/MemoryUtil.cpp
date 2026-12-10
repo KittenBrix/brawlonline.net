@@ -24,6 +24,7 @@
 #include <unistd.h>
 #if defined(_M_ARM_64) && defined(__APPLE__)
 #include <pthread.h>
+#include <TargetConditionals.h>
 #endif
 #if defined __APPLE__ || defined __FreeBSD__ || defined __OpenBSD__ || defined __NetBSD__
 #include <sys/sysctl.h>
@@ -187,7 +188,10 @@ static int& JITPageWriteNestCounter()
 // Allows a thread to write to executable memory, but not execute the data.
 void JITPageWriteEnableExecuteDisable()
 {
-#if defined(_M_ARM_64) && defined(__APPLE__)
+#if defined(_M_ARM_64) && defined(__APPLE__) && !TARGET_OS_IOS
+  // pthread_jit_write_protect_np is marked unavailable on iOS in the SDK headers - the real one needs the
+  // (restricted) JIT entitlement there anyway, and nothing on iOS actually JITs code yet (config-only milestone,
+  // docs/ios.md), so this just tracks the nest counter below without touching page protection.
   if (JITPageWriteNestCounter() == 0)
   {
     pthread_jit_write_protect_np(0);
@@ -206,7 +210,7 @@ void JITPageWriteDisableExecuteEnable()
   if (JITPageWriteNestCounter() < 0)
     PanicAlertFmt("JITPageWriteNestCounter() underflowed");
 
-#if defined(_M_ARM_64) && defined(__APPLE__)
+#if defined(_M_ARM_64) && defined(__APPLE__) && !TARGET_OS_IOS
   if (JITPageWriteNestCounter() == 0)
   {
     pthread_jit_write_protect_np(1);
