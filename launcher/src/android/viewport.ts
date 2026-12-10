@@ -2,8 +2,9 @@
 // out for that; a phone's WebView is about 800x360 CSS pixels at its own scale. The viewport is set so the page is
 // 720 CSS pixels tall (the phone's width for its aspect, about 1560 on a 19.5:9 screen), and Settings > Appearance's
 // Interface zoom scales it as the desktop's zoom factor does. Held upright (the launcher turns with the phone), the
-// page is the desktop window's narrowest (main/interface_zoom.ts MIN_WINDOW, 980), taller than any desktop's: the
-// UI is laid out for a desktop's width, never a phone's. A two-finger pinch changes Interface zoom too (setupPinchZoom).
+// page is the desktop window's narrowest (main/interface_zoom.ts MIN_WINDOW, 980) at 100 % and narrower as the zoom
+// grows (490 at 200 %): the sidebar folds itself below 760 (app/shell/sidebar.tsx), as the players rail does below
+// 1150, and Settings' menu narrows. A two-finger pinch changes Interface zoom too (setupPinchZoom).
 import { INTERFACE_ZOOM_LEVELS } from "@common/interface_zoom";
 
 import { ipcRenderer } from "./electron_shim";
@@ -17,10 +18,7 @@ function apply() {
   const h = Math.min(window.screen.width, window.screen.height);
   const portrait = window.innerHeight > window.innerWidth;
   const cssHeight = (BASE_HEIGHT * 100) / zoom;
-  // Upright, a zoom above 100 % cannot narrow the page below the desktop's smallest window.
-  const width = Math.round(
-    portrait ? Math.max(PORTRAIT_WIDTH, (PORTRAIT_WIDTH * 100) / zoom) : (cssHeight * w) / h,
-  );
+  const width = Math.round(portrait ? (PORTRAIT_WIDTH * 100) / zoom : (cssHeight * w) / h);
   let meta = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null;
   if (!meta) {
     meta = document.createElement("meta");
@@ -34,7 +32,9 @@ function apply() {
 function nearestLevel(value: number): number {
   let nearest: number = INTERFACE_ZOOM_LEVELS[0];
   for (const level of INTERFACE_ZOOM_LEVELS) {
-    if (Math.abs(level - value) < Math.abs(nearest - value)) nearest = level;
+    if (Math.abs(level - value) < Math.abs(nearest - value)) {
+      nearest = level;
+    }
   }
   return nearest;
 }
@@ -71,7 +71,9 @@ function setupPinchZoom() {
   document.addEventListener(
     "touchmove",
     (e) => {
-      if (!pinch || e.touches.length !== 2) return;
+      if (!pinch || e.touches.length !== 2) {
+        return;
+      }
       e.preventDefault();
       const level = nearestLevel((pinch.zoom * pinchDistance(e.touches)) / pinch.distance);
       if (level !== zoom) {
@@ -82,7 +84,9 @@ function setupPinchZoom() {
     { passive: false },
   );
   const end = (e: TouchEvent) => {
-    if (!pinch || e.touches.length >= 2) return;
+    if (!pinch || e.touches.length >= 2) {
+      return;
+    }
     const started = pinch.zoom;
     pinch = null;
     if (zoom !== started) {
@@ -94,7 +98,9 @@ function setupPinchZoom() {
 }
 
 export function setupViewport(initialZoom: number | undefined) {
-  if (typeof initialZoom === "number" && initialZoom > 0) zoom = initialZoom;
+  if (typeof initialZoom === "number" && initialZoom > 0) {
+    zoom = initialZoom;
+  }
   apply();
   setupPinchZoom();
   window.addEventListener("resize", apply);

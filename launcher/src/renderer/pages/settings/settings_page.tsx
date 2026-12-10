@@ -8,6 +8,7 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import ListSubheader from "@mui/material/ListSubheader";
 import Tooltip from "@mui/material/Tooltip";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import React, { useEffect } from "react";
 import type { LinkProps } from "react-router-dom";
 import { Link, Route, Routes, useLocation, useMatch, useNavigate, useResolvedPath } from "react-router-dom";
@@ -75,7 +76,11 @@ const SettingsDefaultRedirect = React.memo(function SettingsDefaultRedirect({ it
   return null;
 });
 
+/** A page narrower than a desktop window can be: a phone held upright at a big Interface zoom (android/viewport.ts). */
+const NARROW = "(max-width: 759px)";
+
 export const SettingsPage = React.memo(({ settings }: { settings: SettingSection[] }) => {
+  const narrow = useMediaQuery(NARROW);
   // The pages (an action entry, like Changelog, has none).
   const settingItems = settings
     .flatMap((section) => section.items)
@@ -99,7 +104,7 @@ export const SettingsPage = React.memo(({ settings }: { settings: SettingSection
     <Outer>
       <DualPane
         id="settings-view"
-        width={275}
+        width={narrow ? 180 : 275}
         leftStyle={{ backgroundColor: "var(--surface-1)" }}
         leftSide={
           <MenuColumn>
@@ -170,7 +175,8 @@ export const SettingsPage = React.memo(({ settings }: { settings: SettingSection
         }
         rightSide={
           <ContentColumn>
-            <div style={{ paddingLeft: 30, paddingBottom: 30, paddingRight: 100, flex: 1 }}>
+            {/* The right padding keeps the content from under the close button. */}
+            <div style={{ paddingLeft: narrow ? 16 : 30, paddingBottom: 30, paddingRight: narrow ? 56 : 100, flex: 1 }}>
               <Routes>
                 {settingItems.map((item) => {
                   return <Route key={item.path} path={item.path} element={item.component} />;

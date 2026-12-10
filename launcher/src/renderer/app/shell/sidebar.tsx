@@ -12,6 +12,7 @@ import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
 import Popover from "@mui/material/Popover";
 import Tooltip from "@mui/material/Tooltip";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import { clsx } from "clsx";
 import log from "electron-log";
 import debounce from "lodash/debounce";
@@ -57,9 +58,13 @@ import { WindowDragStrip } from "./window_drag_strip";
 
 const isMac = window.electron.bootstrap.isMac;
 
-/** Open, or folded to its icons; remembered on this computer. */
-type SidebarChoice = "open" | "folded";
+/**
+ * Open, or folded to its icons; remembered on this computer. `auto` (until the player picks) folds it in a page
+ * narrower than a desktop window can be: a phone held upright at a big Interface zoom (android/viewport.ts).
+ */
+type SidebarChoice = "auto" | "open" | "folded";
 const SIDEBAR_KEY = "SIDEBAR";
+const NARROW = "(max-width: 759px)";
 
 /** The spacer's least height between the pages and the bottom group (sidebar.module.css .spacer). */
 const SPACER_MIN = 12;
@@ -97,8 +102,9 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   const onPlay = (offlineOnly?: boolean) => void play({ offlineOnly });
   const { startGameOpen, activateOnlineOpen, setStartGameOpen, setActivateOnlineOpen } = usePlayDialogs();
   const tournamentsUrl = useTournamentsUrl();
-  const [choice, setChoice] = useLocalStorage<SidebarChoice>(SIDEBAR_KEY, "open");
-  const folded = choice === "folded";
+  const [choice, setChoice] = useLocalStorage<SidebarChoice>(SIDEBAR_KEY, "auto");
+  const narrow = useMediaQuery(NARROW);
+  const folded = choice === "folded" || (choice === "auto" && narrow);
   // Folded, the tools are a column: their names show beside them, not over the next one.
   const toolTip = folded ? "right" : undefined;
   const foldLabel = folded ? Messages.openSidebar() : Messages.foldSidebar();
