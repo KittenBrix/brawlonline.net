@@ -44,6 +44,10 @@ on:
         description: 'Publish the GitHub release (off: keep the APK as a workflow artifact for 7 days)'
         type: boolean
         default: false
+      emissary_in_apk:
+        description: 'Test build: EmissaryRecomp inside the APK, so a phone plays this build''s runtime without a published pack. Never published.'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -332,13 +336,22 @@ jobs:
           # EmissaryRecomp's Android pack from them (EmissaryPack.java).
           EMISSARY_UPDATE_REPO: ${{ github.repository }}
           EMISSARY_PACK_FEED: https://api.github.com/repos/${{ github.repository }}/releases?per_page=20
+          EMISSARY_IN_APK: ${{ inputs.emissary_in_apk && 'true' || 'false' }}
+          PUBLISH: ${{ github.ref_type == 'tag' || inputs.publish }}
         run: |
+          # A test build's runtime in the APK (build.ps1 -EmissaryInApk): the phone plays it without the pack download.
+          # Not for a release: the published app downloads its pack.
+          $extra = @()
+          if ($env:EMISSARY_IN_APK -eq 'true') {
+            if ($env:PUBLISH -eq 'true') { throw 'emissary_in_apk is for test builds: it is never published' }
+            $extra += '-EmissaryInApk'
+          }
           # -BrawlOnline: the core from this repository's checkout as it is (no brawl-online-core-android.patch).
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/android/build.ps1 -Abi arm64-v8a -ApkAbis arm64-v8a `
             -Release -Jobs 4 -Game $env:EMISSARY_GAME -Sdk $env:ANDROID_HOME -Jdk $env:JAVA_HOME `
             -LauncherBundle "$env:RUNNER_TEMP\launcher-android" -Plugins "$env:RUNNER_TEMP\plugins" `
             -BrawlOnline "$env:GITHUB_WORKSPACE\brawlonline" -Dolphin "$env:GITHUB_WORKSPACE\brawlonline" `
-            -AppVersion $env:APP_VERSION -VersionName $env:VERSION_NAME -VersionCode $env:VERSION_CODE
+            -AppVersion $env:APP_VERSION -VersionName $env:VERSION_NAME -VersionCode $env:VERSION_CODE @extra
           if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed ($LASTEXITCODE)" }
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item build/apk/emissary-arm64-v8a-release.apk "out/BrawlOnline-$env:TAG-Android-arm64.apk"

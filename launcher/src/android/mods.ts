@@ -184,6 +184,8 @@ ipc_modsPlayOnlineGame.main!.handle(async ({ gameId }) => {
     card: sdCard,
     boot: card.bootFile,
     name: card.build.name,
+    // Its folder on the card, whose netplay codeset EmissaryRecomp installs (Online.Mod; launch.ts folder).
+    folder: card.build.folder,
     gameSettings: plusFamilyGameSettings(card),
   });
   setRunningCatalogGame(game.id);
