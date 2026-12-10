@@ -45,6 +45,11 @@ elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     ${OBJC_LIBRARY}
     ${SECURITY_LIBRARY}
   )
+elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  # No real backend (see ios_usb.c) - hidapi's libusb/hid.c still needs LibUSB::LibUSB to link (it's the only
+  # HID backend iOS has, in place of mac/hid.c's IOHIDManager), but libusb_init() always fails here, so hidapi
+  # just reports no devices rather than crashing on a half-initialized backend.
+  target_sources(usb PRIVATE ios_usb.c)
 # # Dolphin on Android doesn't use libusb.
 #elseif(ANDROID)
 #  target_sources(usb PRIVATE

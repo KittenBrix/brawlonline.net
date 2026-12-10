@@ -24,6 +24,15 @@ else()
   else()
     target_sources(hidapi PRIVATE hidapi-src/libusb/hid.c)
     target_link_libraries(hidapi PRIVATE LibUSB::LibUSB)
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+      # get_usb_string() calls plain iconv()/iconv_open()/iconv_close(). Externals/libiconv (forced Bundled
+      # here since Dolphin builds iOS with USE_SYSTEM_LIBS=OFF, see CMake/DolphinLibraryTools.cmake) exports
+      # those renamed to libiconv_*, to avoid clashing with the real one; the real one still exists as a
+      # system library on every Apple platform (it's always been part of libSystem), so link that instead of
+      # trying to make hid.c call the renamed symbols.
+      find_library(ICONV_LIBRARY iconv)
+      target_link_libraries(hidapi PRIVATE ${ICONV_LIBRARY})
+    endif()
   endif()
 endif()
 

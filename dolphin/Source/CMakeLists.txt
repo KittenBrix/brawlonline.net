@@ -89,6 +89,10 @@ if (ANDROID)
   add_subdirectory(Android/jni)
 endif()
 
+if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  add_subdirectory(iOS/bridge)
+endif()
+
 if (ENABLE_TESTS)
   add_subdirectory(UnitTests)
 endif()

@@ -40,7 +40,10 @@
 #include "VideoBackends/Vulkan/VideoBackend.h"
 #endif
 #ifdef __APPLE__
+#include <TargetConditionals.h>
+#if !TARGET_OS_IOS
 #include "VideoBackends/Metal/VideoBackend.h"
+#endif
 #endif
 
 #include "VideoCommon/AbstractGfx.h"
@@ -229,7 +232,7 @@ const std::vector<std::unique_ptr<VideoBackendBase>>& VideoBackendBase::GetAvail
     backends.push_back(std::make_unique<Vulkan::VideoBackend>());
 #endif
 #endif
-#ifdef __APPLE__
+#if defined(__APPLE__) && !TARGET_OS_IOS
     backends.emplace(backends.begin(), std::make_unique<Metal::VideoBackend>());
 #endif
 #ifdef HAS_OPENGL
