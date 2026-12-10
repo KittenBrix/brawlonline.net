@@ -624,6 +624,24 @@ export class DolphinManager {
     );
   }
 
+  /** The input delay and offline frames as a game takes them (`interpolates`: EmissaryRecomp interpolating). */
+  private _inputDelayForGame(interpolates: boolean): { inputDelay: number; offlineInputDelay: number } {
+    return {
+      inputDelay: this.settingsManager.getGameInputDelay(interpolates),
+      offlineInputDelay: this.settingsManager.getOfflineDelayFrames(interpolates),
+    };
+  }
+
+  /**
+   * The input delay and offline frames for the netplay game open now, or the next Dolphin when none is
+   * (common/input_delay.ts `inputDelayForGame`: Match Offline plays a frame less in an EmissaryRecomp that
+   * interpolates).
+   */
+  async inputDelayForRunningGame(): Promise<{ inputDelay: number; offlineInputDelay: number }> {
+    const emissary = this.netplayDolphinInstance && this.netplayIsEmissary ? this.emissary?.() : undefined;
+    return this._inputDelayForGame(emissary ? await emissary.interpolates() : false);
+  }
+
   /**
    * The Input Delay setting or the offline delay changed: a running netplay Dolphin (Play, a room,
    * Other Games, Project Punch) takes it from the next frame of its game (input_delay_handoff.ts).
@@ -1057,7 +1075,12 @@ export class DolphinManager {
       }
       // The template is in the netplay folder (also when Settings moved it), not in userData
       const storeDir = projectPlusStoreFolder(this.netplayFolder());
-      await this._ensureBrawlSave(playbackInstallation, storeDir);
+      // No player's save is there: one without the template's unlocks (the game's own, made at its
+      // "Create save file" prompt) is replaced, or vBrawl announces every character after a game.
+      // Not while another playback Dolphin has it open.
+      await this._ensureBrawlSave(playbackInstallation, storeDir, {
+        withUnlocks: render != null || this.playbackDolphinInstances.size === 0,
+      });
       await playbackInstallation.addGamePath(path.dirname(isoPath));
       await playbackInstallation.setDefaultIso(isoPath);
       if (modCard) {
@@ -1322,7 +1345,7 @@ export class DolphinManager {
       // at once had copied its session's saves over this NAND). Nothing else is touched here.
       const storeDir = projectPlusStoreFolder(this.netplayFolder());
       await ensureNetplaySave(storeDir, netplayInstallation.userFolder).catch(() => false);
-      await this._ensureBrawlSave(netplayInstallation, storeDir, true);
+      await this._ensureBrawlSave(netplayInstallation, storeDir, { brokenOnly: true });
     }
     // A playback Dolphin (a replay, a spectated game) may have the card open.
     const inUse = this.playbackDolphinInstances.size > 0;
@@ -1507,6 +1530,15 @@ export class DolphinManager {
       return prepared;
     }
     const installation = this.getInstallation(DolphinLaunchType.NETPLAY);
+    // Its core reads the input delay from the same Dolphin.ini: Match Offline plays a frame less when it interpolates.
+    const interpolates = await emissary.interpolates();
+    await installation.updateSettings(this._inputDelayForGame(interpolates));
+    if (interpolates) {
+      log.info(
+        `EmissaryRecomp interpolates: input delay ${this.settingsManager.getGameInputDelay(true)}, ` +
+          `offline ${this.settingsManager.getOfflineDelayFrames(true)}`,
+      );
+    }
     const overrides = await this._writeCoreConfig(installation.userFolder, dolphinOverrides);
     if (dolphinOverrides.length) {
       log.info(
@@ -3268,12 +3300,13 @@ export class DolphinManager {
   /**
    * Seeds the NAND Play boots with P+'s Brawl save template when it has no Brawl save, so P+
    * never asks "Create save file for Project+?" (install/brawl_save.ts). An existing save is never
-   * touched. A failure is logged and Play goes on: the game then asks, as P+ does.
+   * touched (but with `withUnlocks`, ensureBrawlSave's). A failure is logged and Play goes on: the
+   * game then asks, as P+ does.
    */
   private async _ensureBrawlSave(
     installation: LocalDolphinInstallation,
     storeDir: string,
-    brokenOnly = false,
+    { brokenOnly = false, withUnlocks = false }: { brokenOnly?: boolean; withUnlocks?: boolean } = {},
   ): Promise<void> {
     try {
       const result = await ensureBrawlSave({
@@ -3285,10 +3318,12 @@ export class DolphinManager {
           path.join(installation.sysFolder, NETPLAY_SAVE_DIR),
         ],
         brokenOnly,
+        withUnlocks,
         log: (message) => log.info(message),
       });
       if (result.action !== "present" && result.backup) {
-        log.warn(`Brawl save: moved one P+ refuses (its banner's size) from ${result.dir} to ${result.backup}`);
+        const then = result.action === "seeded" ? "seeded P+'s template" : "no template to seed";
+        log.warn(`Brawl save: moved one away from ${result.dir} to ${result.backup}; ${then}`);
       }
       if (result.action !== "present" && result.removed.length > 0) {
         log.warn(`Brawl save: replaced one without its banner in ${result.dir} (${result.removed.join(", ")})`);
@@ -3886,10 +3921,12 @@ export class DolphinManager {
       replayPath: this.settingsManager.getRootSlpPath(),
       enableNetplayReplays: this.settingsManager.getEnableNetplayReplays(),
       enableMonthlySubfolders: this.settingsManager.getEnableMonthlySubfolders(),
-      inputDelay: this.settingsManager.getInputDelay(),
+      // As Dolphin plays it (Match Offline as its frames); _launchEmissary writes the recomp's when it plays instead.
+      inputDelay: this.settingsManager.getGameInputDelay(false),
       matchMobile: this.settingsManager.getMatchMobile(),
       // Only the games this PC plays: replays and spectated games are played by their recordings.
-      offlineInputDelay: launchType === DolphinLaunchType.NETPLAY ? this.settingsManager.getOfflineDelayFrames() : 0,
+      offlineInputDelay:
+        launchType === DolphinLaunchType.NETPLAY ? this.settingsManager.getOfflineDelayFrames(false) : 0,
       enableMusic: this.settingsManager.getEnableMusic(),
       disableChat: this.settingsManager.getDisableChat(),
       // Only the games this PC plays: replays, spectated games and clips draw the whole stage.

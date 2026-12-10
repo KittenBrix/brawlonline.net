@@ -37,6 +37,7 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       modCardStorage: "inPlace",
       offlineInputDelay: true,
       lastOnlineInputDelay: null,
+      matchOfflineSplit: false,
       enableMusic: true,
       disableChat: false,
       quickChat: [...DEFAULT_QUICK_CHAT],

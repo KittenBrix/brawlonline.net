@@ -57,6 +57,7 @@ export const defaultAppSettings: AppSettings = {
     modCardStorage: "copy",
     offlineInputDelay: true,
     lastOnlineInputDelay: null,
+    matchOfflineSplit: false,
     enableMusic: true,
     disableChat: false,
     quickChat: [...DEFAULT_QUICK_CHAT],

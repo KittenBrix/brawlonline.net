@@ -1310,3 +1310,91 @@ search, and a local Mario vs Kirby match on Yoshi's Island), Interpolate 120, th
 gfxcapture at up to 240 pictures a second: v0.7.15 drew the banner line in the middle 4 times in 25 s, the fix 0 times
 in 40 s; on Yoshi's Island v0.7.15 drew a bird that is in neither neighbouring picture 91 times in 40 s, the fix none.
 Takes the next EmissaryRecomp release.
+
+## 47. Android: EmissaryRecomp closed 2 s after it started (bug report #565, 2026-12-10)
+
+The Android app (KittenBrix's fork, its own release android-v0.7.15) on a Samsung SM-A156M, Android 16, Mali-G57. Its
+Emissary closed about 2 s after it started, twice; its Dolphin played. The logcat had a SIGTRAP (TRAP_BRKPT) on the SDL
+thread in the downloaded `lib/libmain.so`; that release's library symbolizes the frames (`llvm-symbolizer --obj`) to
+`File::GetSysDirectory` < `BrawlOnlineBridge::CoreUiStart` < `CoreStart` < `BrawlOnlineCore::Start` < `RuntimeMain`.
+
+Recomp d6e95c4 (v0.7.14, the game switch card) has `CoreUiStart` read `File::GetSysDirectory()` for Emissary's mask.
+`CoreStart` called `CoreUiStart` before `BrawlOnline::InitCompat`, and on Android `InitCompat` is where the Sys folder is
+named: the fork's core patch (`tools/android/brawl-online-core-android.patch`) calls `File::SetSysDirectory` there from
+`BRAWL_ONLINE_SYS_DIR`, which the app's `Online.java` sets. Dolphin's `GetSysDirectory` keeps its first answer, and on
+Android it asserts that the folder was set, so the first call ended the program. Desktop builds find Sys beside the
+executable, so nothing changed for them. Every start of the Android build since v0.7.14 makes this call.
+
+Fixed in recomp windows-build 730c94c: `InitCompat` runs before `CoreUiStart`. It adds no on-screen message, so the
+UI hooks are still in place before the first one. Not run on a phone here; the Android build has to take it in (the
+fork merges windows-build), and so does the next EmissaryRecomp release.
+
+The same report's room join was refused by mm with "That room plays another game." The friend's room ran another
+build, and the Android launcher cannot switch games yet: its shim answers `gameSwitchRequest` with "Not available on
+Android yet", and it logs that once a second while signed in.
+
+## 48. REX: a crash in a match = a load through a null pointer read low memory (bug report #571, 2026-12-10)
+
+Prod launcher 0.2.39, v0.7.16, REX Raturdays room set, Green Hill Zone, Fierce Deity against Master Chief (both players
+on EmissaryRecomp). About 4 min (frame ~15,400) into the game the recomp died: `exception 0xc0000005 ... (read
+0x1d964829ea3)`, `guest pc 8005f814 lr 8005fb44 ctr 80026420`, r3 = 0x5D1C9EA3, r4 = 2, r0 = 0x80, r12 = 0. The
+faulting address is in no module (compiled code of the JIT): `fn_8005F814` (an effect manager function) runs in the
+interpreter because REX's codes put hooks at 0x8005FB1C and 0x8005FB44 (the console.log's `code at 0x8005FB1C changed:
+function 0x8005F814 now runs in the interpreter`).
+
+The hook at 0x8005FB44 (`C205FB44` in REX's GCT) runs when the byte at r13-0x42C0 is 0x80. It takes the effect handle
+`*(r1+0x2C)` into r12 and, for i = 0..2, loads an object from `r12 + 8`, `0x10` and `0x18`; for each one not null it
+makes two virtual calls (vtable +0x28, +0x1C). The handle is 0 when the effect was not made (`fn_80064398` fills it).
+On Dolphin, which maps nothing below 0x80000000 for a Wii title with translation on, the three loads read 0 ("Invalid
+read from ...") and the hook does nothing. The lean window masks every address with 0x3FFFFFFF, so the recomp read
+MEM1's low memory: 0x80000008 and 0x80000010 are 0, but 0x80000018 is the disc's Wii magic word 0x5D1C9EA3, so the
+third pass took it as an object and `lwz r8,0(r3)` read 0x5D1C9EA3 (no backing) and crashed. The opponent's recomp left
+mm 9 s later with no game report either.
+
+Fixed in recomp windows-build aa9eaad (457c28d): every guest load of the interpreter and the JIT,
+where mod code and every function a mod patches run, reads 0 below 0x80000000 (`GuestLoadUnmapped` and the
+`GuestLoad*` / `GuestPsqL` helpers in `runtime/src/ppc_interpreter_internal.h`; in `jit_x64_mem.cpp` each load tests the
+effective address's top bit and writes 0 in cold code: integer loads, lmw, lfs/lfd, psq_l through its shim). Translated
+code keeps its masked loads (the game's own code, where Dolphin logs no such read). That completes §42's stores: a
+store below 0x80000000 is still only dropped on the checked path (MEM1's first page, flagged pages).
+
+Tests: since §42 the JIT memory tests crashed in their store-group stage (a group at 0x7FFFFFF0 has
+its stores dropped, then loaded 0x7FFFFFF8, which has no backing); they pass now, with the coverage check updated
+for the slow paths §42 made go on in MEM1's first page, and the frame tests no longer put a stack below 0x80000000
+(it reads back 0, as on Dolphin). New stage `loads below 0x80000000`: every load form at 0x8, 0x18, 0xFFC, MEM1's and
+MEM2's physical views and 0x7FFFFFF0, against the same load of zero bytes, in both engines.
+
+Checked: the runtime's interpreter and JIT test programs on Windows (memory, differential in five configurations,
+interpreter call forms, float, integer, generic, branch: all pass); a full build of the fix (core lock 6e129679c, no
+code variants) in the harness's `test_unranked_crossplay`, against a recomp (2 games, 3,996 checksums) and against a
+Dolphin (2 games, 10,759 checksums), 0 mismatches. Not reproduced: the crash itself (it needs the effect not to be made
+while the hook's byte is 0x80, in a REX match).
+
+Takes the next EmissaryRecomp release. Players on older recomps still crash there; nothing changes for Dolphin.
+
+## 49. REX Raturdays: a match closed with "Uniform size exceeds maximum" (bug report #579, 2026-12-10)
+
+Prod launcher 0.2.39, v0.7.16, REX Raturdays room set, Mach Rider against Sceptile on Green Hill Zone. Twice in the
+player's logs the recomp ended a game with `[aurora::gx] Uniform size exceeds maximum: 3936 > 3840` and `FATAL abort
+signal 22`; the player tied it to Mach Rider's up special catching the ledge.
+
+The cause is §45's fix (recomp 18dab65, first shipped in v0.7.16). A draw with per-vertex matrix indices made while
+`GXState::pnMtxTexRows` is set gets all twenty slots in both `postex_mtx` and `nrm_mtx` (40 matrices, 1920 bytes). When
+that draw is also lit (eight lights, 656 bytes) and a texgen has a dual-texture post matrix, which adds the whole
+`postmtx` array (20 matrices, 960 bytes), its uniform block passes aurora's `MaxUniformSize` (3840), and
+`build_shader_info` treats that as fatal. The cap is real: SDL's Vulkan backend binds each uniform block as a 4096-byte
+window.
+
+Fixed in recomp windows-build a227f3c (aurora `lib/gx`): a shader whose block would pass the cap gets
+`ShaderInfo::compactPTTexMtx`; its `postmtx` holds only the post matrices its texgens name, in slot order, each texgen
+reads its rank there, and `build_uniform` uploads the same ones. The largest block such a shader can have is exactly
+3840 bytes (a `static_assert` adds up every part). Every shader that fits keeps the whole array, so its code, its SPIR-V
+and players' cached pipelines are unchanged.
+
+Checked with the player's replay of the game (its recording ends 3 s before the crash, so the replay alone plays
+through on any build) and test builds that set the rows-30+ layout on every draw with per-vertex indices: stock aurora
+aborted 6 s in (`3872 > 3840`); with the fix all 2,159 frames played with no checksum mismatch, 26 shaders took the
+compact array (2960-3168 bytes), and frame 600 is pixel-identical to an unforced run's.
+
+Takes the next EmissaryRecomp release. v0.7.16 players can still hit it in REX matches whenever a palette that reaches
+rows 30+ (Sceptile's down special is one) meets such a draw; nothing changes for Dolphin.

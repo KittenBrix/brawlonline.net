@@ -68,9 +68,13 @@ export interface SettingsSchema {
   // off is app.disableHardwareAcceleration).
   hardwareAcceleration: boolean;
 
-  // Online: the input delay of the player's own inputs, 0 = automatic (from the ping, per game),
-  // else 1-4 frames. Synced to Dolphin.ini `[Online] InputDelay`.
+  // Online: the input delay of the player's own inputs (common/input_delay.ts): a profile (0 Normal, -1 Aggressive,
+  // -2 Smooth), 1-8 frames, -3 for 0 frames, or -4 Match Offline. Synced to Dolphin.ini `[Online] InputDelay` as the
+  // game takes it (Match Offline as its frames).
   inputDelay: number;
+  // A stored 2 frames became Match Offline (SettingsManager.splitMatchOffline): done once, on the first start of a
+  // launcher with Match Offline as its own setting.
+  matchOfflineSplit: boolean;
 
   // Online: "Match with mobile players" (on by default): off, Unranked, Ranked and 2v2 find only
   // players on a computer (server/crates/common/src/client_device.rs; Direct and rooms pair anyone).
