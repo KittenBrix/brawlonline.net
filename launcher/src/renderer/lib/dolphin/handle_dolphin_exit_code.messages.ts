@@ -25,6 +25,10 @@ export const HandleDolphinExitCodeMessages = {
   // EmissaryRecomp found no graphics API it draws with ({0}: "Vulkan or Direct3D 12" on Windows, "Vulkan" on Linux).
   emissaryNoGraphicsApi: (api: string) =>
     "EmissaryRecomp can't start on this computer: it needs {0}, which the graphics card or its driver doesn't have. Play with Dolphin instead (Settings > Add-ons).",
+  androidGameCrashed: () =>
+    'The game crashed. Please go to the Help section of the settings page, click "Download logs" (it has Android\'s record of the crash), and send us the zip with some context regarding the crash.',
+  androidGameNotResponding: () =>
+    'The game stopped responding and Android closed it. Please go to the Help section of the settings page, click "Download logs", and send us the zip saying what you were doing when it froze.',
   requiredLibrariesMissing: () =>
     "Required libraries for launching Dolphin may be missing. Check the Help section in the settings page for guidance.",
 };

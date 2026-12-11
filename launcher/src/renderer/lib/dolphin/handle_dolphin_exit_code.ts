@@ -1,4 +1,4 @@
-const { isLinux, isWindows } = window.electron.bootstrap;
+const { isLinux, isWindows, isAndroid } = window.electron.bootstrap;
 
 import { HandleDolphinExitCodeMessages as Messages } from "./handle_dolphin_exit_code.messages";
 
@@ -12,12 +12,23 @@ const EMISSARY_GRAPHICS_DEVICE_LOST = 0x4c;
 // kExitNoGraphicsApi.
 const EMISSARY_NO_GRAPHICS_API = 0x4d;
 
+// Android's app has no exit codes from its game processes: it reports Android's record of how the game's process
+// (Dolphin's, EmissaryRecomp's) ended (the app's CrashRecords.gameCrash).
+const ANDROID_GAME_CRASHED = 0xa0;
+const ANDROID_GAME_NOT_RESPONDING = 0xa1;
+
 export const handleDolphinExitCode = (exitCode: number | null): string | undefined => {
   if (exitCode == null || exitCode === 0) {
     return undefined;
   }
 
   let err: string | undefined;
+
+  if (isAndroid) {
+    if (exitCode === ANDROID_GAME_CRASHED) return Messages.androidGameCrashed();
+    if (exitCode === ANDROID_GAME_NOT_RESPONDING) return Messages.androidGameNotResponding();
+    return undefined;
+  }
 
   if (isWindows) {
     err = handleWindowsExitCode(exitCode);
