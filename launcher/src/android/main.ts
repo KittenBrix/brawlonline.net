@@ -90,6 +90,9 @@ ipc_sendBugReport.main!.handle(async ({ uid, description }) => {
 // (the logo's game menu): games.ts, mods.ts.
 import "./games";
 import "./mods";
+// Other Games rooms (the Games page's Create room and Join) in the app's Dolphin.
+import { setupRooms } from "./rooms";
+setupRooms(accountsManager);
 // Project Punch (Settings > Add-ons): project_punch.ts.
 import "./project_punch";
 

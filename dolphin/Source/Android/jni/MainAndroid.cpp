@@ -1,6 +1,7 @@
 // Copyright 2003 Dolphin Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -46,6 +47,7 @@
 #include "Core/HW/Wiimote.h"
 #include "Core/HW/WiimoteReal/WiimoteReal.h"
 #include "Core/Harness/Harness.h"
+#include "Core/Online/ModsRoom.h"
 #include "Core/Host.h"
 #include "Core/PowerPC/JitInterface.h"
 #include "Core/PowerPC/PowerPC.h"
@@ -88,6 +90,8 @@ std::condition_variable s_surface_cv;
 bool s_need_nonblocking_alert_msg;
 
 Common::Flag s_is_booting;
+// Brawl Online: the player left while an Other Games room's boot waited (Run, StopEmulation).
+Common::Flag s_room_wait_cancelled;
 bool s_game_metadata_is_valid = false;
 }  // Anonymous namespace
 
@@ -259,6 +263,7 @@ JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_PauseEmulati
 JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_StopEmulation(JNIEnv*, jclass)
 {
   Core::Stop(Core::System::GetInstance());
+  s_room_wait_cancelled.Set();
 
   // Kick the waiting event
   s_update_main_frame_event.Set();
@@ -591,6 +596,29 @@ static void Run(JNIEnv* env, std::unique_ptr<BootParameters>&& boot, bool riivol
                                           volume.GetDiscNumber()));
   }
 
+  // Brawl Online: an Other Games room (Online::ModsRoom, PPR_MODS_ROOM, which the app sets in this
+  // process before the game starts) whose game waits: a joiner until the room says whether its game
+  // runs, a lobby's host until its start (docs/design/room-lobby.md), as DolphinNoGUI and DolphinQt
+  // wait. Leaving the screen meanwhile, or a join that failed (mods-room.json says why), ends it.
+  s_room_wait_cancelled.Clear();
+  if (Online::ModsRoom::DefersBoot())
+  {
+    __android_log_print(ANDROID_LOG_INFO, DOLPHIN_TAG, "room: the boot waits for the room");
+    while (!Online::ModsRoom::TakeBootRequest())
+    {
+      if (Online::ModsRoom::TakeQuitRequest() || s_room_wait_cancelled.IsSet())
+      {
+        __android_log_print(ANDROID_LOG_INFO, DOLPHIN_TAG, "room: left before the game started");
+        s_is_booting.Clear();
+        env->CallStaticVoidMethod(IDCache::GetNativeLibraryClass(),
+                                  IDCache::GetFinishEmulationActivity());
+        return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    __android_log_print(ANDROID_LOG_INFO, DOLPHIN_TAG, "room: booting");
+  }
+
   s_need_nonblocking_alert_msg = true;
   std::unique_lock<std::mutex> surface_guard(s_surface_lock);
 
@@ -610,11 +638,33 @@ static void Run(JNIEnv* env, std::unique_ptr<BootParameters>&& boot, bool riivol
   s_need_nonblocking_alert_msg = false;
   surface_guard.unlock();
 
+  // Brawl Online: the room asks Dolphin to close (removed from the room, a join that failed), as
+  // DolphinQt's MainWindow polls it.
+  std::atomic<bool> room_watch{!Online::ModsRoom::BuildHash().empty()};
+  std::thread room_watcher;
+  if (room_watch)
+  {
+    room_watcher = std::thread([&room_watch] {
+      while (room_watch)
+      {
+        if (Online::ModsRoom::TakeQuitRequest())
+        {
+          Core::QueueHostJob(&Core::Stop);
+          return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      }
+    });
+  }
+
   while (Core::IsRunning(Core::System::GetInstance()))
   {
     s_update_main_frame_event.Wait();
     Core::HostDispatchJobs(Core::System::GetInstance());
   }
+  room_watch = false;
+  if (room_watcher.joinable())
+    room_watcher.join();
 
   s_game_metadata_is_valid = false;
   Core::Shutdown(Core::System::GetInstance());
