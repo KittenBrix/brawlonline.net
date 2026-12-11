@@ -48,6 +48,7 @@
 #include "Core/HW/WiimoteReal/WiimoteReal.h"
 #include "Core/Harness/Harness.h"
 #include "Core/Online/ModsRoom.h"
+#include "Core/Rollback/ReplayPlayback.h"
 #include "Core/Host.h"
 #include "Core/PowerPC/JitInterface.h"
 #include "Core/PowerPC/PowerPC.h"
@@ -600,6 +601,10 @@ static void Run(JNIEnv* env, std::unique_ptr<BootParameters>&& boot, bool riivol
   // process before the game starts) whose game waits: a joiner until the room says whether its game
   // runs, a lobby's host until its start (docs/design/room-lobby.md), as DolphinNoGUI and DolphinQt
   // wait. Leaving the screen meanwhile, or a join that failed (mods-room.json says why), ends it.
+  // A playback (the launcher's replays and spectating, Dolphin picked in Settings > Game): the comm file the desktop
+  // passes as -i, here in BRAWL_ONLINE_REPLAY_COMM (the app's DolphinPlayActivity, as EmissaryRecomp reads it).
+  if (const char* comm = std::getenv("BRAWL_ONLINE_REPLAY_COMM"); comm && *comm)
+    Gprb::Replay::Playback::SetCommFile(comm);
   s_room_wait_cancelled.Clear();
   if (Online::ModsRoom::DefersBoot())
   {
