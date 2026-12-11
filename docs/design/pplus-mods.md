@@ -341,8 +341,9 @@ Stage kinds as Cobalt's stage slots number them (launcher `common/game_stages.ts
   Cobalt's own default random stage switch, stage for stage (bug report #583, 2026-12-10, launcher
   0.2.42): the stages Cobalt 1.35's `pf/stage/switch/Switch00.rss` has on. That file is the preset 0
   Cobalt loads offline (`Random.asm` `DEFAULT_RSS_INDEX` 0; the netplay build's is `0xFF`, P+'s copy),
-  with its own page table (27 and 33 stages, not the 21/21/19 of P+'s SwitchFF that the online stage
-  select shows), and the reporter curated it. 29 kinds: Midair Stadium, Castle Siege, Last Corridor,
+  with its own page table (27 and 33 stages, not the 21/21/19 of P+'s SwitchFF; since bug report #606,
+  2026-12-11, our card copy writes it as the netplay boot's SwitchFF.rss, so the online stage select
+  and offline play in the netplay boot show Cobalt's pages too), and the reporter curated it. 29 kinds: Midair Stadium, Castle Siege, Last Corridor,
   Phendrana, Zoness, Kalos Pokémon League, Arena Ferox, Xenoblade Chronicles, Dive to the Heart,
   Infinite Glacier, Velvet Room `0x52`, Green Hill Zone, Final Destination, Frigate Husk, Skyworld,
   High Entia Tomb, Entrance `0x29`, Central Highway, Temple of Time, Smashville, Battlefield, Pokémon
@@ -370,16 +371,45 @@ REX), so a build is listed once; the client workflow builds on a change of that 
 it is and the file to boot, P+'s Netplay Launcher or the game's own `launcherPath`, or none),
 where the plugin goes (`/<folder>/pf/plugins/PPOnline.rel`), which of the plugin's files that is
 (the entry's `plugin`: `defaultPluginLocation(env, build.plugin)`, `<resources>/plugins/PPOnline-pex.rel`
-with its own manifest) and where the card copy lives (`<netplay>/pponline-sd-<id>`). For a build with its own launcher the netplay Dolphin also gets
+with its own manifest). For a build with its own launcher the netplay Dolphin also gets
 `GameSettings/ID-<boot file>.ini` with `MMU = False` (`plusFamilyGameSettings`: REX ships with the
 MMU on, and its online CSS makes null accesses that P+ makes too and that are fatal with it).
 
-`DolphinManager.launchPlusFamilyDolphin(build)`: the game's own card is copied once with the
-plugin on it (`installPluginOnSdCard`, the player's card only read), and the netplay Dolphin boots
-P+'s Netplay Launcher on that copy and the game's disc. From there the game is in P+'s online
-menus and names its build to mm itself. One start at a time, as Play: a second call for the same
-game while it starts gets that start's result, and Play or a playback waits for it (the first
-start copies a card of several GB).
+`DolphinManager.launchPlusFamilyDolphin(build)`: the plugin and the game's online files (the
+fixes below) are written into the game's one card, and the netplay Dolphin boots P+'s Netplay
+Launcher on it and the game's disc. From there the game is in P+'s online menus and names its build
+to mm itself. One start at a time, as Play: a second call for the same game while it starts gets
+that start's result, and Play or a playback waits for it.
+
+**One SD card per game** (board card, 2026-12-11). Until then each game had two cards: the
+downloaded one, never written, and a copy with the plugin (`<netplay>/pponline-sd-<id>`, and
+`pponline-sd` for P+): 32 GB for Cobalt X and REX, and a copy per release that was never deleted.
+Now online play only uses cards the launcher downloaded (`<netplay>/games/<id>/sd.raw`, and a
+release kept for replays under `releases/`; never a card the player added, nor a game that was the
+player's own copy) and P+'s `User/Wii/sd.raw`, and writes into them
+(`install/sd_card_in_place.ts`):
+
+- `prepareCardInPlace` writes the files of ours (the plugin, the fixes) that the card lacks, after
+  keeping the card's own file at each path beside it (`<card>.online/originals/`, or that it had
+  none). Each start reads them back; what is right is not written again. With no files it puts the
+  card back as it came: Other Games' Play offline does (`launchModsDolphin`), since Cobalt X's
+  Code Menu fix rewrites its add-on index (`MECH_HUB/idx.dat`), which its own offline boot reads
+  too. A file is only put back where the card still has what we wrote there.
+- The fixes read the card's own files, so they are made once per launcher from the card as it came
+  (`cardOnlineFiles`: ours come off first) and kept in `<card>.online/files/`.
+- An update makes the next release's card beside the card (`sd.raw.next`) and renames it into its
+  place: the one time two cards are on the disk. The games manager then forgets what was kept
+  (`forgetCardInPlace`). Its pieces are checked by hash, so the files we wrote are downloaded again.
+- At the first start of this launcher (`startCardMigration`, mods/one_card.ts), each copy made from
+  a downloaded game's card as it is now is renamed into the card's place (no byte copied; the card
+  keeps what the game wrote to it online), the card's own files kept first from the card itself; a
+  game that was the player's own copy gets the copy as the launcher's card and their files are left
+  alone. Every other copy is deleted, with EmissaryRecomp's links to it, and so is a recomp link
+  that is the last name of a card. A game that was the player's own copy with no copy is marked not
+  whole: its next download copies their card's pieces, nothing downloaded.
+- Online play writes the card (Dolphin's file dates), so Other Games takes such a card's root (an
+  8 GB read) only for a room of that game: not for Play offline, nor to match another game's room
+  (`hashBuild` `cardRoot: false`).
 
 **The netplay Code Menu's add-ons** (`mods/netplay_menu.ts`, board card 2026-12-09). Booted for
 netplay (P+'s Netplay Launcher, `NETPLAY.GCT`), as every online game and the plugin's own offline
@@ -428,7 +458,9 @@ ASL names (Raturdays: six), as `installPluginOnSdCard`'s `files` beside the add-
 stays stage kind `0x37`, which Dolphin, EmissaryRecomp and the plugin know it by
 (`GameplayRollback.cpp` `IsWaitingRoom`), so nothing else changes; on such a card nothing else
 plays kind `0x37`, as its stage select has no Training Room. Nothing for a card without the ASL
-(vBrawl: the disc's Online Training) or without Hammer Express.
+(vBrawl: the disc's Online Training) or without Hammer Express. R+ (2026-12-10) ships an Online Training of its own
+(`stageinfo/Online_Training.param`: Brawl's stage name `ONLINETRAINING` and module `st_otrain.rel`, its own
+`melee/STGONLINETRAINING.pac`): a card with that param and its file gets it in place of Hammer Express.
 
 **A random stage variant without its file** (`mods/stage_substages.ts`, bug report #559). A param
 whose operation type (+0x16) is random picks its substage with `randi(range)` (+0x17) from the

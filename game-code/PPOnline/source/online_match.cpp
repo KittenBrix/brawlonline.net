@@ -92,14 +92,15 @@ namespace OnlineMatch {
     // record's +0x0B, which the setup copies too.
     static const u32 SEL_TEAMS = 0x33;
     static u16 s_pickedStage = 0xFFFF;
-    static u8 s_pickedAsl = 0;
+    static u16 s_pickedAsl = 0;   // PPOM::aslWord's
     // The buttons held at the last A/START press on the online stage select (noteSssButtons). P+'s
     // ASL Helper (LegacyTE/ASLHelper.asm, a hook at 0x800B99FC) writes the held buttons to
     // its buttons word (Build::setStageAlternate) only in sqVsMelee, sqSpMelee, sqTraining and a few other sequences, not in
     // sqNetAnyOkiraku, so online the address kept 0 (the stage load clears it) and every pick
     // was the base stage. Its low byte is what P+ v3.2's stage files select by: L 0x40,
-    // R 0x20, Z 0x10 (the D-pad below them).
-    static u8 s_sssAsl = 0;
+    // R 0x20, Z 0x10 (the D-pad below them); the mods' also X 0x400, Y 0x800 and START 0x1000
+    // (PPOM::aslWord: the byte, and those above it).
+    static u16 s_sssAsl = 0;
     static int s_discFrames = -1;   // frames since the opponent was lost in a match
     // A pause-screen quit waiting for the rollback session to end (pponline_pauseResult).
     static u8* s_quitOp = NULL;   // the operator a quit is pending on
@@ -300,51 +301,17 @@ namespace OnlineMatch {
         return costume;
     }
 
-    // Two players with the same character and costume (staging feedback 2026-10-10; in a team battle
-    // too, since its costumes are the players' own, 2026-10-12): P+'s Versus never shows that. Its CSS
-    // does not let a costume another player has be picked: X skips it, and a player taking a character
-    // whose costume is taken gets the next free one (found live: three Game & Watch on P1-P3 came out
-    // 0, 1, 2; cycling skipped the others'). So the later player (in port order) gets the next costume
-    // in the character's list that no other player of that character has, of the same colour if the
-    // list has one (P+'s variants: a second green), else the next free one. Deterministic: the same
-    // SESSION gives the same costumes on every machine. Only if the list has none left (fewer costumes
-    // than players) is the shading below the fallback.
+    // Two players with the same character and costume keep it, and the later ones are shaded
+    // (setupMatch, the colour clash below; the user's, 2026-12-11). From 2026-10-10 to 2026-12-11 the
+    // later player was given the next free costume instead, as P+'s Versus CSS does, but online the
+    // pick is blind (Ranked's game 1, rooms), so a player could end up in another colour without
+    // seeing it (board card: a Marth mirror, both brown, one played blue).
     // P+'s alts (PPOM::COSTUME_ALT_Z / _R in `alt`): an alt is one look whatever the colour number
     // (P+ sets the costume to 62 / 61), so it clashes only with the same alt of the same character
-    // and is never moved to another costume: two of them are told apart by the shading below, as
-    // Slippi's colour clash (offline P+ lets two players hold Z on one character too).
+    // (offline P+ lets two players hold Z on one character too).
     static bool sameLook(const u8* costume, const u8* alt, int i, int j)
     {
         return alt[i] == alt[j] && (alt[i] != 0 || costume[i] == costume[j]);
-    }
-    static void distinctCostumes(const PPOM::Session& se, u8* costume, const u8* alt)
-    {
-        for (int i = 0; i < se.numPlayers && i < 4; i++) {
-            if (!se.players[i].present || alt[i]) continue;
-            u8 kind = se.players[i].charKind;
-            bool clash = false;
-            for (int j = 0; j < i; j++) {
-                if (se.players[j].present && se.players[j].charKind == kind && sameLook(costume, alt, i, j)) clash = true;
-            }
-            if (!clash) continue;
-            u8 colours[0x20];
-            int n = costumeList(kind, colours);
-            if (n <= 1 || costume[i] >= n) continue;
-            int pick = -1;
-            for (int pass = 0; pass < 2 && pick < 0; pass++) {
-                for (int d = 1; d < n && pick < 0; d++) {
-                    int c = (costume[i] + d) % n;
-                    if (pass == 0 && colours[c] != colours[costume[i]]) continue;
-                    bool used = false;
-                    for (int j = 0; j < se.numPlayers && j < 4; j++) {
-                        if (j != i && se.players[j].present && se.players[j].charKind == kind && !alt[j] && costume[j] == c)
-                            used = true;
-                    }
-                    if (!used) pick = c;
-                }
-            }
-            if (pick >= 0) costume[i] = (u8)pick;
-        }
     }
 
     // P+'s Tag Based Costumes (CodeMenu.asm "[CM: Tag Based Costumes]"): the fighter loader
@@ -394,7 +361,7 @@ namespace OnlineMatch {
     }
 
     u16 pickedStage() { return s_pickedStage; }
-    u8 pickedAsl() { return s_pickedAsl; }
+    u16 pickedAsl() { return s_pickedAsl; }
 
     // The match setup and waiting room write all four, since P+ applies them every frame.
     void setAltCostumes(const u8* alt)
@@ -404,11 +371,11 @@ namespace OnlineMatch {
         Build::setAltCostumes(a);
     }
     void clearPickedStage() { s_pickedStage = 0xFFFF; s_pickedAsl = 0; }
-    void noteSssButtons(u32 held, u32 pressed)
+    void noteSssButtons(u16 held, u32 pressed)
     {
-        if (g_onlineCss && g_onlinePickStage && (pressed & (0x100u | 0x1000u))) s_sssAsl = (u8)held;
+        if (g_onlineCss && g_onlinePickStage && (pressed & (0x100u | 0x1000u))) s_sssAsl = held;
     }
-    u8 sssAsl() { return s_sssAsl; }
+    u16 sssAsl() { return s_sssAsl; }
     // An entry of P+'s secret stage list taken on the stage select (stage_legal.cpp): the pick's
     // asl (PPOM::ASL_SECRET), noted after this frame's buttons.
     void setSssAsl(u8 asl) { s_sssAsl = asl; }
@@ -526,7 +493,6 @@ namespace OnlineMatch {
                 p[0x01] = 3;                         // none
             }
         }
-        if (!teamColours) distinctCostumes(se, costume, alt);
         for (int i = 0; i < se.numPlayers && i < 4; i++) {
             if (se.players[i].present) sel[SEL_PLAYERS + i * PLAYER_SIZE + 0x05] = costume[i];
         }
@@ -576,7 +542,8 @@ namespace OnlineMatch {
         se.quitBy = 0;
         se.quitRunback = 0;
         s_seen = 0;
-        Build::setStageAlternate(PPOM::aslButtons(se.asl));   // (a secret stage: 0x8000 / 0x4000 + its index)
+        // (a secret stage: 0x8000 / 0x4000 + its index)
+        Build::setStageAlternate(PPOM::aslButtons(PPOM::aslWord(se.asl, se.special.aslHigh)));
         keepPortValues(se);
         PPOM::g_block.local.hudDisconnected = 0;
         // The online ruleset, written again right before the setup reads it: nothing set on this
@@ -669,15 +636,18 @@ namespace OnlineMatch {
             if (*limit > 0 && left > 0 && left < (u32)*limit) *limit = (s32)left;
             PPOM::g_block.debug.scratch[10] |= 0x400000;   // tests: this match is a restart
         }
-        // Colour clash, the fallback when distinctCostumes found no free costume (Slippi's
-        // prepareOnlineMatchState: the players are counted in port order
-        // and each one with the same character and colour as an earlier one gets the next shade).
-        // Brawl has the shades for team battles (two of a character on one team): gmPlayerInitData
-        // +0x0A is the shade, and the fighter's colour blend module draws it (sub colour, alpha
-        // 0x80) and sets it again after a respawn. 3 is the lighter one, as Slippi's first shade;
-        // then darker (1) and grey (2). The same SESSION on both machines gives the same shades.
-        // A team battle is left to the game: when the match starts it shades a second one of a
-        // character on a team itself (seen: the second red Mario gets 1, whatever is written here).
+        // Colour clash: two or more players with the same character and costume. Each later one in
+        // port order is shaded, as Slippi does online and as Brawl's team battles shade a
+        // character's repeats. gmPlayerInitData +0x0A is the shade; the fighter's colour blend
+        // module draws it (sub colour, alpha 0x80) and sets it again after a respawn: 1 darker
+        // (000000), 2 grey (808080), 3 lighter (FFFFFF). The order is Slippi's and Melee's, lighter
+        // first, then darker (the user's, 2026-12-11; nearly every clash is two players). Slippi
+        // gives the 2nd Melee's shade 1, which Melee draws lighter, the 3rd shade 2, darker
+        // (EXI_DeviceSlippi.cpp). P+'s team battles go darker first: the game gives a character's
+        // 2nd, 3rd and 4th fighter 1, 2 and 3, whatever the team (measured 2026-12-11,
+        // harness/tools/nplayer_setup.py look-teams-red3 and look-rainbow-cross). The same SESSION
+        // on both machines gives the same shades. A team battle is left to the game, which shades
+        // over anything written here.
         static const u8 SHADES[4] = {0, 3, 1, 2};
         for (int i = 0; i < se.numPlayers && i < 4 && !teams; i++) {
             if (!se.players[i].present) continue;
