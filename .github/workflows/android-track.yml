@@ -1,0 +1,68 @@
+# Tells the maintainer when a desktop release is out that the Android app does not match yet (docs/android-releases.md).
+# Matchmaking holds a client to its platform's newest build; Android has no feed of its own, so a phone is held to the
+# desktop feeds, and an APK older than https://brawlonline.net/updates/launcher/latest.yml is turned away online until
+# a matching release is published.
+#
+# Twice an hour it compares the desktop release with the newest published android-v* release (what phones run). When
+# they differ it fails, so GitHub emails the maintainer (Actions' notifications for a failed scheduled run), and its summary says whether upstream main merges into this main without
+# a conflict. It does not merge, build or publish: those stay by hand (an Android update needs a look and a phone
+# test). From lanehdh1-lab's Brawl Online Android app (lanehdh1-lab/brawlonlineapk, android-track.yml), which merges and
+# publishes by itself; here only the check.
+name: Android release check
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # The fork only (upstream does not ship this app).
+    if: vars.EMISSARY_GAME_REPO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare the desktop release with the published Android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          desktop=$(curl -fsSL --retry 3 https://brawlonline.net/updates/launcher/latest.yml \
+            | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1)
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft \
+            -q '[.[] | select(.tagName | startswith("android-v")) | select(.isDraft | not)][0].tagName')
+          android=$(echo "$tag" | sed -n 's/^android-v\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p')
+          lock=$(jq -r .appVersion android.lock)
+          echo "desktop $desktop, published $tag ($android), android.lock $lock"
+          if [ -z "$desktop" ]; then echo "::warning::could not read the desktop feed"; exit 0; fi
+          if [ "$desktop" = "$android" ]; then
+            echo "Android matches desktop $desktop." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git remote add upstream https://github.com/sarahkittyy/brawlonline.net.git
+          git fetch -q upstream main
+          git config user.name ci && git config user.email ci@localhost
+          behind=$(git rev-list --count HEAD..upstream/main)
+          if git merge -q --no-commit --no-ff upstream/main >/dev/null 2>&1; then
+            merge="merges without a conflict"
+          else
+            merge="has a conflict in: $(git diff --name-only --diff-filter=U | tr '\n' ' ')"
+          fi
+          git merge --abort 2>/dev/null || true
+          {
+            echo "## Desktop is on $desktop; the published Android release is $tag"
+            echo
+            echo "Phones on the published Android release are turned away online until an APK of $desktop is published."
+            echo
+            echo "- upstream main is $behind commit(s) ahead of this main and $merge"
+            echo "- android.lock is at $lock"
+            echo "- then: merge upstream main, set android.lock appVersion to $desktop, build, test on a phone, publish"
+            echo "  (docs/android-releases.md)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::desktop $desktop is out; phones have $tag (android.lock $lock; upstream $merge)"
+          exit 1

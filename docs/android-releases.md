@@ -33,6 +33,11 @@ releases.
 
 ## Keeping up with upstream
 
+Matchmaking holds a phone to the desktop's newest release (Android has no feed of its own), so a desktop release takes
+the published Android app offline until a matching APK is out. **Android release check** (`android-track.yml`) compares
+https://brawlonline.net/updates/launcher/latest.yml with the newest published `android-v*` release twice an hour and
+fails (GitHub emails the maintainer) when they differ, saying whether upstream merges cleanly. Then:
+
 1. Merge upstream (sarahkittyy/brawlonline.net) `main` into `main`.
 2. Set `android.lock`'s `appVersion` to the launcher release that code is (the live feed's version once upstream has
    released it).
@@ -46,6 +51,10 @@ Actions > Android > Run workflow on `main`, build number 0 (then 1, 2, ... for r
 "Publish" ticked. Or push a tag `android-v<appVersion>[-<n>]` (it builds without `main`'s build cache: slower). Every
 push to `main` that touches the launcher, core, Dolphin, the plugin or `android.lock` builds the next free tag's APK as
 the run's artifact (7 days), never published.
+
+Before a publish, the **smoke** job installs the APK on an Android 14 emulator over the newest published release (the
+update a phone takes), starts it twice and fails on a crash of any of the app's processes; its logcat is the run's
+`smoke-logcat` artifact. A failed smoke job stops the publish.
 
 Phones with an `android-v0.7.x` release from KittenBrix/EmissaryRecomp: uninstall it, then install a release from
 here (its versionCode is lower, so Android refuses it as an update, and that app looks for updates on EmissaryRecomp).
