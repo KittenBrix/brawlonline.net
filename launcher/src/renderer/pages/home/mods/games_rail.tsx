@@ -40,7 +40,7 @@ export type GamesRailProps = {
   open: boolean;
   /** The open sidebar lies over the rooms (a narrow page) instead of standing beside them. */
   over?: boolean;
-  /** Closed, in the folded players rail under its chat button (a phone: rail_slot.ts), not a column of its own. */
+  /** Closed, with the players rail's buttons in the chat bar (a phone: rail_slot.ts), not a column of its own. */
   inSlot?: boolean;
   onToggle: () => void;
   onPick: (item: GameItem) => void;
@@ -107,7 +107,7 @@ export const GamesRail = (props: GamesRailProps) => {
         }}
       >
         <span className={styles.railArt}>
-          <GameArt item={item} coversUrl={props.coversUrl} size={props.inSlot ? 36 : 40} markOwn={true} />
+          <GameArt item={item} coversUrl={props.coversUrl} size={props.inSlot ? 34 : 40} markOwn={true} />
           <button
             type="button"
             className={clsx(styles.star, item.starred && styles.starOn)}
@@ -160,7 +160,8 @@ export const GamesRail = (props: GamesRailProps) => {
         )}
       </div>
     );
-    return open ? (
+    // Their names on a phone are in the list (a long press opens the menu, which a tooltip would cover).
+    return open || props.inSlot ? (
       row
     ) : (
       <Tooltip
@@ -254,7 +255,7 @@ export const GamesRail = (props: GamesRailProps) => {
             <ListRoundedIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-        {rows}
+        <div className={styles.slotList}>{rows}</div>
         {contextMenu}
       </div>
     );

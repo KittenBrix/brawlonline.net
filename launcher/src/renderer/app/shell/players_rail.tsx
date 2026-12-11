@@ -5,7 +5,9 @@ import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import type { SocialPlayer } from "@social/types";
-import React, { useMemo } from "react";
+import { clsx } from "clsx";
+import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { MainPicture } from "@/components/main_picture/main_picture";
 import { useMainPictureUrl } from "@/components/profile/character_icon";
@@ -14,6 +16,7 @@ import { GLOBAL_CHAT_FOLDED_KEY, GlobalChat } from "@/components/social/global_c
 import { SocialMessages } from "@/components/social/social.messages";
 import { TwitchGlyph } from "@/components/twitch/twitch";
 import { useLocalStorage } from "@/lib/hooks/use_local_storage";
+import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useGlobalUnread } from "@/lib/social/global_chat_seen";
 import { useFriendUids } from "@/lib/social/use_friends";
 import { useSocial } from "@/lib/social/use_social";
@@ -21,7 +24,7 @@ import { useTwitchStream } from "@/lib/twitch/use_twitch";
 import { type PanelTab, OnlinePlayers, TAB_KEY } from "@/pages/home/overview/online_players/online_players";
 
 import styles from "./players_rail.module.css";
-import { setRailSlot } from "./rail_slot";
+import { setRailSlot, useDockSlot } from "./rail_slot";
 import { ShellMessages as Messages } from "./shell.messages";
 import { WindowDragStrip } from "./window_drag_strip";
 
@@ -42,8 +45,13 @@ export const PlayersRail = React.memo(function PlayersRail() {
   const [choice, setChoice] = useLocalStorage<RailChoice>(RAIL_KEY, "auto");
   const narrow = useMediaQuery(NARROW);
   const folded = choice === "folded" || (choice === "auto" && narrow);
+  // On a phone the rail is no column: its buttons are in the chat bar under the page, and its panel opens over the page.
+  const phone = usePhoneLayout();
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const dockSlot = useDockSlot();
   // The global chat under the list (docs/design/global-chat.md), once the social stream is set up.
   const chatOn = useSocial((s) => s.state.status !== "off");
+  const open = () => (phone ? setPhoneOpen(true) : setChoice("open"));
   // The panel reads its tab from this computer's storage when it mounts, which opening the rail does.
   const openOn = (tab: PanelTab) => {
     try {
@@ -51,26 +59,51 @@ export const PlayersRail = React.memo(function PlayersRail() {
     } catch {
       // Opens on the tab it had.
     }
-    setChoice("open");
+    open();
   };
+  const openChat = chatOn
+    ? () => {
+        try {
+          localStorage.setItem(GLOBAL_CHAT_FOLDED_KEY, JSON.stringify(false));
+        } catch {
+          // Opens folded as it was.
+        }
+        open();
+      }
+    : undefined;
+  if (phone) {
+    return (
+      <>
+        {dockSlot &&
+          createPortal(<PhoneButtons onOpenFriends={() => openOn("friends")} onOpenChat={openChat} />, dockSlot)}
+        {phoneOpen && (
+          <>
+            <div className={styles.phoneScrim} onClick={() => setPhoneOpen(false)} />
+            <aside className={clsx(styles.rail, styles.phonePanel)} data-testid="players-rail">
+              <OnlinePlayers
+                className={styles.block}
+                trailing={
+                  <IconButton
+                    size="small"
+                    className={styles.foldButton}
+                    aria-label={Messages.hidePlayers()}
+                    data-testid="rail-fold"
+                    onClick={() => setPhoneOpen(false)}
+                  >
+                    <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
+                  </IconButton>
+                }
+              />
+              {chatOn && <GlobalChat />}
+            </aside>
+          </>
+        )}
+      </>
+    );
+  }
   if (folded) {
     return (
-      <FoldedRail
-        onOpen={() => setChoice("open")}
-        onOpenFriends={() => openOn("friends")}
-        onOpenChat={
-          chatOn
-            ? () => {
-                try {
-                  localStorage.setItem(GLOBAL_CHAT_FOLDED_KEY, JSON.stringify(false));
-                } catch {
-                  // Opens folded as it was.
-                }
-                setChoice("open");
-              }
-            : undefined
-        }
-      />
+      <FoldedRail onOpen={() => setChoice("open")} onOpenFriends={() => openOn("friends")} onOpenChat={openChat} />
     );
   }
   return (
@@ -162,6 +195,41 @@ const FoldedRail = ({
       {/* Its 12 px over the first button. */}
       <WindowDragStrip height={12} />
     </aside>
+  );
+};
+
+/**
+ * The rail's buttons in the chat bar on a phone: friends and the global chat (each opens the panel over the page, with
+ * its unread count), then the page's own place (rail_slot.ts: the Games page's games).
+ */
+const PhoneButtons = ({ onOpenFriends, onOpenChat }: { onOpenFriends: () => void; onOpenChat?: () => void }) => {
+  const conversations = useSocial((s) => s.state.conversations);
+  const unread = Object.values(conversations).reduce((n, c) => n + c.unread, 0);
+  const chatUnread = useGlobalUnread();
+  return (
+    <>
+      <IconButton
+        className={styles.phoneButton}
+        aria-label={SocialMessages.friends()}
+        data-testid="rail-open-friends"
+        onClick={onOpenFriends}
+      >
+        <FriendsIcon />
+        {unread > 0 && <span className={styles.unread}>{unread}</span>}
+      </IconButton>
+      {onOpenChat && (
+        <IconButton
+          className={styles.phoneButton}
+          aria-label={SocialMessages.globalChat()}
+          data-testid="rail-open-chat"
+          onClick={onOpenChat}
+        >
+          <ChatBubbleOutlineRoundedIcon />
+          {chatUnread > 0 && <span className={styles.unread}>{chatUnread}</span>}
+        </IconButton>
+      )}
+      <div ref={setRailSlot} className={styles.slot} data-testid="rail-slot" />
+    </>
   );
 };
 

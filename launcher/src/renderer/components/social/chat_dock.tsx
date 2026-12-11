@@ -6,7 +6,9 @@ import type { ChatLine, Conversation, SocialPlayer } from "@social/types";
 import { clsx } from "clsx";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { setDockSlot } from "@/app/shell/rail_slot";
 import { CharacterIcon } from "@/components/profile/character_icon";
+import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useFriendRelation } from "@/lib/social/use_friends";
 import { findPlayer, frontTab, useSocial } from "@/lib/social/use_social";
@@ -55,6 +57,8 @@ export const ChatDock = React.memo(function ChatDock() {
   const [listOpen, setListOpen] = useState(false);
   const front = frontTab(tabs);
   const closeList = useCallback(() => setListOpen(false), []);
+  // On a phone the bar also has the players rail's buttons and the page's own (the Games page's games), after Messages.
+  const phone = usePhoneLayout();
 
   // A window starts at its tab's left edge, kept inside the launcher's window.
   useLayoutEffect(() => {
@@ -72,7 +76,7 @@ export const ChatDock = React.memo(function ChatDock() {
   }, [tabs]);
 
   return (
-    <div className={styles.dock} ref={dockRef} data-testid="chat-dock">
+    <div className={clsx(styles.dock, phone && styles.phoneDock)} ref={dockRef} data-testid="chat-dock">
       {tabs.map((tab) => {
         const player = findPlayer(state, tab.uid) ?? tab.player;
         if (!tab.open || !player) {
@@ -102,6 +106,7 @@ export const ChatDock = React.memo(function ChatDock() {
         />
       )}
       <MessagesButton open={listOpen} onClick={() => setListOpen((o) => !o)} />
+      {phone && <div ref={setDockSlot} className={styles.dockSlot} data-testid="dock-slot" />}
       <div className={clsx(styles.tabs, styles.afterMessages)}>
         {tabs.map((tab) => {
           const player = findPlayer(state, tab.uid) ?? tab.player;

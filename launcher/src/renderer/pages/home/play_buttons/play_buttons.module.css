@@ -117,3 +117,16 @@
   box-shadow: 0 0 0 2px var(--raised);
   pointer-events: none;
 }
+
+/* A phone's width: the buttons across their panel and taller, easier to hit; their counts at the end. */
+@media (width <= 640px) {
+  .buttons {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 14px;
+  }
+
+  .button {
+    height: 44px;
+    font-size: 16px !important;
+  }
+}

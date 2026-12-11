@@ -104,3 +104,30 @@
   right: -2px;
   filter: drop-shadow(0 0 1px var(--shell)) drop-shadow(0 0 1px var(--shell));
 }
+
+/* ---- On a phone (usePhoneLayout): the buttons in the chat bar, the panel over the page ---- */
+
+.phoneButton {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  color: var(--text-dim) !important;
+}
+
+.phoneScrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1150;
+  background-color: rgb(0 0 0 / 45%);
+}
+
+.phonePanel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1160;
+  width: min(320px, 88vw);
+  box-shadow: -12px 0 28px rgb(0 0 0 / 50%);
+}

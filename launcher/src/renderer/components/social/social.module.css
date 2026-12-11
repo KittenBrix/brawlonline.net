@@ -714,3 +714,50 @@
     display: none;
   }
 }
+
+/* ---- On a phone (usePhoneLayout): a taller bar with the players rail's buttons and the page's own after Messages,
+   the conversations' tabs at its end ---- */
+
+.phoneDock {
+  --dock-height: 52px;
+
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-top: 1px solid var(--line-soft);
+  background-color: var(--shell);
+}
+
+.phoneDock .messagesButton {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background-color: transparent;
+  color: var(--text-dim);
+}
+
+.dockSlot {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.phoneDock .tabs,
+.phoneDock .tabs.afterMessages {
+  flex: 0 1 auto;
+  max-width: 45%;
+  height: 40px;
+  padding: 0;
+}
+
+.phoneDock .tabs:empty {
+  display: none;
+}
