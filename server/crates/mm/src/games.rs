@@ -406,10 +406,11 @@ mod tests {
         assert_eq!(g.record_id(g.resolve(COBALT).unwrap()), "cobalt-1.35");
         assert_eq!(g.get("cobalt-1.35").name, "Cobalt 1.35");
         assert_eq!(g.get("cobalt-1.34").name, "Cobalt 1.34");
-        // Cobalt's stage select has its header taken (the turn line under the button legend) and
-        // Brawl's own cards (the pencil at the plate's right end); P+ Ex's art is P+'s.
+        // Cobalt's stage select has its own turn line place (the header strip right of "STAGE
+        // SELECT", c4a68f336) and Brawl's own cards (the pencil at the plate's right end); P+
+        // Ex's art is P+'s.
         let cobalt = g.get("cobalt-1.35").layout.clone().unwrap();
-        assert_eq!(cobalt.sss_line, Some([220.0, -137.0, 540.0, -177.0, 0.8]));
+        assert_eq!(cobalt.sss_line, Some([276.0, -359.0, 596.0, -399.0, 0.8]));
         assert_eq!(cobalt.card_plates, Some([-22.6, 14.5, 4.3]));
         // Its bar is P+'s but for the room's ruleset line, a column under the host's lines.
         assert_eq!(cobalt.css_bar.map(|b| b[10]), Some(-905.0));
@@ -466,7 +467,7 @@ mod tests {
         assert_eq!(g.mode_names(rex), vec!["ranked", "unranked", "direct", "teams", "twos"]);
         // Their Ranked plays their own stages, never P+'s ids.
         let shared = Rulesets::parse(crate::ruleset::DEFAULT_RULESETS).unwrap();
-        assert_eq!(g.rules(cobalt, Mode::Ranked, &shared).starters, vec![25, 33, 1, 46, 4]);
+        assert_eq!(g.rules(cobalt, Mode::Ranked, &shared).starters, vec![25, 33, 1, 46, 74]);
         assert_eq!(g.rules(rex, Mode::Ranked, &shared).starters, vec![1, 4, 41, 33, 46]);
         let all = Games::parse(
             r#"{"games": [{"id": "a", "name": "A", "folder": "A"},
@@ -487,26 +488,30 @@ mod tests {
             assert_eq!(g.rules(pplus, mode, &shared), shared.for_mode(mode));
             assert_eq!(g.rules(pex, mode, &shared), shared.for_mode(mode));
         }
-        // Cobalt's (the user's Ranked list, 2026-12-07; srStageKind as Cobalt's stage slots
-        // number them, launcher game_stages.ts). Starters Castle Siege 0x19 / Temple of Time
-        // 0x09 (two that count as one: game 1 strikes Castle Siege, Temple of Time is picked
-        // with the counterpicks), Smashville 0x21, Battlefield 0x01, Pokémon Stadium 2 0x2E,
-        // Luigi's Mansion 0x04; counterpicks Green Hill Zone 0x23, Frigate Husk 0x0C, Final
-        // Destination 0x02, Skyworld 0x1E. 2v2 and a room's default lists are those ten. The
-        // casual list (Unranked, Direct, a room's default's random stages) adds the rest of
-        // Cobalt's stage select's first page, as P+'s Unranked plays more than its Ranked.
-        let starters = [0x19, 0x21, 0x01, 0x2E, 0x04];
-        let counterpicks = [0x09, 0x23, 0x0C, 0x02, 0x1E];
-        let page_one = [0x2A, 0x06, 0x43, 0x47, 0x49, 0x1D, 0x0D, 0x1C, 0x1F, 0x05, 0x2D, 0x03];
-        let ranked_ten: Vec<u16> = starters.iter().chain(&counterpicks).copied().collect();
-        let casual: Vec<u16> = ranked_ten.iter().chain(&page_one).copied().collect();
+        // Cobalt's (the user's Ranked list, 2026-12-10; srStageKind as Cobalt's stage slots
+        // number them, launcher game_stages.ts). Starters Castle Siege 0x19, Smashville 0x21,
+        // Battlefield 0x01, Pokémon Stadium 2 0x2E, Radical Highway 0x4A; counterpicks Green
+        // Hill Zone 0x23, Frigate Husk 0x0C, Final Destination 0x02, Skyworld 0x1E (Temple of
+        // Time and Luigi's Mansion left it). 2v2 and a room's default lists are those nine. The
+        // casual list (Unranked, Direct, a room's default's random stages) is Cobalt's own
+        // default random stage switch, stage for stage (bug report #583: its card's
+        // pf/stage/switch/Switch00.rss, preset 0, which Cobalt loads offline), in that file's
+        // stage select order. It was the ten and the rest of P+'s first page's places, nine of
+        // them stages that switch has off (Luigi's Mansion, Bowser's Castle, Dream Land...).
+        let starters = [0x19, 0x21, 0x01, 0x2E, 0x4A];
+        let counterpicks = [0x23, 0x0C, 0x02, 0x1E];
+        let ranked_nine: Vec<u16> = starters.iter().chain(&counterpicks).copied().collect();
+        let casual: Vec<u16> = vec![
+            0x2A, 0x19, 0x47, 0x49, 0x13, 0x15, 0x46, 0x18, 0x07, 0x17, 0x52, 0x23, 0x02, 0x0C, 0x1E, 0x4C, 0x29,
+            0x25, 0x09, 0x21, 0x01, 0x2E, 0x4A, 0x1F, 0x33, 0x16, 0x22, 0x4F, 0x50,
+        ];
         assert_eq!(cobalt.starters, starters);
         assert_eq!(cobalt.counterpicks, counterpicks);
         assert_eq!(cobalt.stage_select.len(), 61);
         let ranked = g.rules(cobalt, Mode::Ranked, &shared);
         assert_eq!(ranked.starters, starters);
-        assert_eq!(ranked.stages.len(), 10);
-        assert_eq!(g.rules(cobalt, Mode::Twos, &shared).stages, ranked_ten);
+        assert_eq!(ranked.stages.len(), 9);
+        assert_eq!(g.rules(cobalt, Mode::Twos, &shared).stages, ranked_nine);
         for mode in [Mode::Unranked, Mode::Direct] {
             let r = g.rules(cobalt, mode, &shared);
             assert_eq!(r.stages, casual, "{mode:?}");

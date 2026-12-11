@@ -357,19 +357,39 @@ namespace OnlineMatch {
     // gmSelCharData (OnlineMenu::restoreTag) without that, and it is always panel 1: a tag picked
     // there by hand was slot 0's costume in the match, the opponent's for a joiner (bug report
     // #397). So every fighter load from the online CSS writes all four: this player's slot gets
-    // the tag they locked in with (this machine's save, as P+'s netplay does), every other none.
+    // the tag they locked in with (this machine's save, as P+'s netplay does), every other player's
+    // slot the tag of their name (OnlineMenu::tagRecords), so a costume the card has for that name
+    // (Cobalt's card ships some) shows on every machine that has the file. Without the file P+'s
+    // loader keeps the plain costume. The file name is the name's UTF-16 units in hex, so another
+    // machine's name can only pick a file of that form under pf/fighter.
+    // The reload byte goes only to a `kept` slot, one whose fighter is already loaded and stays
+    // that fighter (bug report #590): P+ checks it once the slot has its fighter, and a set byte
+    // makes it take the fighter out and load it again. A slot that loads its fighter from scratch
+    // reads the tag byte as it loads, so for it the byte was a second load in the middle of the
+    // first. The room's fighter is slot 0 and a joiner is slot 1 in the match, so every room
+    // into a joiner's game 1 with a tag loaded both fighters twice, and on REX two sound banks
+    // from the card overlapped: its soundbank loader (ReplacementSoundbankEngine.asm, one status
+    // buffer and one card stream for every bank) then wrote two lengths over the start of the
+    // sound archive's INFO section (0x90243748), and from then on no song could start (nw4r
+    // start result 3, no such sound) until the game closed.
     static const u32 TAG_COSTUME_TAG = 0x804E0774;
     static const u32 TAG_COSTUME_RELOAD = 0x804E025C;
     static const u8 TAG_NONE = 0x78;
-    void setTagCostumes(int slot, u8 tag, bool renamed)
+    void setTagCostumes(const u8* tags, u8 renamed, u8 kept)
     {
         for (int i = 0; i < 4; i++) {
-            const u8 want = i == slot && tag < TAG_NONE ? tag : TAG_NONE;
+            const u8 want = tags[i] < TAG_NONE ? tags[i] : TAG_NONE;
             volatile u8* cur = (volatile u8*)(TAG_COSTUME_TAG + i);
-            const bool reload = renamed && want < TAG_NONE;   // the record was given a new name
+            volatile u8* reloadByte = (volatile u8*)(TAG_COSTUME_RELOAD + i);
+            if (!(kept & (1u << i))) {
+                *cur = want;
+                *reloadByte = 0;
+                continue;
+            }
+            const bool reload = ((renamed >> i) & 1) && want < TAG_NONE;   // the record was given a new name
             if (!reload && (*cur == want || (*cur >= TAG_NONE && want >= TAG_NONE))) continue;
             *cur = want;
-            *(volatile u8*)(TAG_COSTUME_RELOAD + i) = 1;
+            *reloadByte = 1;
         }
     }
 
@@ -515,18 +535,33 @@ namespace OnlineMatch {
         // last offline pick's in the others, which gave this machine alone an alt costume.) Offline
         // play does not read them back: P+'s CSS writes all four again when it is left.
         setAltCostumes(alt);
-        // P+'s tag costume for this player's slot only (none in a watched room game). A replay's
-        // is its file's own player's (LOCAL's port there), by the recorded tag's name, as they saw
-        // it in the game (bug report #398): the playback's save has none of their tags.
+        // P+'s tag costumes: every player's slot gets their tag, this player's the record they
+        // locked in with, the others' (and every player's in a replay or a watched room game,
+        // whose save has none of their tags, bug report #398) a record of their tag's name.
         {
             const u8 me = PPOM::g_block.local.localPort;
             const bool replay = OnlineMenu::playsReplay();
-            const bool tagged = (replay || !OnlineMenu::nobodyPlaysHere()) && me < se.numPlayers && me < 4 &&
-                                se.players[me].present && (se.players[me].pv.flags & PPOM::PV_TAG);
-            bool renamed = false;
-            const u8 tag = !replay ? OnlineMenu::lockedTagRecord() :
-                                     OnlineMenu::replayTagRecord(tagged ? se.players[me].pv.tag : NULL, &renamed);
-            setTagCostumes(tagged ? me : -1, tag, renamed);
+            const bool ownSlot = !OnlineMenu::nobodyPlaysHere() && me < 4;
+            const u16* names[4] = {NULL, NULL, NULL, NULL};
+            for (int i = 0; i < se.numPlayers && i < 4; i++) {
+                if (se.players[i].present && (se.players[i].pv.flags & PPOM::PV_TAG) && !(ownSlot && i == me))
+                    names[i] = se.players[i].pv.tag;
+            }
+            u8 tags[4];
+            u8 renamed = 0;
+            OnlineMenu::tagRecords(names, tags, &renamed);
+            if (ownSlot && me < se.numPlayers && se.players[me].present && (se.players[me].pv.flags & PPOM::PV_TAG))
+                tags[me] = OnlineMenu::lockedTagRecord();
+            // The only fighter loaded before an online match is the lock-in's in slot 0 (the
+            // online CSS's panel 1, the waiting room's fighter): slot 0 keeps it when its player
+            // has that character in that costume. A replay's playback keeps the old rule (a slot
+            // whose byte changes loads again) for its recorder's slot, the only one it had; the
+            // other players' slots load theirs from scratch (bug report #590).
+            const PPOM::LockIn& li = PPOM::g_block.local.lockIn;
+            const bool keeps0 = se.numPlayers > 0 && se.players[0].present && se.players[0].charKind == li.charKind &&
+                                costume[0] == (li.costume & PPOM::COSTUME_COLOUR) &&
+                                alt[0] == (li.costume & PPOM::COSTUME_ALTS);
+            setTagCostumes(tags, renamed, replay ? (me < 4 ? (u8)(1u << me) : 0) : keeps0 ? 1 : 0);
         }
         // P+'s team battle kind (Project+/Teams.asm, which its CSS writes here from task+0x5CB): 1
         // its plain team battle, 2 its rainbow one, where Fighter::start and ::restart give each
@@ -765,6 +800,9 @@ namespace OnlineMatch {
         const u8 played = g_onlineMatchGame;
         g_onlineMatchGame = 0;
         s_discFrames = -1;
+        // The other players' tag names lent to this save's empty records for their costumes
+        // (setupMatch): gone before any menu can write the save. A replay keeps them (its own save).
+        if (!OnlineMenu::playsReplay()) OnlineMenu::releaseBorrowedTags();
         // P+'s salty runback (pponline_pauseResult): where it restarts (Unranked, Direct, a room's
         // game, 3-4 players too), Dolphin has set the next game up as this one again (same players, stage
         // and alternate stage) when the session ended, the same on every machine: straight into
@@ -833,6 +871,30 @@ namespace OnlineMatch {
     // damage and the players out of the game are applied between the two, on the same frame on
     // every machine, before anything can be rolled back.
     static const u32 RESTORE_FRAME = 100;
+    static const u32 STATUS_OUT = 0x10B;
+
+    // A match on the clock (bug report #599): the rule of the match's setup (gmGlobalModeMelee
+    // +0x09, its top 3 bits: 0 time, 1 stock, 2 coin) is not stock. Its fighters have no stocks
+    // (the count is -1) and come back after every fall, so a player who leaves cannot be put on
+    // a last stock.
+    static bool clockMatch()
+    {
+        u8* mm = gg(0x08);
+        return mm && (mm[0x09] >> 5) != 1;
+    }
+
+    // A fighter's status kind (Fighter +0x60 its accesser, +0xD8 the module enumeration, +0x70 the
+    // status module, +0x34 the kind; as Dolphin's ReadFighterFields), or -1.
+    static s32 fighterStatus(u32 fighter)
+    {
+        if (!isPtr(fighter)) return -1;
+        u32 acc = *(u32*)(fighter + 0x60);
+        if (!isPtr(acc)) return -1;
+        u32 en = *(u32*)(acc + 0xD8);
+        if (!isPtr(en)) return -1;
+        u32 st = *(u32*)(en + 0x70);
+        return isPtr(st) ? *(s32*)(st + 0x34) : -1;
+    }
 
     // Every frame of an online match (also resimulated ones), at the start of the frame
     // (gfPadSystem::updateSystem, before the frame's game code), from the rolled-back state only,
@@ -844,6 +906,9 @@ namespace OnlineMatch {
     //    a fighter out of stocks stays in (setDead alone left it standing on the stage). Its HUD
     //    panel breaks as on any elimination; the game ends by itself once one player or team is
     //    left (Brawl's own game set).
+    //    In a match on the clock (time, coin) the fighter is put in status 0x10B and kept there
+    //    (no setDead: nothing is counted, and the game would bring it back as after any fall);
+    //    its score stays what it was, and the others play on to the time limit.
     //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
     // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
     // fighter tables before this one builds its own is never read as "out".
@@ -871,6 +936,8 @@ namespace OnlineMatch {
         // damage back.
         const u32 frame = *(u32*)GAME_FRAME;
         const bool restoreNow = s_restore && g_onlineCss && g_onlineMatchGame && frame >= RESTORE_FRAME;
+        const bool clock = clockMatch();
+        u32 clockSeen = 0;
         for (u32 k = 0; k < n; k++) {
             u8* e = (u8*)(entries + k * 0x244);
             u32 p = *(u32*)(e + 0x58);
@@ -879,6 +946,25 @@ namespace OnlineMatch {
             if (p > 3 || !isPtr(data)) continue;
             s32* stocks = (s32*)(data + 0x34);
             const PPOM::SessionPlayer& rp = se.players[p];
+            if (clock) {
+                // Only this match's entries: an entry an earlier match freed (id -1) keeps its
+                // player number and its stale pointers; the first entry for a port is its own
+                // (as Dolphin's ReadFighterFields).
+                if (*(s32*)(e + 0x04) == -1 || ((clockSeen >> p) & 1)) continue;
+                clockSeen |= 1u << p;
+                if ((int)p >= se.numPlayers || !rp.present) continue;
+                u32 fighter = *(u32*)(e + 0x34 + 8 * (e[0x0A] & 3));
+                bool quit = (se.quitPorts >> p) & 1;
+                bool tested = (test >> p) & 1;
+                if (!(se.gone[p] || quit || tested) || !isPtr(fighter)) continue;
+                if (tested && !testKoOnly) se.gone[p] = 1;
+                if (se.gone[p] || quit) se.play.leftWithStocks |= (u8)(1u << p);
+                if (fighterStatus(fighter) != (s32)STATUS_OUT) ((SetOutFn)SET_OUT)(fighter);
+                u32 nana = *(u32*)(e + 0x3C);
+                if (*(u32*)(e + 0x5C) == 0x10 && isPtr(nana) && fighterStatus(nana) != (s32)STATUS_OUT)
+                    ((SetOutFn)SET_OUT)(nana);
+                continue;
+            }
             const bool restored = restoreNow && (int)p < se.numPlayers && rp.present;
             if (restored && frame == RESTORE_FRAME && rp.restoreStocks > 0 && *stocks > 0) {
                 typedef void (*SetDamageFn)(u32 owner, float damage, int log);
@@ -918,21 +1004,26 @@ namespace OnlineMatch {
     }
 
     // How many players (free-for-all) or teams (team battle) are still in the match once the
-    // ports in `leaving` are out: fighters with stocks whose port has not dropped or quit. From
-    // the rolled-back state only.
+    // ports in `leaving` are out: fighters with stocks whose port has not dropped or quit (in a
+    // match on the clock, which has no stocks, every fighter of the match's players). From the
+    // rolled-back state only.
     static int sidesLeftWithout(u32 leaving)
     {
         const PPOM::Session& se = PPOM::g_block.session;
         u32 entries = *(u32*)FT_ENTRIES;
         u32 n = *(u32*)(FT_ENTRIES + 4);
         if (!isPtr(entries) || n > 9) return 0;
+        const bool clock = clockMatch();
         u32 sides = 0;
         for (u32 k = 0; k < n; k++) {
             u8* e = (u8*)(entries + k * 0x244);
             u32 p = *(u32*)(e + 0x58);
             u32 owner = *(u32*)(e + 0x28);
             u32 data = isPtr(owner) ? *(u32*)owner : 0;
-            if (p > 3 || !isPtr(data) || *(s32*)(data + 0x34) <= 0) continue;
+            if (p > 3 || !isPtr(data)) continue;
+            if (clock ? *(s32*)(e + 0x04) == -1 || (int)p >= se.numPlayers || !se.players[p].present
+                      : *(s32*)(data + 0x34) <= 0)
+                continue;
             if (se.gone[p] || (((se.quitPorts | leaving) >> p) & 1)) continue;
             u8 team = se.players[p].team;
             sides |= se.teams && team < PPOM::TEAM_COUNT ? 0x10u << team : 1u << p;
@@ -1250,8 +1341,12 @@ namespace OnlineMatch {
             // match cannot start again, and the runback is this player's own quit.
             bool allIn = se.quitPorts == 0;
             for (int p = 0; p < PPOM::SESSION_PLAYERS; p++) allIn = allIn && !(se.players[p].present && se.gone[p]);
-            if (!allIn || !pauserRunback(op)) {
-                if (sidesLeftWithout(bit) <= 1) se.quitStays |= bit;
+            // A match on the clock has no game set before its time is up, so a quit that leaves
+            // one player or team in ends the match for everyone, as a quit of two players does
+            // (bug report #599: everyone had quit and the game ran its 5 minutes).
+            const bool lastSide = sidesLeftWithout(bit) <= 1;
+            if ((!allIn || !pauserRunback(op)) && !(lastSide && clockMatch())) {
+                if (lastSide) se.quitStays |= bit;
                 se.quitPorts |= bit;
                 s_matchQuitPorts = se.quitPorts;
                 playQuitSound(result);
