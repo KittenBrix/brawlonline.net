@@ -12,13 +12,22 @@ import {
   ipc_findReplaysForMatches,
   ipc_getAllFilePaths,
   ipc_initializeFolderTree,
+  ipc_replayVersionCounts,
   ipc_searchGames,
   ipc_searchPlayers,
   ipc_selectTreeFolder,
 } from "../replays/ipc";
 import { type ReplayHeaderInfo, isReplayFileName, readReplayHeader } from "../replays/replay_format";
 import { readStats } from "../replays/stats/brawl_stats";
-import type { FileResult, FolderResult, GameEnding, ReplayPlayer, SearchGamesOptions } from "../replays/types";
+import type {
+  FileResult,
+  FolderResult,
+  GameEnding,
+  ReplayPlayer,
+  ReplayVersionCount,
+  SearchGamesOptions,
+} from "../replays/types";
+import { ipcRenderer } from "./electron_shim";
 import { playback } from "./game";
 import { readdir, stat, unlink } from "./modules/fs";
 
@@ -107,6 +116,7 @@ function toResult(fullPath: string, h: ReplayHeaderInfo | null, mtimeMs: number)
       timerType: undefined,
       startingTimerSeconds: m?.minutes ? m.minutes * 60 : undefined,
       pplusRelease: m?.pplusRelease ?? undefined,
+      gameBuild: m?.gameBuild ?? undefined,
     },
   };
 }
@@ -228,6 +238,15 @@ function matches(e: Entry, filter: ReplayFilter): boolean {
     case "session":
       hit = !!m?.matchId && filter.sessionIds.includes(m.matchId);
       break;
+    case "game": {
+      // database/filters/apply.ts applyGameFilter: Project+ (no build, or P+'s), these builds, or these folders'.
+      const build = m?.gameBuild ?? "";
+      hit =
+        (filter.pplus && (build === "" || build.startsWith("Project+:"))) ||
+        filter.builds.includes(build) ||
+        filter.folders.some((f) => build.startsWith(`${f}:`));
+      break;
+    }
     default:
       hit = true;
   }
@@ -265,7 +284,13 @@ ipc_searchGames.main!.handle(async (options) => {
   const limit = options.limit ?? all.length;
   const page = all.slice(start, start + limit);
   const next = start + limit < all.length ? String(start + limit) : undefined;
-  return { files: page.map((e) => e.result), continuation: next, totalCount: all.length };
+  if (start > 0) {
+    return { files: page.map((e) => e.result), continuation: next, totalCount: all.length };
+  }
+  // First page: the builds the folder's games were played on, whatever the filters (GameRepository.gameBuilds).
+  const inFolder = await search({ ...options, filters: [] });
+  const gameBuilds = [...new Set(inFolder.map((e) => e.header?.meta.gameBuild ?? null))];
+  return { files: page.map((e) => e.result), continuation: next, totalCount: all.length, gameBuilds };
 });
 
 ipc_getAllFilePaths.main!.handle(async (options) => (await search(options)).map((e) => e.result.fullPath));
@@ -336,4 +361,23 @@ ipc_findReplaysForMatches.main!.handle(async ({ matchIds, folders }) => {
 ipc_viewSlpReplay.main!.handle(async ({ files, commandId, nav }) => {
   await playback.launch({ mode: "queue", queue: files, commandId, nav } as any);
   return { status: "playing" as const, release: null, skipped: 0 };
+});
+
+// How many replays there are of each build and Project+ release (the desktop's index: GameRepository.versionCounts),
+// over the replay folders in Settings.
+ipc_replayVersionCounts.main!.handle(async () => {
+  const s = ipcRenderer.sendSync("getAppSettingsSync")?.settings ?? {};
+  const folders = [s.rootSlpPath, ...(s.extraSlpPaths ?? [])].filter((f): f is string => typeof f === "string" && !!f);
+  const files = new Set((await Promise.all(folders.map((f) => replayFiles(f)))).flat());
+  const counts = new Map<string, ReplayVersionCount>();
+  for (const file of files) {
+    const meta = (await load(file)).header?.meta;
+    const gameBuild = meta?.gameBuild ?? null;
+    const pplusRelease = meta?.pplusRelease ?? null;
+    const key = `${gameBuild}\u0000${pplusRelease}`;
+    const c = counts.get(key) ?? { gameBuild, pplusRelease, count: 0 };
+    c.count++;
+    counts.set(key, c);
+  }
+  return [...counts.values()];
 });

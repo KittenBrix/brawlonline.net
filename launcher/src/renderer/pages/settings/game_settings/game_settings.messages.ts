@@ -42,6 +42,8 @@ export const GameSettingsMessages = {
   modCardStorageInPlace: () => "Add the plugin to the downloaded card (uses less space)",
   modCardStorageCopy: () => "Keep a separate copy for online play (uses twice the space)",
   openCardsFolder: () => "Open Card Folder",
+  // The offline input delay (card 1295): its switch under Input Delay and the first start's question's box.
+  howToPlayOfflineToo: () => "Same delay offline",
   enableMusic: () => "Music",
   enableMusicDescription: () => "Play the game's music in menus and matches.",
   potatoMode: () => "Potato Mode",

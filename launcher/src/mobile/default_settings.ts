@@ -1,6 +1,7 @@
 // default_settings.ts - src/settings/default_settings.ts for the Android and iOS apps (ANDROID.md, docs/ios.md): the
 // same defaults, with the phone's folders. The app keeps only what was changed (LauncherSettings.java and its iOS
 // twin); the shim merges it over these.
+import { INPUT_DELAY_NORMAL } from "@common/input_delay";
 import { DEFAULT_INPUT_DISPLAY } from "@common/input_display";
 import { DEFAULT_QUICK_CHAT } from "@common/quick_chat";
 
@@ -36,11 +37,14 @@ export function mobileDefaultSettings(
       brawlbackDelay: null,
       brawlbackBuffer: null,
       brawlbackMaxPing: 150,
-      // 3 frames, fixed: a phone's re-run frames cost more, so fewer rollbacks (EmissaryRecomp docs/android.md).
-      inputDelay: 3,
+      // As the desktop: Settings > Game > Input Delay sets it, and the game takes it from there (game_settings.ts).
+      inputDelay: INPUT_DELAY_NORMAL,
       matchMobile: true,
       // A phone's space: the plugin goes on the downloaded card (settings/types.ts).
       modCardStorage: "inPlace",
+      offlineInputDelay: true,
+      lastOnlineInputDelay: null,
+      matchOfflineSplit: false,
       enableMusic: true,
       disableChat: false,
       quickChat: [...DEFAULT_QUICK_CHAT],
@@ -68,7 +72,8 @@ export function mobileDefaultSettings(
       enableRankDisplay: true,
       notificationSounds: true,
       notificationVolume: 15,
-      interfaceZoom: 100,
+      // Twice the desktop's size: at 100 % a phone's text is too small to read (viewport.ts).
+      interfaceZoom: 200,
       themeColor: null,
       discordActivity: false,
       discordShowPlayers: false,

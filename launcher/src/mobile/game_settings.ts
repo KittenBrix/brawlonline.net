@@ -1,54 +1,217 @@
-// game_settings.ts - the launcher's settings the game reads, in its Dolphin.ini's [Online] section (ANDROID.md), as
-// the desktop's settings subscriptions write them to the netplay Dolphin's (dolphin/config/config.ts's
-// setOnlineSettings): written once as the launcher starts (its settings are the ones that count) and again on each
-// change.
+// game_settings.ts - the launcher's settings the game reads (ANDROID.md, docs/ios.md), as the desktop's settings
+// subscriptions (settings/setup.ts) give them to the netplay game: its Dolphin.ini's [Online] section
+// (dolphin/config/config.ts's setOnlineSettings), written as the launcher starts, as it comes back to the front, and
+// on each change; and the request files in the Online folder that a running game (Dolphin or EmissaryRecomp, one
+// core) takes within a second. Both phone apps share the one Dolphin.ini and Online folder with their game.
+import { currentClipButtons } from "@common/clip_hotkey";
+import { inputDelayForGame, normalizeInputDelay, offlineDelayFrames } from "@common/input_delay";
+import { INPUT_DISPLAY_REQUEST_FILE, normalizeInputDisplay } from "@common/input_display";
+import { normalizeQuickChat, QUICK_CHAT_FILE, quickChatFileText } from "@common/quick_chat";
+
 import { setOnlineSettings } from "../dolphin/config/config";
 import { IniFile } from "../dolphin/config/ini_file";
+import { configInterpolates } from "../dolphin/emissary/launch";
+import { writeInputDelayRequest } from "../dolphin/input_delay_handoff";
+import { onlineDelayOf } from "../dolphin/last_online_delay";
+import { readGameStatus } from "../dolphin/room_handoff";
 import { ipcRenderer } from "./electron_shim";
-import { appPaths } from "./game";
+import { appPaths, gameRunning } from "./game";
+import { mkdir, readFile, rename, writeFile } from "./modules/fs";
 
-const KEYS: Record<string, string> = {
-  rootSlpPath: "replayPath",
-  enableNetplayReplays: "enableNetplayReplays",
-  useMonthlySubfolders: "enableMonthlySubfolders",
-  inputDelay: "inputDelay",
-  matchMobile: "matchMobile",
-  enableMusic: "enableMusic",
-  disableChat: "disableChat",
-  potatoMode: "potatoMode",
-  enableStreamGames: "enableStreamGames",
-  inputDisplay: "inputDisplay",
-};
+type Settings = Record<string, any>;
+type Update = { key: string; value: unknown };
 
-function iniPath(): string {
-  return `${appPaths().data}/User/Config/Dolphin.ini`;
+function settings(): Settings {
+  return ipcRenderer.sendSync("getAppSettingsSync")?.settings ?? {};
 }
 
-async function write(options: Record<string, unknown>): Promise<void> {
-  if (Object.keys(options).length === 0) {
+/**
+ * EmissaryRecomp plays and its Config.toml interpolates above 60 FPS (emissary/launch.ts `configInterpolates`): Match
+ * Offline plays a frame less there, as on the desktop.
+ */
+async function interpolates(s: Settings): Promise<boolean> {
+  if (s.playProjectPlusWith !== "emissary") {
+    return false;
+  }
+  try {
+    return configInterpolates(await readFile(`${appPaths().data}/Config.toml`, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/** The input delay and offline frames as the game takes them (SettingsManager's getGameInputDelay and getOfflineDelayFrames). */
+async function inputDelays(s: Settings): Promise<{ inputDelay: number; offlineInputDelay: number }> {
+  const interp = await interpolates(s);
+  const setting = normalizeInputDelay(s.inputDelay);
+  return {
+    inputDelay: inputDelayForGame(setting, interp),
+    offlineInputDelay: offlineDelayFrames(setting, s.offlineInputDelay ?? true, s.lastOnlineInputDelay ?? null, interp),
+  };
+}
+
+/** Every [Online] option the desktop's netplay Dolphin gets, from the settings now. */
+async function allOptions(s: Settings): Promise<Record<string, unknown>> {
+  return {
+    replayPath: s.rootSlpPath,
+    enableNetplayReplays: s.enableNetplayReplays,
+    enableMonthlySubfolders: s.useMonthlySubfolders,
+    ...(await inputDelays(s)),
+    matchMobile: s.matchMobile ?? true,
+    enableMusic: s.enableMusic,
+    disableChat: s.disableChat,
+    potatoMode: s.potatoMode,
+    disableScreenShake: s.disableScreenShake,
+    redFlashLCancel: s.redFlashLCancel,
+    inputDisplay: normalizeInputDisplay(s.inputDisplay),
+    clipHotkey: s.clipOnLrz ? currentClipButtons(s.clipHotkeys) : 0,
+    showRank: s.enableRankDisplay,
+    enableStreamGames: s.enableStreamGames,
+    netplayNetwork: s.netplayNetwork,
+  };
+}
+
+async function writeIni(options: Record<string, unknown>): Promise<void> {
+  const defined = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
+  if (Object.keys(defined).length === 0) {
     return;
   }
-  await IniFile.modify(iniPath(), (ini) => setOnlineSettings(ini, options as any)).catch((err) =>
-    console.warn("[android] could not write the game's Dolphin.ini", err),
-  );
+  await IniFile.modify(`${appPaths().data}/User/Config/Dolphin.ini`, (ini) => setOnlineSettings(ini, defined as any));
 }
 
-export function setupGameSettings(): void {
-  const settings = ipcRenderer.sendSync("getAppSettingsSync")?.settings ?? {};
-  const all: Record<string, unknown> = {};
-  for (const [key, option] of Object.entries(KEYS)) {
-    if (settings[key] !== undefined) {
-      all[option] = settings[key];
+/** A request file in the Online folder, written whole (a reader never sees half of it). */
+async function writeOnline(name: string, data: unknown): Promise<void> {
+  const dir = appPaths().online;
+  await mkdir(dir, { recursive: true });
+  const file = `${dir}/${name}`;
+  const tmp = `${file}.${Date.now().toString(16)}${Math.random().toString(16).slice(2)}.tmp`;
+  await writeFile(tmp, typeof data === "string" ? data : JSON.stringify(data));
+  await rename(tmp, file);
+}
+
+async function writeQuickChat(s: Settings): Promise<void> {
+  await writeOnline(QUICK_CHAT_FILE, quickChatFileText(normalizeQuickChat(s.quickChat)));
+}
+
+/** What the desktop's settings/setup.ts does for each changed setting, for the one game. */
+async function onChanged(keys: Set<string>): Promise<void> {
+  const s = settings();
+  const running = gameRunning();
+  const options = await allOptions(s);
+  const pick = (...names: string[]) => Object.fromEntries(names.map((n) => [n, options[n]]));
+  const simple: Record<string, string> = {
+    rootSlpPath: "replayPath",
+    enableNetplayReplays: "enableNetplayReplays",
+    useMonthlySubfolders: "enableMonthlySubfolders",
+    enableMusic: "enableMusic",
+    potatoMode: "potatoMode",
+    disableScreenShake: "disableScreenShake",
+    redFlashLCancel: "redFlashLCancel",
+    enableStreamGames: "enableStreamGames",
+    netplayNetwork: "netplayNetwork",
+  };
+  const ini: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (simple[key]) {
+      ini[simple[key]] = options[simple[key]];
     }
   }
-  void write(all);
-  ipcRenderer.on("settings_settingChanged", (_e: unknown, payload: { updates?: { key: string; value: unknown }[] }) => {
-    const changed: Record<string, unknown> = {};
-    for (const u of payload?.updates ?? []) {
-      if (KEYS[u.key]) {
-        changed[KEYS[u.key]] = u.value;
-      }
+
+  if (keys.has("inputDelay") || keys.has("playProjectPlusWith")) {
+    Object.assign(ini, pick("inputDelay", "offlineInputDelay"));
+    // A running game changes it at once, mid-game too.
+    if (running && keys.has("inputDelay")) {
+      await writeInputDelayRequest(appPaths().online, {
+        inputDelay: options.inputDelay as number,
+        offlineDelay: options.offlineInputDelay as number,
+      });
     }
-    void write(changed);
+  } else if (keys.has("offlineInputDelay") || keys.has("lastOnlineInputDelay")) {
+    // Only the offline frames: never the online delay of a game running.
+    Object.assign(ini, pick("offlineInputDelay"));
+    if (running) {
+      await writeInputDelayRequest(appPaths().online, { offlineDelay: options.offlineInputDelay as number });
+    }
+  }
+  if (keys.has("matchMobile")) {
+    Object.assign(ini, pick("matchMobile"));
+    await writeOnline("matchmaking-settings.json", { version: 1, matchMobile: options.matchMobile });
+  }
+  if (keys.has("inputDisplay")) {
+    Object.assign(ini, pick("inputDisplay"));
+    if (running) {
+      await writeOnline(INPUT_DISPLAY_REQUEST_FILE, { version: 1, ...(options.inputDisplay as object) });
+    }
+  }
+  if (keys.has("clipOnLrz") || keys.has("clipHotkeys")) {
+    Object.assign(ini, pick("clipHotkey"));
+    if (running) {
+      await writeOnline("clip-hotkey.json", { version: 1, buttons: options.clipHotkey });
+    }
+  }
+  if (keys.has("disableChat")) {
+    Object.assign(ini, pick("disableChat"));
+    await writeOnline("chat-settings.json", { version: 1, disabled: options.disableChat });
+  }
+  if (keys.has("enableRankDisplay")) {
+    Object.assign(ini, pick("showRank"));
+    if (running) {
+      await writeOnline("rank-display.json", { version: 1, shown: options.showRank });
+    }
+  }
+  if (keys.has("quickChat")) {
+    await writeQuickChat(s);
+  }
+  await writeIni(ini);
+}
+
+/** Everything, as the desktop has it before each game starts. */
+async function writeAll(): Promise<void> {
+  const s = settings();
+  await writeIni(await allOptions(s));
+  await writeQuickChat(s);
+}
+
+/**
+ * The delay of the last online game (dolphin/last_online_delay.ts): what offline play matches on Automatic. While the
+ * game runs, its game-status.json says the running game's delay; each new one is kept.
+ */
+function watchLastOnlineDelay(): void {
+  let busy = false;
+  setInterval(() => {
+    if (busy || !gameRunning()) {
+      return;
+    }
+    busy = true;
+    void (async () => {
+      const read = await readGameStatus(appPaths().online);
+      const delay = read.kind === "fresh" ? onlineDelayOf(read.status) : null;
+      if (delay !== null && delay !== settings().lastOnlineInputDelay) {
+        await window.electron.settings.updateSettings([{ key: "lastOnlineInputDelay", value: delay }]);
+      }
+    })()
+      .catch((err) => console.warn("[android] could not read the online game's delay", err))
+      .finally(() => {
+        busy = false;
+      });
+  }, 5_000);
+}
+
+const warn = (what: string) => (err: unknown) => console.warn(`[android] could not ${what}`, err);
+
+export function setupGameSettings(): void {
+  void writeAll().catch(warn("write the game's settings"));
+  ipcRenderer.on("settings_settingChanged", (_e: unknown, payload: { updates?: Update[] }) => {
+    const keys = new Set((payload?.updates ?? []).map((u) => u.key));
+    if (keys.size > 0) {
+      void onChanged(keys).catch(warn("give the game its changed settings"));
+    }
   });
+  // Back from the game: its Config.toml (interpolation) may have changed in its own settings.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      void writeAll().catch(warn("write the game's settings"));
+    }
+  });
+  watchLastOnlineDelay();
 }

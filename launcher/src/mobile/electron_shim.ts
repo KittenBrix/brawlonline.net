@@ -125,6 +125,9 @@ export function callApp(name: string, payload: unknown): Promise<any> {
   }).then((response) => response?.result);
 }
 
+// For the fs stand-in (modules/fs.ts copyFile, statfs), which can't import this file.
+(globalThis as any).__androidCallApp = callApp;
+
 export const ipcRenderer = {
   emitLocal(name: string, payload: unknown) {
     window.__androidBridge!.emit(name, encode(payload));
@@ -269,7 +272,8 @@ ipcRenderer.on("__androidStream", (_event: unknown, e: StreamEvent) => {
 });
 
 const pageFetch = window.fetch.bind(window);
-const APP_HOSTS = /^https:\/\/([a-z0-9-]+\.)*brawlonline\.net(\/|$)/i;
+// Brawl Online's servers, and GitHub's (Project Punch's release: its downloads send no CORS headers).
+const APP_HOSTS = /^https:\/\/(([a-z0-9-]+\.)*brawlonline\.net|github\.com|api\.github\.com)(\/|$)/i;
 function bytesToBase64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {

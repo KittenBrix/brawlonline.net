@@ -1,0 +1,435 @@
+# The BrawlOnline Android app (docs/android-releases.md): one arm64 APK with this repository's launcher (its Android
+# bundle), game plugin, Dolphin and online core, and EmissaryRecomp (the recompiled game) built against that core.
+# Published as the GitHub release android-v<appVersion>[-<n>] with BrawlOnline-<tag>-Android-arm64.apk,
+# EmissaryRecomp's Android pack (EmissaryRecomp-v<recomp VERSION>-Android-arm64.zip, manifest-android.json; the app
+# downloads it from these releases) and SHA256SUMS.
+#
+# android.lock pins both versions: appVersion, the Brawl Online launcher release this APK matches (what matchmaking
+# sees; stamped into the launcher, Dolphin and the core as client.yml stamps a desktop release), and emissary, the
+# EmissaryRecomp repository and commit whose tools/android/build.ps1, runtime and Android app shell are built.
+#
+# A push to main builds the next free android-v<appVersion>-<n> as the run's artifact (7 days), never published. A
+# maintainer publishes: Actions > Android > Run workflow on main with a build number and "Publish", or a pushed tag
+# android-v<appVersion>[-<n>]. Never on pull_request or pull_request_target: it decrypts the game's code.
+#
+# Needs (Settings > Secrets and variables > Actions), else every job is skipped / a publish fails:
+#   variable EMISSARY_GAME_REPO        the private repository with the encrypted game code (owner/name)
+#   secret EMISSARY_GAME_KEY           its passphrase
+#   secret EMISSARY_GAME_DEPLOY_KEY    an SSH deploy key (read) of that repository
+#   secret EMISSARY_KEYSTORE_BASE64    the release keystore (.jks), base64
+#   secret EMISSARY_KEYSTORE_PASSWORD  its password
+#   secret EMISSARY_KEY_ALIAS          the key's alias
+#   secret EMISSARY_KEY_PASSWORD       the key's password (empty: the keystore's)
+# Optional: secret RANK_BADGES_TOKEN (without it the rank badges are blank).
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android.lock"
+      - "launcher/**"
+      - "core/**"
+      - "dolphin/**"
+      - "game-code"
+      - ".github/workflows/android.yml"
+    tags: ['android-v*']
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build number of this appVersion (0-99): android-v<appVersion>-<n>; 0 makes android-v<appVersion>'
+        required: false
+        default: '0'
+      publish:
+        description: 'Publish the GitHub release (off: keep the APK as a workflow artifact for 7 days)'
+        type: boolean
+        default: false
+      emissary_in_apk:
+        description: 'Test build: EmissaryRecomp inside the APK, so a phone plays this build''s runtime without a published pack. Never published.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Main runs queue one after another (each takes the next free build number); a newer one does not cancel a build.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: '1'
+  NDK_VERSION: '29.0.14206865'
+
+jobs:
+  # The tag, the app's version (versionCode grows with appVersion and the build number: an update installs only over a
+  # lower one), EmissaryRecomp's pin, and whether the tag is already published.
+  check:
+    if: vars.EMISSARY_GAME_REPO != ''
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ github.sha }}
+      tag: ${{ steps.version.outputs.tag }}
+      app_version: ${{ steps.version.outputs.app_version }}
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      emissary_repo: ${{ steps.version.outputs.emissary_repo }}
+      emissary_commit: ${{ steps.version.outputs.emissary_commit }}
+      published: ${{ steps.version.outputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          version="$(jq -er .appVersion android.lock)"
+          emissary_repo="$(jq -er .emissary.repo android.lock)"
+          emissary_commit="$(jq -er .emissary.commit android.lock)"
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::android.lock appVersion $version is not major.minor.patch"; exit 1; }
+          [[ $emissary_commit =~ ^[0-9a-f]{40}$ ]] || { echo "::error::android.lock emissary.commit is not a full commit id"; exit 1; }
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
+            # The next build number no release or tag of this appVersion has.
+            n=0
+            while gh release view "android-v$version$([[ $n == 0 ]] || echo "-$n")" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+                  git ls-remote --exit-code --tags origin "android-v$version$([[ $n == 0 ]] || echo "-$n")" >/dev/null 2>&1; do
+              n=$((n + 1)); (( n <= 99 )) || { echo "::error::no free build number for $version"; exit 1; }
+            done
+            tag="android-v$version"; [[ $n == 0 ]] || tag="$tag-$n"
+          elif [[ $GITHUB_REF_TYPE == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+            [[ $tag =~ ^android-v([0-9]+\.[0-9]+\.[0-9]+)(-([0-9]{1,2}))?$ ]] ||
+              { echo "::error::tag $tag is not android-v<major.minor.patch>[-<n>]"; exit 1; }
+            [[ ${BASH_REMATCH[1]} == "$version" ]] ||
+              { echo "::error::tag $tag is not this commit's android.lock appVersion $version"; exit 1; }
+            n="${BASH_REMATCH[3]:-0}"
+          else
+            n="${BUILD:-0}"
+            [[ $n =~ ^[0-9]{1,2}$ ]] || { echo "::error::build number $n is not 0-99"; exit 1; }
+            tag="android-v$version"; [[ $n == 0 ]] || tag="$tag-$n"
+          fi
+          # The app's AppUpdate.java works the same number out of a release's tag.
+          IFS=. read -r major minor patch <<< "$version"
+          code=$(( major * 1000000 + minor * 10000 + patch * 100 + 10#$n ))
+          name="$version"; [[ $n == 0 ]] || name="$version-$n"
+          published=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && published=true
+          {
+            echo "tag=$tag"
+            echo "app_version=$version"
+            echo "version_name=$name"
+            echo "version_code=$code"
+            echo "emissary_repo=$emissary_repo"
+            echo "emissary_commit=$emissary_commit"
+            echo "published=$published"
+          } >> "$GITHUB_OUTPUT"
+          echo "$tag: versionName $name, versionCode $code, EmissaryRecomp $emissary_repo@${emissary_commit::9}, published $published"
+          [[ $published == false ]] || echo "::notice::$tag is already published: nothing to build"
+
+  # The game plugin (PPOnline.rel, as client.yml builds it) and the launcher's Android bundle (npm run build:android),
+  # stamped with appVersion.
+  launcher:
+    needs: check
+    if: needs.check.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/ci-cache/toolchains
+          key: gamecode-toolchain-${{ hashFiles('client/tools/gamecode/setup_toolchain.py') }}
+      - name: Game plugin
+        working-directory: client
+        run: |
+          git submodule update --init --recursive --depth 1 -- game-code
+          mkdir -p ~/ci-cache/toolchains
+          ln -sfn ~/ci-cache/toolchains toolchains
+          python3 tools/gamecode/setup_toolchain.py
+          sh game-code/build.sh
+          ls -l game-code/PPOnline/PPOnline.rel
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Stamp version ${{ needs.check.outputs.app_version }}
+        run: client/.github/scripts/stamp-version.sh "${{ needs.check.outputs.app_version }}"
+      # The badges are not in git (their license forbids publishing the files). Without RANK_BADGES_TOKEN the
+      # script writes blank placeholders; it refuses to in CI, hence the empty CI.
+      - name: Rank badges
+        working-directory: client
+        env:
+          CI: ''
+          RANK_BADGES_TOKEN: ${{ secrets.RANK_BADGES_TOKEN }}
+        run: bash tools/rank-badges/fetch_badges.sh
+      - name: Launcher bundle
+        working-directory: client/launcher
+        env:
+          # The Android bundle is the renderer alone: no Electron, no native modules, no dev DLL.
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PPO_PLUGIN_PATH: ${{ github.workspace }}/client/game-code/PPOnline/PPOnline.rel
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run stage:plugin
+          npm run build:android
+          test -f release/android/index.html
+          echo "launcher: $(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-android
+          path: client/launcher/release/android/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugins
+          path: client/launcher/release/plugins/
+          retention-days: 3
+          if-no-files-found: error
+
+  # EmissaryRecomp at android.lock's commit in the workspace (its tools, runtime and app shell), this repository in
+  # brawlonline/ (the core and Dolphin the app is built with).
+  apk:
+    needs: [check, launcher]
+    runs-on: windows-2025
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.check.outputs.emissary_repo }}
+          ref: ${{ needs.check.outputs.emissary_commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # The game's code: decrypted into the runner's temporary folder for this job, deleted at its end.
+      - name: The game's code
+        env:
+          DEPLOY_KEY: ${{ secrets.EMISSARY_GAME_DEPLOY_KEY }}
+          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
+          GAME_REPO: ${{ vars.EMISSARY_GAME_REPO }}
+        run: |
+          ssh_dir="$RUNNER_TEMP/game-ssh"
+          mkdir -p "$ssh_dir"
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key" && chmod 600 "$ssh_dir/key"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          GIT_SSH_COMMAND="ssh -i '$ssh_dir/key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$ssh_dir/known_hosts'" \
+            git clone -q --depth 1 "git@github.com:$GAME_REPO.git" "$RUNNER_TEMP/encrypted"
+          python tools/ci/game_code.py unpack --in "$RUNNER_TEMP/encrypted/game-code.tar.gz.gpg" --out "$RUNNER_TEMP/game/DATA"
+          # Project+'s code variants: the phone's spec when there (EmissaryRecomp docs/android.md), else the desktop's.
+          for v in pplus-variants-android pplus-variants; do
+            if [[ -f "$RUNNER_TEMP/encrypted/$v.tar.gz.gpg" ]]; then
+              python tools/ci/game_code.py unpack-variants --in "$RUNNER_TEMP/encrypted/$v.tar.gz.gpg" --out "$RUNNER_TEMP/game/variants"
+              echo "EMISSARY_CODE_VARIANTS=$(cygpath -w "$RUNNER_TEMP/game/variants/spec.txt")" >> "$GITHUB_ENV"
+              echo "code variants: $v"
+              break
+            fi
+          done
+          [[ -d "$RUNNER_TEMP/game/variants" ]] || echo "::notice::no P+ code variants in the game-data repository"
+          python -c "import os, shutil; [shutil.rmtree(os.path.join(os.environ['RUNNER_TEMP'], d), ignore_errors=True) for d in ('encrypted', 'game-ssh')]"
+          echo "EMISSARY_GAME=$(cygpath -w "$RUNNER_TEMP/game/DATA")" >> "$GITHUB_ENV"
+
+      # Incremental between runs: the last build folder, encrypted (it is the game's code too). A run sees caches of its
+      # own branch and the default branch: publish from main.
+      - name: Runner image
+        id: image
+        run: echo "id=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Restore the build cache
+        id: cache
+        if: vars.EMISSARY_BUILD_CACHE != 'off'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
+          key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
+          restore-keys: build-android-arm64-${{ steps.image.outputs.id }}-
+      - name: Unpack the build cache
+        if: steps.cache.outputs.cache-matched-key != ''
+        env:
+          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
+        run: |
+          python tools/ci/game_code.py cache-restore --in "$RUNNER_TEMP/cache/build-android-arm64.tar.gz.gpg" --dir build
+          rm -f "$RUNNER_TEMP/cache/build-android-arm64.tar.gz.gpg"
+
+      - name: Windows toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            toolchain
+            wiicompiled/Dependencies
+          key: toolchain-${{ hashFiles('wiicompiled/Launcher/Prepare-PortableTools.ps1', 'wiicompiled/Launcher/Prepare-Dependencies.ps1') }}
+
+      # This repository: the core EmissaryRecomp links in, and Dolphin, with Dolphin's submodules but the Windows-only
+      # ones (Qt, FFmpeg's binaries, WIL); stamped with appVersion as the launcher job's.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          path: brawlonline
+          persist-credentials: false
+      - name: Dolphin's submodules
+        working-directory: brawlonline
+        run: |
+          subs=$(git submodule status -- dolphin/Externals | awk '{print $2}' | grep -vE 'Externals/(Qt|FFmpeg-bin|wil)$')
+          git -c protocol.file.allow=always submodule update --init --recursive --jobs 8 -- $subs
+          git submodule status -- dolphin/Externals | grep -c '^ ' | xargs echo "Dolphin submodules checked out:"
+      - name: Stamp version ${{ needs.check.outputs.app_version }}
+        run: bash brawlonline/.github/scripts/stamp-version.sh "${{ needs.check.outputs.app_version }}"
+
+      - name: Android NDK
+        shell: pwsh
+        run: |
+          $sdkmanager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
+          # NDK 30, platform 37 and CMake 3.31: Dolphin (dolphin/Source/Android/app/library.gradle.kts).
+          "y`n" * 20 | & $sdkmanager --install "ndk;$env:NDK_VERSION" 'ndk;30.0.15729638' 'platforms;android-35' 'platforms;android-37.0' 'build-tools;35.0.0' 'build-tools;37.0.0' 'cmake;3.31.6' | Select-Object -Last 3
+          if (-not (Test-Path (Join-Path $env:ANDROID_HOME "ndk\$env:NDK_VERSION\build\cmake\android.toolchain.cmake"))) { throw 'NDK not installed' }
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-android
+          path: ${{ runner.temp }}/launcher-android
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugins
+          path: ${{ runner.temp }}/plugins
+
+      # The release key. A published release must have it: every release is signed with the same key, or an update
+      # does not install over the one before.
+      - name: Release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.EMISSARY_KEYSTORE_BASE64 }}
+          PUBLISH: ${{ github.ref_type == 'tag' || inputs.publish }}
+        run: |
+          if [[ -z $KEYSTORE_BASE64 ]]; then
+            [[ $PUBLISH != true ]] || { echo "::error::no EMISSARY_KEYSTORE_BASE64: a release must be signed with the release key"; exit 1; }
+            echo "::warning::no EMISSARY_KEYSTORE_BASE64: the APK is signed with a throwaway debug key"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "EMISSARY_KEYSTORE=$(cygpath -w "$RUNNER_TEMP/release.jks")" >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: pwsh
+        env:
+          EMISSARY_KEYSTORE_PASSWORD: ${{ secrets.EMISSARY_KEYSTORE_PASSWORD }}
+          EMISSARY_KEY_ALIAS: ${{ secrets.EMISSARY_KEY_ALIAS }}
+          EMISSARY_KEY_PASSWORD: ${{ secrets.EMISSARY_KEY_PASSWORD }}
+          VERSION_NAME: ${{ needs.check.outputs.version_name }}
+          VERSION_CODE: ${{ needs.check.outputs.version_code }}
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+          # The app updates itself from this repository's android-v* releases (AppUpdate.java), and downloads
+          # EmissaryRecomp's Android pack from them (EmissaryPack.java).
+          EMISSARY_UPDATE_REPO: ${{ github.repository }}
+          EMISSARY_PACK_FEED: https://api.github.com/repos/${{ github.repository }}/releases?per_page=20
+          EMISSARY_IN_APK: ${{ inputs.emissary_in_apk && 'true' || 'false' }}
+          PUBLISH: ${{ github.ref_type == 'tag' || inputs.publish }}
+        run: |
+          # A test build's runtime in the APK (build.ps1 -EmissaryInApk): the phone plays it without the pack download.
+          # Not for a release: the published app downloads its pack.
+          $extra = @()
+          if ($env:EMISSARY_IN_APK -eq 'true') {
+            if ($env:PUBLISH -eq 'true') { throw 'emissary_in_apk is for test builds: it is never published' }
+            $extra += '-EmissaryInApk'
+          }
+          # -BrawlOnline: the core from this repository's checkout as it is (no brawl-online-core-android.patch).
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/android/build.ps1 -Abi arm64-v8a -ApkAbis arm64-v8a `
+            -Release -Jobs 4 -Game $env:EMISSARY_GAME -Sdk $env:ANDROID_HOME -Jdk $env:JAVA_HOME `
+            -LauncherBundle "$env:RUNNER_TEMP\launcher-android" -Plugins "$env:RUNNER_TEMP\plugins" `
+            -BrawlOnline "$env:GITHUB_WORKSPACE\brawlonline" -Dolphin "$env:GITHUB_WORKSPACE\brawlonline" `
+            -AppVersion $env:APP_VERSION -VersionName $env:VERSION_NAME -VersionCode $env:VERSION_CODE @extra
+          if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed ($LASTEXITCODE)" }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item build/apk/emissary-arm64-v8a-release.apk "out/BrawlOnline-$env:TAG-Android-arm64.apk"
+          # EmissaryRecomp's Android pack (EmissaryPack.java): what the app downloads beside its Dolphin.
+          Copy-Item build/apk/EmissaryRecomp-v*-Android-arm64.zip, build/apk/manifest-android.json out/
+      - name: Build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-logs
+          path: build/logs/
+          retention-days: 7
+
+      - name: Remove the game's code and the key
+        if: always()
+        run: python -c "import os, shutil; t=os.environ['RUNNER_TEMP']; shutil.rmtree(os.path.join(t, 'game'), ignore_errors=True); os.path.exists(os.path.join(t, 'release.jks')) and os.remove(os.path.join(t, 'release.jks'))"
+
+      - name: Save the build cache
+        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch'
+        continue-on-error: true
+        env:
+          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
+        run: |
+          skip=()
+          while IFS= read -r d; do skip+=(--skip "${d#build/}"); done < <(find build -maxdepth 3 -type d \
+            \( -name dotnet -o -name downloads -o -name nuget -o -name dotnet-home -o -name apk -o -name logs \) -prune)
+          mkdir -p "$RUNNER_TEMP/cache"
+          python tools/ci/game_code.py cache-save --dir build --out "$RUNNER_TEMP/cache/build-android-arm64.tar.gz.gpg" "${skip[@]}"
+      - name: Upload the build cache
+        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
+          key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: |
+            out/*.apk
+            out/*.zip
+            out/manifest-android.json
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: [check, apk]
+    if: github.ref_type == 'tag' || inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # gh release create
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION_NAME: ${{ needs.check.outputs.version_name }}
+          SHA: ${{ needs.check.outputs.sha }}
+          EMISSARY_REPO: ${{ needs.check.outputs.emissary_repo }}
+          EMISSARY_COMMIT: ${{ needs.check.outputs.emissary_commit }}
+        run: |
+          cd out
+          sha256sum *.apk *.zip > SHA256SUMS
+          cat SHA256SUMS
+          cat > notes.md <<EOF
+          BrawlOnline $VERSION_NAME for Android (arm64 phones, Android 11 or newer): Brawl Online's launcher $VERSION_NAME
+          built from \`${SHA::9}\`, with EmissaryRecomp from $EMISSARY_REPO \`${EMISSARY_COMMIT::9}\`.
+
+          Install the APK (allow installing from your browser or file manager), open it, and in "Emissary setup" import
+          your own Super Smash Bros. Brawl disc (NTSC-U, .iso/.ciso/.wbfs) and download Project+ or import an SD card.
+
+          Had an earlier release from KittenBrix/EmissaryRecomp (android-v0.7.x)? Uninstall it first: Android won't
+          install this one over it.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "BrawlOnline $VERSION_NAME (Android)" \
+            --notes-file notes.md *.apk *.zip manifest-android.json SHA256SUMS

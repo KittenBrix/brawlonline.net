@@ -42,12 +42,13 @@ namespace PPOM {
 
     // The contract with Dolphin (GameBridge.cpp): sizes and the mailbox/LOCAL adjacency.
     static_assert(sizeof(Mailbox) == 0x410, "mailbox");
-    static_assert(sizeof(Build) == 0x4C && __builtin_offsetof(Build, charKinds) == 4 &&
+    static_assert(sizeof(Build) == 0x6C && __builtin_offsetof(Build, charKinds) == 4 &&
                   __builtin_offsetof(Build, stageKinds) == 0x28 && __builtin_offsetof(Build, profile) == 0x48 &&
                   __builtin_offsetof(Header, buildOff) == 0x18 && sizeof(Header) == 0x24, "build");
-    static_assert(sizeof(Layout) == 0xFC && __builtin_offsetof(Layout, cssButtons) == 0x60 &&
+    static_assert(sizeof(Layout) == 0x10C && __builtin_offsetof(Layout, cssButtons) == 0x60 &&
                   __builtin_offsetof(Layout, sssCards) == 0xD0 && __builtin_offsetof(Layout, cssText) == 0xE4 &&
-                  __builtin_offsetof(Layout, hazards) == 0xF8 &&
+                  __builtin_offsetof(Layout, hazards) == 0xF8 && __builtin_offsetof(Layout, sssHint) == 0xFC &&
+                  __builtin_offsetof(Layout, autoLCancel) == 0x108 &&
                   __builtin_offsetof(Header, layoutOff) == 0x1C, "layout");
     static_assert(sizeof(LockIn) == 0x0C, "lock-in");
     static_assert(sizeof(PortValues) == 0x3C, "port values");
@@ -175,7 +176,10 @@ namespace PPOM {
 
     void rememberCssPick(int pad, const CssPick& pick)
     {
-        if (pad < 0 || pad >= CSS_PADS || pick.present != 1 || pick.css == 0x28 || pick.css >= 0x40) return;
+        // Any slot of the build's table but none (0x28) and 0xFF (past Dolphin's MAX_CSS_ID): a
+        // mod's own characters have slots from 0x40 (bug report #531: a Cobalt character from there
+        // was never kept, and the CSS put back the player's last P+ pick after every match).
+        if (pad < 0 || pad >= CSS_PADS || pick.present != 1 || pick.css == 0x28 || pick.css == 0xFF) return;
         CssPick& saved = g_block.local.cssPicks[pad];
         if (sameBytes(&saved, &pick, sizeof(pick))) return;
         saved = pick;

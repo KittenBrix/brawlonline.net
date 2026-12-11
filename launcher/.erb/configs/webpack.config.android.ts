@@ -37,6 +37,7 @@ const configuration = mergeWithCustomize({
       "fs/promises$": mobile("modules/fs_promises.ts"),
       zlib$: mobile("modules/zlib.ts"),
       os$: mobile("modules/os.ts"),
+      "node-stream-zip$": mobile("modules/stream_zip.ts"),
     },
   },
   plugins: [
@@ -44,6 +45,8 @@ const configuration = mergeWithCustomize({
     new webpack.NormalModuleReplacementPlugin(/^node:/, (resource: any) => {
       resource.request = resource.request.replace(/^node:/, "");
     }),
+    // The makers' archives' reader (Node's streams): a stand-in that says they are not read on a phone.
+    new webpack.NormalModuleReplacementPlugin(/brawlback[\\/]remote_zip$/, mobile("modules/remote_zip.ts")),
     new webpack.ProvidePlugin({ Buffer: ["buffer", "Buffer"] }),
     new webpack.DefinePlugin({
       "process.type": JSON.stringify("renderer"),

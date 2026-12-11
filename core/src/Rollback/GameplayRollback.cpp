@@ -26,7 +26,12 @@
 #include "Common/Swap.h"
 #include "Common/Timer.h"
 #include "Core/Core.h"
+#include "BrawlOnline/Config/OnlineSettings.h"
+#include "BrawlOnline/Online/OnlineClient.h"
 #include "BrawlOnline/Online/QuickChat.h"
+#include "BrawlOnline/Online/Rooms.h"
+#include "Core/NetPlayClient.h"
+#include "Core/Rollback/MachineSession.h"
 #include "BrawlOnline/Rollback/GameplaySession.h"
 #include "Core/Rollback/InputTrace.h"
 #include "Core/Rollback/InputSuggest.h"
@@ -1192,6 +1197,34 @@ bool HostPadsScheduled()
   return s_host_pads.scheduled.load(std::memory_order_relaxed);
 }
 
+int OfflineInputDelayFrames()
+{
+  const int frames = std::clamp(Config::Get(Config::ONLINE_OFFLINE_INPUT_DELAY), 0,
+                                Session::MAX_INPUT_DELAY);
+  if (frames == 0 || HostPadsScheduled() || Online::Client::SearchMode() ||
+      Online::Rooms::OnlineScreen() || Machine::IsArmed() || NetPlay::IsNetPlayRunning())
+  {
+    return 0;
+  }
+  return frames;
+}
+
+namespace
+{
+// Each SI channel's reads offline, for the offline input delay (CPU thread). Room for a game that
+// polls its controllers several times a field: 512 reads cover 9 frames at up to 56 a frame.
+std::array<InputDelayLine<GCPadStatus, 512>, 4> s_offline_pads;
+
+GCPadStatus DelayOffline(int chan, const GCPadStatus& status)
+{
+  const int frames = OfflineInputDelayFrames();
+  auto& ct = BrawlOnline::GetEngine();
+  const u64 field = ct.GetTicksPerField();
+  return s_offline_pads[chan].Take(ct.GetTicks(), static_cast<u64>(frames) * field,
+                                   ct.GetTicksPerSecond() / 2, status);
+}
+}  // namespace
+
 void SetHostPadsScheduled(bool scheduled)
 {
   if (scheduled)
@@ -1205,10 +1238,12 @@ GCPadStatus ReadHostPad(Core::System& system, int chan, HostPadSource source)
   const Clock::time_point now = Clock::now();
   if (chan < 0 || chan >= 4 || !h.scheduled.load(std::memory_order_relaxed))
   {
-    if (chan >= 0 && chan < 4)
-      h.instant[chan] = now;
-    // Outside a session (the menus): quick chat may take the D-pad on the CSS (Online/QuickChat.h).
-    GCPadStatus status = ReadHostPadNow(chan, source);
+    if (chan < 0 || chan >= 4)
+      return ReadHostPadNow(chan, source);
+    h.instant[chan] = now;
+    // Outside a session (the menus): offline, the controller as it was the offline input delay
+    // before; quick chat may take the D-pad on the CSS (Online/QuickChat.h).
+    GCPadStatus status = DelayOffline(chan, ReadHostPadNow(chan, source));
     Online::QuickChat::FilterPad(chan, &status.button, Common::Timer::NowMs());
     return status;
   }
@@ -1427,6 +1462,49 @@ void ClearHostPadPlaysPort()
 {
   for (auto& p : s_pad_plays_port)
     p.store(-1, std::memory_order_relaxed);
+}
+
+namespace
+{
+// The rumble route (SetMotorRoute): -1 none, else port << 8 | the player's controller (0-7).
+std::atomic<int> s_motor_route{-1};
+// The session that set it ended: it holds until the match scene ends (PadsOnLoopTop).
+std::atomic<bool> s_motor_route_ending{false};
+std::atomic<u32> s_motor_route_generation{0};
+
+void StoreMotorRoute(int route)
+{
+  if (s_motor_route.exchange(route, std::memory_order_relaxed) != route)
+    s_motor_route_generation.fetch_add(1, std::memory_order_relaxed);
+}
+}  // namespace
+
+void SetMotorRoute(int port, int local_pad)
+{
+  if (port < 0 || port >= 4 || local_pad < 0 || local_pad >= 8)
+    return;
+  s_motor_route_ending.store(false, std::memory_order_relaxed);
+  StoreMotorRoute(port << 8 | local_pad);
+}
+
+void MotorRouteEnding()
+{
+  if (s_motor_route.load(std::memory_order_relaxed) >= 0)
+    s_motor_route_ending.store(true, std::memory_order_relaxed);
+}
+
+int MotorPadOf(int chan)
+{
+  const int route = s_motor_route.load(std::memory_order_relaxed);
+  if (route < 0)
+    return chan;
+  const int pad = route & 0xFF;
+  return chan == (route >> 8) && pad < 4 ? pad : -1;
+}
+
+u32 MotorRouteGeneration()
+{
+  return s_motor_route_generation.load(std::memory_order_relaxed);
 }
 
 void HostPadOriginReported(int chan, u8 stick_x, u8 stick_y, u8 substick_x, u8 substick_y,
@@ -2155,6 +2233,13 @@ void PadsOnLoopTop(Core::System& system)
   auto& memory = system.GetMemory();
   const Guest g(memory);
   const u32 frame = g.U32(Addr::GAME_FRAME + 4).value_or(0) + 1;
+  // An ended session's rumble route, once the match scene is over ("GAME!" done, or the session
+  // ended outside a match): the motors are the game's again.
+  if (s_motor_route_ending.load(std::memory_order_relaxed) && !IsSceneMelee(g))
+  {
+    s_motor_route_ending.store(false, std::memory_order_relaxed);
+    StoreMotorRoute(-1);
+  }
   std::lock_guard lk(s_pads.mutex);
   if (s_pads.after_end)
   {

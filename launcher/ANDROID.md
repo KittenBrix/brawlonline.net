@@ -49,7 +49,10 @@ page; `utils/ipc.ts` lets its handlers register there), the app answering the re
   app's game as the desktop's playHighlights), **bug reports** and Download logs (the phone's logs zipped by the app),
   **settings** (kept by the app; the game's Dolphin.ini `[Online]` written as the desktop's `setOnlineSettings`).
 - The page is laid out at the desktop's size (720 CSS pixels tall, `src/android/viewport.ts`), scaled by
-  Interface zoom.
+  Interface zoom: 200 % by default (a phone's own size; 100 % is too small to read), and a two-finger pinch
+  changes it as Settings > Appearance's slider does. Held upright the page is 980 CSS pixels wide at 100 % and
+  narrower as the zoom grows (490 at 200 %); below 760 the sidebar folds to its icons until the player opens it,
+  and Settings' menu narrows.
 
 Not yet: saving highlights as videos (the desktop's render Dolphin), the seek bar's stars for a replay's highlights,
 Other Games (Dolphin's mods rooms: other discs), Project Punch (a Syriinge plugin on its own card, booted by Dolphin),

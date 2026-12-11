@@ -312,6 +312,25 @@ void PadsClearCurrent();
 void PadsKeepLocalAfterEnd(int local_pad, int port);
 u32 PadsInjectedCount();
 
+// Rumble in a network session's match: only this player's in-game port `port` rumbles, on their
+// controller `local_pad` (0-3 a GameCube port, 4-7 a Wii Remote: no GameCube motor), every other
+// port's motor commands go nowhere. The P+ plugin does the same in the game (online.cpp
+// hkPadControlMotor), but an engine that runs the SDK's PADControlMotor natively skips the
+// plugin's patch (EmissaryRecomp): a hit on the other player rumbled the controller plugged into
+// their port number on this machine (bug report #536). Set when a network session starts; after
+// its end it holds until the match scene ends (MotorRouteEnding, PadsOnLoopTop), as the plugin's
+// does. Only for such an engine: Dolphin runs the plugin's patch, and routing its already routed
+// commands again would drop the player's own. Any thread.
+void SetMotorRoute(int port, int local_pad);
+void MotorRouteEnding();
+// The local GameCube controller in-game port `chan`'s motor command goes to: `chan` itself
+// outside a network session's match, else the player's own controller for their own port and -1
+// (nowhere) for every other.
+int MotorPadOf(int chan);
+// Bumped whenever the route changes: the motors started under the old one are to be stopped, as
+// their stops would now go elsewhere or nowhere (the plugin's setRumblePorts does the same).
+u32 MotorRouteGeneration();
+
 // ---------------------------------------------------------------------------------------------
 // Host controller reads on the throttle's schedule (network sessions; bug report #70: "against
 // players over 100 ping my L button feels unresponsive half the time ... full hopping when I try
@@ -371,6 +390,67 @@ GCPadStatus ReadHostPad(Core::System& system, int chan, HostPadSource source);
 // Returns what the game gets: `st`, or in a re-run the latched read. CPU thread.
 GCPadStatus EngineHostPadRead(Core::System& system, int chan, HostPadSource source,
                               const GCPadStatus& st);
+
+// ---- Offline input delay ([Online] OfflineInputDelay, the launcher's) ----
+// Offline play (the menus, Training, Subspace, Versus, Project Punch, Other Games' Play offline)
+// with a delay on this PC's controllers, so practice feels like the player's online games: each
+// read the game makes gets the controller as it was that many frames (video fields) of emulated
+// time before. ReadHostPad delays the GameCube controllers (a mapped controller or the adapter,
+// an engine's own reads too), Dolphin's Bluetooth the emulated Wii Remotes.
+//
+// The frames to add now: the setting, or 0 while anything online runs (a network session's frames,
+// a search or a connected match, an online CSS or a room, an Other Games session, Dolphin's
+// netplay), where the online delay is the one that counts. Any thread.
+int OfflineInputDelayFrames();
+
+// A controller's reads, each given back as the newest read made `delay` emulated ticks before it
+// (until there is one that old: the oldest kept, so a delay turned on holds the controller still
+// for its length once). A delay of 0 hands each read straight back and forgets the rest; so does a
+// read whose time is before the last one's (a state loaded, a new boot) or more than `stale`
+// after it (the game stopped reading for a while). One thread.
+template <typename T, size_t N>
+class InputDelayLine
+{
+public:
+  T Take(u64 now, u64 delay, u64 stale, const T& state)
+  {
+    if (delay == 0)
+    {
+      m_count = 0;
+      return state;
+    }
+    if (m_count != 0 && (At(m_count - 1).ticks > now || now - At(m_count - 1).ticks > stale))
+      m_count = 0;
+    if (m_count == N)
+      PopOldest();
+    At(m_count++) = {now, state};
+    // Keep the newest read at or before `now - delay` as the oldest, and give it.
+    if (now >= delay)
+    {
+      while (m_count > 1 && At(1).ticks <= now - delay)
+        PopOldest();
+    }
+    return At(0).state;
+  }
+  void Clear() { m_count = 0; }
+  size_t Count() const { return m_count; }
+
+private:
+  struct Entry
+  {
+    u64 ticks = 0;
+    T state{};
+  };
+  Entry& At(size_t i) { return m_ring[(m_head + i) % N]; }
+  void PopOldest()
+  {
+    m_head = (m_head + 1) % N;
+    --m_count;
+  }
+  std::array<Entry, N> m_ring{};
+  size_t m_head = 0;
+  size_t m_count = 0;
+};
 
 struct HostPadReadStats
 {

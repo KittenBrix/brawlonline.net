@@ -6,13 +6,22 @@ import type { ReplayCommunication, ReplayPlaybackStatus } from "../dolphin/types
 import { callApp, ipcRenderer, nativeBridge } from "./electron_shim";
 import { mkdir, readFile, rename, unlink, writeFile } from "./modules/fs";
 
-type Paths = { data: string; online: string; launcher: string; replays: string };
+type Paths = {
+  data: string;
+  online: string;
+  launcher: string;
+  replays: string;
+  /** The phone's Project+ card (files/data/sd.raw) and its P+ release ("v3.2.1"). */
+  card: string;
+  pplusRelease: string;
+};
 
 export function appPaths(): Paths {
   return JSON.parse(nativeBridge().sendSync("android:paths", "null"));
 }
 
-function gameRunning(): boolean {
+/** Whether the app's game (Dolphin or EmissaryRecomp) is running. */
+export function gameRunning(): boolean {
   return JSON.parse(nativeBridge().sendSync("android:gameRunning", "null")) === true;
 }
 

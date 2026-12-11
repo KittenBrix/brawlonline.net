@@ -9,6 +9,7 @@ is needed: the Null video backend.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -68,6 +69,12 @@ def _host(dolphin: Callable[..., DolphinInstance], be: OnlineBackend, name: str,
     _wait(lambda: any(s.get("endpoint") for s in host.client.call("mods_status")["room"]["slots"]), 30,
           "the host's endpoint")
     return host, code
+
+
+def _local_clock() -> float:
+    """This PC's local time in seconds since 1970, as a console's clock reads it (a room's host
+    starts its game on it)."""
+    return time.time() + datetime.datetime.now().astimezone().utcoffset().total_seconds()
 
 
 def _log(inst: DolphinInstance) -> str:
@@ -140,6 +147,12 @@ def test_joiner_with_a_link_joins(backend: OnlineBackend, dolphin: Callable[...,
     lines = joiner.client.call("chat_status").get("lines", [])
     assert not st.get("error"), st
     assert not any("Can't connect" in ln.get("text", "") for ln in lines), lines
+    # The room's game runs on its host's clock, this PC's (so its random draws differ from room to
+    # room), and the joiner takes it from the players' hello.
+    host_rtc = int(host.client.call("machine_status")["rtc"])
+    assert abs(host_rtc - _local_clock()) < 600, host_rtc
+    assert int(joiner.client.call("machine_status")["rtc"]) == host_rtc
+    assert f"machine: the session's clock: {host_rtc} (player 1's)" in _log(joiner), _log(joiner)[-3000:]
 
 
 def test_joiners_stop_when_nobody_in_the_room_plays(backend: OnlineBackend,
@@ -714,6 +727,9 @@ def test_a_lobby_boots_its_players_together(backend: OnlineBackend,
         assert status.get("desyncs") == 0, status
         assert status.get("players") == 3, status
     assert host.client.call("mods_status")["room"]["start"] == [1, 2]
+    # Both boot on the start's clock: the host's, this PC's.
+    clocks = {int(inst.client.call("machine_status")["rtc"]) for inst in (host, joiner)}
+    assert len(clocks) == 1 and abs(clocks.pop() - _local_clock()) < 600, clocks
 
 
 def _lobby_start(backend: OnlineBackend, dolphin: Callable[..., DolphinInstance], tag: str,
@@ -852,6 +868,36 @@ def test_starters_with_other_srams_boot_the_same(backend: OnlineBackend,
         status = inst.client.call("machine_status")
         assert status.get("desyncs") == 0, status
         assert status.get("players") == 3, status
+
+
+def test_starters_in_other_languages_boot_the_same(backend: OnlineBackend,
+                                                   dolphin: Callable[..., DolphinInstance]) -> None:
+    """Bug report #529 (a player whose Brawl lobbies desynced from the first frame with every
+    opponent, each opponent's first frame the same as the others'): a session took the Wii's
+    language and country from Dolphin's defaults, which come from the PC's locale, so a Spanish
+    system booted Brawl in Spanish (its HOME Menu from home_spa.pac) where an English one booted it
+    in English. Here the starter's system is Spanish (Argentina): both starters now boot the same
+    first frame and play with 0 desyncs."""
+    host_user = backend.create_user("langh", "LNGH")
+    join_user = backend.create_user("langj", "LNGJ")
+    host = _boot(dolphin, backend, "mods-lang-host", host_user,
+                 {"host": True, "lobby": True, "build": BUILD, "public": False, "controller": "gc"})
+    code = _wait(lambda: (host.client.call("mods_status").get("room") or {}).get("code"), 60, "the lobby's code")
+    joiner = _boot(dolphin, backend, "mods-lang-join", join_user,
+                   {"join": code, "build": BUILD, "controller": "gc", "sd_sync": "yes", "starter": True},
+                   env={"PPR_TEST_LOCALES": "es-AR,es"})
+    _wait(lambda: ((host.client.call("mods_status").get("room") or {}).get("slots") or [{}, {}])[1].get("starter"), 60,
+          "the starter in the lobby")
+    host.client.call("mods_request", op="start")
+    for inst in (host, joiner):
+        _wait(lambda: "machine: running" in _log(inst), 120, f"{inst.name}'s session running", interval=1)
+    time.sleep(10)
+    for inst, other in ((host, 2), (joiner, 1)):
+        log = _log(inst)
+        assert f"player {other}'s first frame is the same as this one's" in log, log[-3000:]
+        assert "notice: Desync" not in log, log[-3000:]
+        status = inst.client.call("machine_status")
+        assert status.get("desyncs") == 0, status
 
 
 def test_desync_diagnostics_name_the_memory(backend: OnlineBackend,

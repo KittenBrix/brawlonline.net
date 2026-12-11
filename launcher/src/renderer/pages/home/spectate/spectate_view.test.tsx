@@ -1,7 +1,9 @@
 import type { LiveGameEntry } from "@spectate/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { useGameAssets } from "@/styles/game_theme";
 
 import { SpectateMessages as Messages } from "./spectate.messages";
 import type { SpectateListState } from "./spectate_view";
@@ -36,6 +38,10 @@ vi.mock("@/lib/utils", async (importOriginal) => {
     getCharacterIcon: (...args: Parameters<typeof actual.getCharacterIcon>) => {
       characterIcons.calls += 1;
       return actual.getCharacterIcon(...args);
+    },
+    getGameCharacterIcon: (...args: Parameters<typeof actual.getGameCharacterIcon>) => {
+      characterIcons.calls += 1;
+      return actual.getGameCharacterIcon(...args);
     },
   };
 });
@@ -501,6 +507,101 @@ describe("SpectateView", () => {
     expect(v.getByRole("heading", { level: 1 }).parentElement!.contains(v.getByTestId("search"))).toBe(false);
   });
 
+  it("filters the list by the games picked with the games' icons right of the heading, every game with none", () => {
+    const rex = game("dddddddddddd", "2026-10-14T02:07:00Z", { build: "rex-0.5" });
+    const cobalt = game("eeeeeeeeeeee", "2026-10-14T02:08:00Z", { build: "cobalt-1.35" });
+    const v = view(
+      { kind: "ready", games: [...games, rex, cobalt] },
+      { gameArt: (g) => <i data-testid={`art-${g}`} /> },
+    );
+    const filter = v.getByTestId("live-game-filter");
+    expect(v.getByRole("heading", { level: 2, name: Messages.liveGames() }).nextElementSibling).toBe(filter);
+    expect(within(filter).getByTestId("art-pplus")).toBeTruthy();
+    expect(within(filter).getByTestId("art-rex-0.5")).toBeTruthy();
+    const pressed = () =>
+      within(filter)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-pressed"));
+    // None picked as it opens, every game listed, and no Reset.
+    expect(pressed()).toEqual(["false", "false", "false"]);
+    expect(v.queryByTestId("live-game-filter-reset")).toBeNull();
+    const shown = () =>
+      v.getAllByRole("listitem").map((li) => li.querySelector("[data-stream]")!.getAttribute("data-stream"));
+    expect(shown()).toHaveLength(5);
+    // A click lists that game's games alone; another adds its game's.
+    fireEvent.click(v.getByTestId("live-game-filter-rex-0.5"));
+    expect(v.getByTestId("live-game-filter-rex-0.5").getAttribute("aria-pressed")).toBe("true");
+    expect(shown()).toEqual(["dddddddddddd"]);
+    fireEvent.click(v.getByTestId("live-game-filter-cobalt-1.35"));
+    expect([...shown()].sort()).toEqual(["dddddddddddd", "eeeeeeeeeeee"]);
+    // Reset unpicks them all.
+    fireEvent.click(v.getByTestId("live-game-filter-reset"));
+    expect(pressed()).toEqual(["false", "false", "false"]);
+    expect(shown()).toHaveLength(5);
+    expect(v.queryByTestId("live-game-filter-reset")).toBeNull();
+    // Unpicking the last one picked lists every game again.
+    fireEvent.click(v.getByTestId("live-game-filter-pplus"));
+    expect(shown()).toHaveLength(3);
+    fireEvent.click(v.getByTestId("live-game-filter-pplus"));
+    expect(shown()).toHaveLength(5);
+  });
+
+  it("keeps a picked game's icon once its live games end, listing none", () => {
+    const rex = game("dddddddddddd", "2026-10-14T02:07:00Z", { build: "rex-0.5" });
+    const v = view({ kind: "ready", games: [...games, rex] });
+    fireEvent.click(v.getByTestId("live-game-filter-rex-0.5"));
+    v.rerender(
+      <SpectateView
+        state={{ kind: "ready", games }}
+        uid={ME}
+        autoPlay={false}
+        onAutoPlayChange={vi.fn()}
+        onWatch={vi.fn()}
+        onRetry={vi.fn()}
+        onLogIn={vi.fn()}
+        now={NOW}
+      />,
+    );
+    expect(v.getByTestId("live-game-filter-rex-0.5").getAttribute("aria-pressed")).toBe("true");
+    expect(v.queryAllByRole("listitem")).toHaveLength(0);
+    expect(v.getByText(Messages.noGames())).toBeTruthy();
+    fireEvent.click(v.getByTestId("live-game-filter-reset"));
+    expect(v.getAllByRole("listitem")).toHaveLength(3);
+    expect(v.queryByTestId("live-game-filter")).toBeNull();
+  });
+
+  it("tells Auto play the games the filter picked, none as it opens", () => {
+    const rex = game("dddddddddddd", "2026-10-14T02:07:00Z", { build: "rex-0.5" });
+    const onPickedGamesChange = vi.fn();
+    const v = view({ kind: "ready", games: [...games, rex] }, { onPickedGamesChange });
+    expect(onPickedGamesChange).toHaveBeenLastCalledWith([]);
+    fireEvent.click(v.getByTestId("live-game-filter-rex-0.5"));
+    expect(onPickedGamesChange).toHaveBeenLastCalledWith(["rex-0.5"]);
+    fireEvent.click(v.getByTestId("live-game-filter-rex-0.5"));
+    expect(onPickedGamesChange).toHaveBeenLastCalledWith([]);
+  });
+
+  it("has no game filter while every live game is one game's", () => {
+    expect(view({ kind: "ready", games }).queryByTestId("live-game-filter")).toBeNull();
+  });
+
+  it("shows a mod's own fighter as its game's picture, and P+'s icon for a character P+ has", () => {
+    const rex = game("dddddddddddd", "2026-10-14T02:07:00Z", {
+      build: "rex-0.5",
+      players: [
+        // Cloud, a REX fighter, and Marth (a kind P+ has).
+        { uid: "c", displayName: "cloud", connectCode: "CL#1", characterId: 0x4f, costume: 0, teamId: null, wins: 0 },
+        { uid: "m", displayName: "marth", connectCode: "MA#1", characterId: 0x13, costume: 0, teamId: null, wins: 0 },
+      ],
+    });
+    useGameAssets.setState({ state: { manifest: { stocks: { marth: { file: "stocks/marth.png" } } } } as never });
+    const v = view({ kind: "ready", games: [rex] }, { gameArt: (g) => <i data-testid={`art-${g}`} /> });
+    useGameAssets.setState({ state: null });
+    const placeholders = v.getAllByTestId("stock-placeholder");
+    expect(placeholders).toHaveLength(1);
+    expect(placeholders[0].contains(v.getByTestId("art-rex-0.5"))).toBe(true);
+  });
+
   it("ticks the games' clocks without drawing the rows again", () => {
     const onWatch = vi.fn();
     const v = view({ kind: "ready", games }, { onWatch });
@@ -550,7 +651,7 @@ describe("SpectateView", () => {
     const card = await v.findByTestId("mini-profile", undefined, { timeout: 3000 });
     expect(card.textContent).toContain("BOB#2");
     expect(card.textContent).toContain("Sweden");
-    expect(fetchProfile).toHaveBeenCalledWith("aaaaaaaaaaaa-b", undefined);
+    expect(fetchProfile).toHaveBeenCalledWith("aaaaaaaaaaaa-b");
   });
 
   it("keeps the small profile card while the cursor moves onto it, and its clicks don't watch the game", async () => {

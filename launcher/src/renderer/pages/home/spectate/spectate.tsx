@@ -1,14 +1,17 @@
 import type { LiveGameEntry } from "@spectate/types";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { TwitchConnectButton } from "@/components/twitch/twitch";
 import twitchStyles from "@/components/twitch/twitch.module.css";
+import { gameItemOfOnline } from "@/lib/home_games/home_game";
+import { useLibrary } from "@/lib/home_games/use_library";
 import { useLocalStorage } from "@/lib/hooks/use_local_storage";
 import { useLoginModal } from "@/lib/hooks/use_login_modal";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useLiveGames, useNow, useSpectateState } from "@/lib/spectate/use_spectate";
 import { ensureWatchGame } from "@/lib/spectate/watch_game";
 import { useTwitchLink, useTwitchStreams } from "@/lib/twitch/use_twitch";
+import { GameArt } from "@/pages/home/mods/game_art";
 import { useServices } from "@/services";
 
 import { SpectateMessages as Messages } from "./spectate.messages";
@@ -40,11 +43,26 @@ export const Spectate = React.memo(function Spectate() {
   const freshIds = useFreshIds(query.data?.games);
   const streams = useTwitchStreams();
   const twitch = useTwitchLink();
+  const library = useLibrary();
+  // A game's picture as Home's chips show it: the game filter's icons, and a mod fighter's stock that P+ hasn't.
+  const gameArt = useMemo(() => {
+    const items = library.items;
+    const coversUrl = library.coversUrl;
+    return (game: string, size: number, round?: boolean) => {
+      const item = gameItemOfOnline(items, game);
+      return item ? <GameArt item={item} coversUrl={coversUrl} size={size} round={round} /> : null;
+    };
+  }, [library.items, library.coversUrl]);
 
   // The main process keeps Auto play for the stream's end (also when this tab isn't showing).
   useEffect(() => {
     void window.electron.spectate.setAutoPlay(autoPlay);
   }, [autoPlay]);
+  // And the games the games filter picked, the only ones Auto play picks from (as the filter, every game again when the
+  // tab opens).
+  const onPickedGamesChange = useCallback((games: readonly string[]) => {
+    void window.electron.spectate.setAutoPlayGames(games);
+  }, []);
 
   const watch = async (game: LiveGameEntry) => {
     if (!uid) {
@@ -95,6 +113,7 @@ export const Spectate = React.memo(function Spectate() {
         startingId={startingId}
         autoPlay={autoPlay}
         onAutoPlayChange={setAutoPlay}
+        onPickedGamesChange={onPickedGamesChange}
         onWatch={onWatch}
         onRetry={() => void query.refetch()}
         onLogIn={openLogin}
@@ -110,6 +129,7 @@ export const Spectate = React.memo(function Spectate() {
         }
         twitchCollapsed={twitchCollapsed}
         onTwitchCollapsedChange={setTwitchCollapsed}
+        gameArt={gameArt}
       />
     </div>
   );
