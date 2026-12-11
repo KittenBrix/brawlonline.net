@@ -58,7 +58,7 @@ ipc_sendBugReport.main!.handle(async ({ uid, description }) => {
   const info = await callApp("android:systemInfo", {});
   const req = {
     description,
-    launcherVersion: `${info.appVersion} (Android)`,
+    launcherVersion: `${info.appVersion} (${process.env.IOS_LAUNCHER ? "iOS" : "Android"})`,
     platform: info.platform,
   };
   return await accountsManager.sendBugReport(uid, req, async () => {
