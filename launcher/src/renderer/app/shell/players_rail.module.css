@@ -31,6 +31,11 @@
   overflow: hidden auto;
 }
 
+/* A page's own buttons (rail_slot.ts); nothing while it has none. */
+.slot {
+  display: contents;
+}
+
 .foldButton {
   color: var(--text-dim) !important;
 }

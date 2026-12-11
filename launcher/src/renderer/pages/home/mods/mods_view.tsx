@@ -37,7 +37,9 @@ import Tooltip from "@mui/material/Tooltip";
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
+import { useRailSlot } from "@/app/shell/rail_slot";
 import { RoomNameMessages } from "@/components/room_name/room_name.messages";
 import { RoomNameField } from "@/components/room_name/room_name_field";
 import { UserName } from "@/components/user_name/user_name";
@@ -229,7 +231,11 @@ export const ModsView = (props: ModsViewProps) => {
     items[0] ||
     null;
   const coversUrl = gamesState?.coversUrl ?? null;
-  const railOpen = wide ? railChoice === "open" : floating;
+  // On a phone the games are in the players rail's strip, under its chat button (rail_slot.ts), and the rooms get the
+  // page's width; their list with names lies over the page when opened.
+  const railSlot = useRailSlot();
+  const inSlot = window.electron.bootstrap.isAndroid && railSlot !== null;
+  const railOpen = inSlot ? floating : wide ? railChoice === "open" : floating;
   // The page's width against what the panel's line and the open sidebar take: both measured (the theme's font and
   // the game's buttons change them), the sidebar whenever it is open.
   const hasPanel = picked !== null;
@@ -306,6 +312,34 @@ export const ModsView = (props: ModsViewProps) => {
     };
     return <GameArt item={shown} coversUrl={coversUrl} size={38} />;
   };
+  const renderRail = (place: { open: boolean; over?: boolean; inSlot?: boolean }) => (
+    <GamesRail
+      {...place}
+      items={items}
+      pickedKey={picked?.key ?? null}
+      coversUrl={coversUrl}
+      order={order}
+      onOrder={setOrder}
+      onToggle={() =>
+        wide && !inSlot ? setRailChoice(railChoice === "open" ? "closed" : "open") : setFloating(!floating)
+      }
+      onPick={(item) => {
+        setPickedKey(item.key);
+        setFloating(false);
+      }}
+      onStar={toggleStar}
+      onPlayOffline={(item) => {
+        played(item);
+        props.onPlayOffline?.(item);
+      }}
+      offlineDisabled={(item) => busy || (job !== null && (!item.build || job.id === item.entry?.game.id))}
+      onOpenFolder={(item) => props.onOpenGameFolder?.(item)}
+      onDelete={setDeleting}
+      onRemove={(item) => item.build && props.onRemoveBuild(item.build)}
+      onAddBuild={props.onAddBuild}
+      onAddFolder={props.onAddFolder}
+    />
+  );
   return (
     <div className={styles.page}>
       <div className={styles.head}>
@@ -463,32 +497,11 @@ export const ModsView = (props: ModsViewProps) => {
           {props.brawlback && brawlbackConnected(props.brawlback.state) && <BrawlbackRoomsView {...props.brawlback} />}
         </div>
         {/* A closed sidebar's place is kept while the open one lies over the rooms. */}
-        {railOpen && !wide && <span className={games.railSpacer} />}
-        <GamesRail
-          items={items}
-          pickedKey={picked?.key ?? null}
-          coversUrl={coversUrl}
-          order={order}
-          onOrder={setOrder}
-          open={railOpen}
-          over={!wide}
-          onToggle={() => (wide ? setRailChoice(railChoice === "open" ? "closed" : "open") : setFloating(!floating))}
-          onPick={(item) => {
-            setPickedKey(item.key);
-            setFloating(false);
-          }}
-          onStar={toggleStar}
-          onPlayOffline={(item) => {
-            played(item);
-            props.onPlayOffline?.(item);
-          }}
-          offlineDisabled={(item) => busy || (job !== null && (!item.build || job.id === item.entry?.game.id))}
-          onOpenFolder={(item) => props.onOpenGameFolder?.(item)}
-          onDelete={setDeleting}
-          onRemove={(item) => item.build && props.onRemoveBuild(item.build)}
-          onAddBuild={props.onAddBuild}
-          onAddFolder={props.onAddFolder}
-        />
+        {railOpen && !wide && !inSlot && <span className={games.railSpacer} />}
+        {/* On a phone a tap beside the open list closes it. */}
+        {inSlot && railOpen && <div className={games.scrim} onClick={() => setFloating(false)} />}
+        {(!inSlot || railOpen) && renderRail({ open: railOpen, over: !wide || inSlot })}
+        {inSlot && railSlot && createPortal(renderRail({ open: false, inSlot: true }), railSlot)}
       </div>
       {/* "Delete REX?" Yes / No (Sarah's board, 2026-12-02). */}
       <Dialog open={deleting !== null} onClose={() => setDeleting(null)} maxWidth="xs">

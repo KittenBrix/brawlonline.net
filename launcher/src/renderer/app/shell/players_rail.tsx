@@ -21,6 +21,7 @@ import { useTwitchStream } from "@/lib/twitch/use_twitch";
 import { type PanelTab, OnlinePlayers, TAB_KEY } from "@/pages/home/overview/online_players/online_players";
 
 import styles from "./players_rail.module.css";
+import { setRailSlot } from "./rail_slot";
 import { ShellMessages as Messages } from "./shell.messages";
 import { WindowDragStrip } from "./window_drag_strip";
 
@@ -153,6 +154,8 @@ const FoldedRail = ({
           </IconButton>
         </Tooltip>
       )}
+      {/* A page's own buttons under the chat (rail_slot.ts): the Games page's games on a phone. */}
+      <div ref={setRailSlot} className={styles.slot} data-testid="rail-slot" />
       {friendsOnline.map((p) => (
         <FriendPicture key={p.uid} player={p} onClick={() => openTab(p.uid, true)} />
       ))}

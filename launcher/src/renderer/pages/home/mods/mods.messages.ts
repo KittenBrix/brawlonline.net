@@ -8,6 +8,8 @@ export const ModsMessages = {
   addBuild: () => "Add game",
   addBuildTooltip: () => "A Wii or GameCube disc image.",
   addFolder: () => "Add mod folder",
+  /** On a phone, the button over the games in the side strip that opens their list with names. */
+  gameNames: () => "The games, by name",
   addFolderTooltip: () => "A Brawl mod's Dolphin folder, like Brawl Minus or REX.",
   noBuilds: () => "Add a game or a mod folder to play.",
   notHashed: () => "Not checked yet",

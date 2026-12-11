@@ -13,6 +13,7 @@
 //   - No codes, saves of the player's own, or games added by hand: the catalog's games only.
 // Dolphin gets the room as PPR_MODS_ROOM (the app's android:playRoom) and hands its state over in the Online folder
 // (mods-room.json out, mods-request.json in), as the desktop's does.
+import type { PublicModRoom } from "@accounts/types";
 import { createHash } from "crypto";
 import { readFile, rename, stat, unlink, writeFile } from "fs/promises";
 
@@ -20,6 +21,7 @@ import type { AccountsManager } from "../accounts/accounts_manager";
 import { BRAWL_NTSC_U_DISC } from "../dolphin/brawl_disc";
 import type { InstalledGame } from "../dolphin/games/types";
 import { combineBuildHash } from "../dolphin/mods/build_hash_text";
+import { ANDROID_SI_DEFAULTS, readDolphinControllers } from "../dolphin/mods/controllers";
 import {
   ipc_modsAddBuild,
   ipc_modsCardCodesets,
@@ -50,6 +52,7 @@ import {
 } from "../dolphin/mods/ipc";
 import { discLabel, matchRoom } from "../dolphin/mods/room_match";
 import type {
+  DolphinControllers,
   ModBuild,
   ModRoomBuild,
   ModRoomRequest,
@@ -59,8 +62,7 @@ import type {
   ModsJoinResult,
   ModsState,
 } from "../dolphin/mods/types";
-import type { PublicModRoom } from "@accounts/types";
-import { callApp } from "./electron_shim";
+import { callApp, ipcRenderer } from "./electron_shim";
 import { appPaths, gameRunning, settingsManager } from "./game";
 import { playableGames, setRunningCatalogGame } from "./games";
 
@@ -109,6 +111,8 @@ let startedAt = 0;
 let status: ModRoomStatus | null = null;
 let lastError: string | null = null;
 let controller: ModsController = "gc";
+/** The controllers set up in the app's Dolphin (its User folder's Config), as the desktop's menu lists them. */
+let controllers: DolphinControllers = { gc: [], wiimote: [] };
 const roomGames: Record<string, string> = {};
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -193,7 +197,7 @@ async function state(): Promise<ModsState> {
     status,
     lastError,
     controller,
-    controllers: { gc: [], wiimote: [] },
+    controllers,
     hashing: {},
     runningBuildId: running ? runningBuildId : null,
     discAlone: { [BRAWL_NTSC_U_DISC]: combineBuildHash({ disc: BRAWL_NTSC_U_DISC, launcher: null, sd: false }) },
@@ -406,14 +410,40 @@ ipc_modsSetController.main!.handle(async ({ controller: next }) => {
   await emitState();
   return { success: true };
 });
-ipc_modsRefreshControllers.main!.handle(async () => ({ success: true }));
+/** Dolphin's User folder: the one its Online folder is in (the launcher's, as the desktop starts its Dolphin with -u). */
+const dolphinUserDir = () => onlineDir().replace(/\/Online\/?$/, "");
+
+async function refreshControllers(): Promise<void> {
+  const read = await readDolphinControllers(dolphinUserDir(), ANDROID_SI_DEFAULTS);
+  // Port 1 with no device of its own plays the touch controls.
+  const next = { ...read, gc: read.gc.map((c) => (c.device ? c : { ...c, label: "Touch controls" })) };
+  if (JSON.stringify(next) !== JSON.stringify(controllers)) {
+    controllers = next;
+    await emitState();
+  }
+}
+
+// Back from Dolphin's settings (the app's CLOSED event after Configure): what they set.
+ipcRenderer.on("dolphin_dolphinEvent", (_e: unknown, event: { type?: string } | undefined) => {
+  if (event?.type === "CLOSED") {
+    void refreshControllers().catch(() => undefined);
+  }
+});
+
+ipc_modsRefreshControllers.main!.handle(async () => {
+  await refreshControllers().catch((err) => log(`reading Dolphin's controllers: ${err}`));
+  return { success: true };
+});
 ipc_modsDismissError.main!.handle(async () => {
   lastError = null;
   await emitState();
   return { success: true };
 });
+// The menu's Configure: the app sets up the controller connected now (its buttons guessed onto GameCube port 1) and
+// opens Dolphin's settings for it, where any button can be changed; the menu reads them again when it next opens.
 ipc_modsConfigureControllers.main!.handle(async () => {
-  throw new Error("Dolphin's controller settings are in Settings > Dolphin on a phone.");
+  await callApp("android:configureControllers", {});
+  return { success: true };
 });
 
 // The catalog's games only (no games added by hand, codes, or saves of the player's own yet).
