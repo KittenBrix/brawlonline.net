@@ -6,7 +6,6 @@ import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
 import KeyboardDoubleArrowLeftRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowLeftRounded";
 import KeyboardDoubleArrowRightRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowRightRounded";
-import ListRoundedIcon from "@mui/icons-material/ListRounded";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import SortByAlphaRoundedIcon from "@mui/icons-material/SortByAlphaRounded";
 import StarBorderRoundedIcon from "@mui/icons-material/StarBorderRounded";
@@ -40,8 +39,6 @@ export type GamesRailProps = {
   open: boolean;
   /** The open sidebar lies over the rooms (a narrow page) instead of standing beside them. */
   over?: boolean;
-  /** Closed, with the players rail's buttons in the chat bar (a phone: rail_slot.ts), not a column of its own. */
-  inSlot?: boolean;
   onToggle: () => void;
   onPick: (item: GameItem) => void;
   onStar: (item: GameItem) => void;
@@ -107,7 +104,7 @@ export const GamesRail = (props: GamesRailProps) => {
         }}
       >
         <span className={styles.railArt}>
-          <GameArt item={item} coversUrl={props.coversUrl} size={props.inSlot ? 34 : 40} markOwn={true} />
+          <GameArt item={item} coversUrl={props.coversUrl} size={40} markOwn={true} />
           <button
             type="button"
             className={clsx(styles.star, item.starred && styles.starOn)}
@@ -160,8 +157,7 @@ export const GamesRail = (props: GamesRailProps) => {
         )}
       </div>
     );
-    // Their names on a phone are in the list (a long press opens the menu, which a tooltip would cover).
-    return open || props.inSlot ? (
+    return open ? (
       row
     ) : (
       <Tooltip
@@ -239,27 +235,6 @@ export const GamesRail = (props: GamesRailProps) => {
   );
   // Adding a game or a mod folder is not on a phone yet (the app answers that it isn't).
   const canAdd = !window.electron.bootstrap.isAndroid;
-  if (props.inSlot) {
-    return (
-      <div className={styles.slotRail} data-testid="games-rail" data-open={false}>
-        <span className={styles.slotRule} />
-        <Tooltip title={Messages.gameNames()} placement="left" disableInteractive={true}>
-          <IconButton
-            size="small"
-            color="inherit"
-            className={styles.slotToggle}
-            aria-label={Messages.gameNames()}
-            onClick={props.onToggle}
-            data-testid="games-rail-toggle"
-          >
-            <ListRoundedIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        <div className={styles.slotList}>{rows}</div>
-        {contextMenu}
-      </div>
-    );
-  }
   return (
     <aside
       className={clsx(

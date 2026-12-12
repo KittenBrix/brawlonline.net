@@ -715,11 +715,11 @@
   }
 }
 
-/* ---- On a phone (usePhoneLayout): a taller bar with the players rail's buttons and the page's own after Messages,
+/* ---- On a phone (usePhoneLayout): a taller bar with the players rail's buttons spread across it in Messages' place,
    the conversations' tabs at its end ---- */
 
 .phoneDock {
-  --dock-height: 52px;
+  --dock-height: 60px;
 
   display: flex;
   align-items: center;
@@ -729,25 +729,14 @@
   background-color: var(--shell);
 }
 
-.phoneDock .messagesButton {
-  position: relative;
-  left: auto;
-  bottom: auto;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  background-color: transparent;
-  color: var(--text-dim);
-}
-
 .dockSlot {
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: space-evenly;
+  gap: 8px;
 }
 
 .phoneDock .tabs,

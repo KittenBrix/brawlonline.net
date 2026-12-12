@@ -57,7 +57,7 @@ export const ChatDock = React.memo(function ChatDock() {
   const [listOpen, setListOpen] = useState(false);
   const front = frontTab(tabs);
   const closeList = useCallback(() => setListOpen(false), []);
-  // On a phone the bar also has the players rail's buttons and the page's own (the Games page's games), after Messages.
+  // On a phone the bar has the players rail's buttons (friends, the global chat, the Games page's Mods) in Messages' place.
   const phone = usePhoneLayout();
 
   // A window starts at its tab's left edge, kept inside the launcher's window.
@@ -105,8 +105,12 @@ export const ChatDock = React.memo(function ChatDock() {
           onMenu={(t) => setMenu({ ...t, report: dmReport(t.player.uid, state.conversations[t.player.uid]?.lines) })}
         />
       )}
-      <MessagesButton open={listOpen} onClick={() => setListOpen((o) => !o)} />
-      {phone && <div ref={setDockSlot} className={styles.dockSlot} data-testid="dock-slot" />}
+      {/* On a phone the conversations are in the friends list (the rail's Friends button in the bar): no Messages. */}
+      {phone ? (
+        <div ref={setDockSlot} className={styles.dockSlot} data-testid="dock-slot" />
+      ) : (
+        <MessagesButton open={listOpen} onClick={() => setListOpen((o) => !o)} />
+      )}
       <div className={clsx(styles.tabs, styles.afterMessages)}>
         {tabs.map((tab) => {
           const player = findPlayer(state, tab.uid) ?? tab.player;

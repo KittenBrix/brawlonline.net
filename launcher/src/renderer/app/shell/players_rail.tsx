@@ -1,6 +1,8 @@
 import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
+import FolderRoundedIcon from "@mui/icons-material/FolderRounded";
 import KeyboardDoubleArrowLeftRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowLeftRounded";
 import KeyboardDoubleArrowRightRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowRightRounded";
+import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -8,6 +10,7 @@ import type { SocialPlayer } from "@social/types";
 import { clsx } from "clsx";
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useMatch, useNavigate } from "react-router-dom";
 
 import { MainPicture } from "@/components/main_picture/main_picture";
 import { useMainPictureUrl } from "@/components/profile/character_icon";
@@ -24,7 +27,7 @@ import { useTwitchStream } from "@/lib/twitch/use_twitch";
 import { type PanelTab, OnlinePlayers, TAB_KEY } from "@/pages/home/overview/online_players/online_players";
 
 import styles from "./players_rail.module.css";
-import { setRailSlot, useDockSlot } from "./rail_slot";
+import { setGamesListOpen, useDockSlot } from "./rail_slot";
 import { ShellMessages as Messages } from "./shell.messages";
 import { WindowDragStrip } from "./window_drag_strip";
 
@@ -187,8 +190,6 @@ const FoldedRail = ({
           </IconButton>
         </Tooltip>
       )}
-      {/* A page's own buttons under the chat (rail_slot.ts): the Games page's games on a phone. */}
-      <div ref={setRailSlot} className={styles.slot} data-testid="rail-slot" />
       {friendsOnline.map((p) => (
         <FriendPicture key={p.uid} player={p} onClick={() => openTab(p.uid, true)} />
       ))}
@@ -199,13 +200,16 @@ const FoldedRail = ({
 };
 
 /**
- * The rail's buttons in the chat bar on a phone: friends and the global chat (each opens the panel over the page, with
- * its unread count), then the page's own place (rail_slot.ts: the Games page's games).
+ * The rail's buttons in the chat bar on a phone, spread across it: friends, Mods (the Games page's games: their list
+ * over the Games page, going there first; rail_slot.ts) and the global chat. Friends and the chat open the panel over
+ * the page, with their unread counts; conversations open from the friends list.
  */
 const PhoneButtons = ({ onOpenFriends, onOpenChat }: { onOpenFriends: () => void; onOpenChat?: () => void }) => {
   const conversations = useSocial((s) => s.state.conversations);
   const unread = Object.values(conversations).reduce((n, c) => n + c.unread, 0);
   const chatUnread = useGlobalUnread();
+  const navigate = useNavigate();
+  const onGames = useMatch("/main/other-games/*") != null;
   return (
     <>
       <IconButton
@@ -217,18 +221,32 @@ const PhoneButtons = ({ onOpenFriends, onOpenChat }: { onOpenFriends: () => void
         <FriendsIcon />
         {unread > 0 && <span className={styles.unread}>{unread}</span>}
       </IconButton>
-      {onOpenChat && (
-        <IconButton
-          className={styles.phoneButton}
-          aria-label={SocialMessages.globalChat()}
-          data-testid="rail-open-chat"
-          onClick={onOpenChat}
-        >
-          <ChatBubbleOutlineRoundedIcon />
-          {chatUnread > 0 && <span className={styles.unread}>{chatUnread}</span>}
-        </IconButton>
-      )}
-      <div ref={setRailSlot} className={styles.slot} data-testid="rail-slot" />
+      <ButtonBase
+        className={styles.phoneMods}
+        aria-label={Messages.mods()}
+        data-testid="rail-open-mods"
+        onClick={() => {
+          if (!onGames) {
+            navigate("/main/other-games");
+          }
+          setGamesListOpen(true);
+        }}
+      >
+        <span className={styles.phoneModsLabel}>
+          <FolderRoundedIcon />
+          {Messages.mods()}
+        </span>
+      </ButtonBase>
+      {/* The global chat; before its stream is set up, the panel (its friends and conversations). */}
+      <IconButton
+        className={styles.phoneButton}
+        aria-label={SocialMessages.globalChat()}
+        data-testid="rail-open-chat"
+        onClick={onOpenChat ?? onOpenFriends}
+      >
+        <ChatBubbleOutlineRoundedIcon />
+        {chatUnread > 0 && <span className={styles.unread}>{chatUnread}</span>}
+      </IconButton>
     </>
   );
 };

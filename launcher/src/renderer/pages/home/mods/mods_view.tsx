@@ -37,14 +37,14 @@ import Tooltip from "@mui/material/Tooltip";
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 
-import { useRailSlot } from "@/app/shell/rail_slot";
+import { setGamesListOpen, useGamesListOpen } from "@/app/shell/rail_slot";
 import { RoomNameMessages } from "@/components/room_name/room_name.messages";
 import { RoomNameField } from "@/components/room_name/room_name_field";
 import { UserName } from "@/components/user_name/user_name";
 import { brawlbackConnected } from "@/lib/brawlback/use_brawlback";
 import { useLocalStorage } from "@/lib/hooks/use_local_storage";
+import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { PublicRoomsMessages } from "@/pages/home/overview/public_rooms/public_rooms.messages";
 
 import type { BrawlbackRoomsViewProps } from "./brawlback_rooms_view";
@@ -231,11 +231,13 @@ export const ModsView = (props: ModsViewProps) => {
     items[0] ||
     null;
   const coversUrl = gamesState?.coversUrl ?? null;
-  // On a phone the games are in the players rail's strip, under its chat button (rail_slot.ts), and the rooms get the
-  // page's width; their list with names lies over the page when opened.
-  const railSlot = useRailSlot();
-  const inSlot = window.electron.bootstrap.isAndroid && railSlot !== null;
-  const railOpen = inSlot ? floating : wide ? railChoice === "open" : floating;
+  // On a phone the games have no sidebar: their list lies over the page when the chat bar's Mods button opens it
+  // (rail_slot.ts), and the rooms get the page's width.
+  const phone = usePhoneLayout();
+  const phoneListOpen = useGamesListOpen();
+  const railOpen = phone ? phoneListOpen : wide ? railChoice === "open" : floating;
+  // Closed again when the page goes (the Mods button opens it on the way here).
+  useEffect(() => () => setGamesListOpen(false), []);
   // The page's width against what the panel's line and the open sidebar take: both measured (the theme's font and
   // the game's buttons change them), the sidebar whenever it is open.
   const hasPanel = picked !== null;
@@ -312,7 +314,7 @@ export const ModsView = (props: ModsViewProps) => {
     };
     return <GameArt item={shown} coversUrl={coversUrl} size={38} />;
   };
-  const renderRail = (place: { open: boolean; over?: boolean; inSlot?: boolean }) => (
+  const renderRail = (place: { open: boolean; over?: boolean }) => (
     <GamesRail
       {...place}
       items={items}
@@ -321,11 +323,16 @@ export const ModsView = (props: ModsViewProps) => {
       order={order}
       onOrder={setOrder}
       onToggle={() =>
-        wide && !inSlot ? setRailChoice(railChoice === "open" ? "closed" : "open") : setFloating(!floating)
+        phone
+          ? setGamesListOpen(false)
+          : wide
+          ? setRailChoice(railChoice === "open" ? "closed" : "open")
+          : setFloating(!floating)
       }
       onPick={(item) => {
         setPickedKey(item.key);
         setFloating(false);
+        setGamesListOpen(false);
       }}
       onStar={toggleStar}
       onPlayOffline={(item) => {
@@ -497,11 +504,10 @@ export const ModsView = (props: ModsViewProps) => {
           {props.brawlback && brawlbackConnected(props.brawlback.state) && <BrawlbackRoomsView {...props.brawlback} />}
         </div>
         {/* A closed sidebar's place is kept while the open one lies over the rooms. */}
-        {railOpen && !wide && !inSlot && <span className={games.railSpacer} />}
+        {railOpen && !wide && !phone && <span className={games.railSpacer} />}
         {/* On a phone a tap beside the open list closes it. */}
-        {inSlot && railOpen && <div className={games.scrim} onClick={() => setFloating(false)} />}
-        {(!inSlot || railOpen) && renderRail({ open: railOpen, over: !wide || inSlot })}
-        {inSlot && railSlot && createPortal(renderRail({ open: false, inSlot: true }), railSlot)}
+        {phone && railOpen && <div className={games.scrim} onClick={() => setGamesListOpen(false)} />}
+        {(!phone || railOpen) && renderRail({ open: railOpen, over: !wide || phone })}
       </div>
       {/* "Delete REX?" Yes / No (Sarah's board, 2026-12-02). */}
       <Dialog open={deleting !== null} onClose={() => setDeleting(null)} maxWidth="xs">

@@ -590,49 +590,11 @@
   flex-direction: column;
 }
 
-/* ---- On a phone: the games in the players rail's strip, under its chat button (rail_slot.ts) ---- */
+/* ---- On a phone: the list over the page (the chat bar's Mods button) ---- */
 
 .scrim {
   position: absolute;
   inset: 0;
   z-index: 2;
   background-color: rgb(0 0 0 / 30%);
-}
-
-.slotRail {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-/* The games themselves scroll sideways when they don't all fit. */
-.slotList {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  overflow: auto hidden;
-  scrollbar-width: none;
-}
-
-.slotRule {
-  flex: none;
-  width: 1px;
-  height: 28px;
-  margin: 0 4px;
-  background-color: var(--line-soft);
-}
-
-.slotToggle {
-  flex: none;
-  color: var(--text-dim) !important;
-}
-
-.slotRail .railRow {
-  flex: none;
-  padding: 3px;
 }

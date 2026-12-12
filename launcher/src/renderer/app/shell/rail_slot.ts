@@ -1,16 +1,14 @@
 import { useSyncExternalStore } from "react";
 
-/**
- * A place another part of the shell fills (React's createPortal), as an element that comes and goes with its owner.
- */
-function makeSlot() {
-  let slot: HTMLElement | null = null;
+/** A value parts of the shell share, that React components read with a hook and anything can set. */
+function makeStore<T>(initial: T) {
+  let value = initial;
   const listeners = new Set<() => void>();
-  const set = (el: HTMLElement | null) => {
-    if (el === slot) {
+  const set = (next: T) => {
+    if (next === value) {
       return;
     }
-    slot = el;
+    value = next;
     listeners.forEach((l) => l());
   };
   const subscribe = (l: () => void) => {
@@ -19,21 +17,23 @@ function makeSlot() {
       listeners.delete(l);
     };
   };
-  const useSlot = () => useSyncExternalStore(subscribe, () => slot);
-  return { set, useSlot };
+  const useValue = () => useSyncExternalStore(subscribe, () => value);
+  return { set, useValue, get: () => value };
 }
 
-const rail = makeSlot();
-const dock = makeSlot();
+const dock = makeStore<HTMLElement | null>(null);
+const gamesList = makeStore(false);
 
 /**
- * The players rail's place for a page's own buttons, under its chat button (in the chat bar on a phone): the Games page
- * puts its games there on a phone instead of a sidebar of their own, so the rooms get the page's width. Set while the
- * rail shows its buttons (null while its panel is open on the desktop, or gone).
+ * The chat bar's place for the players rail's buttons on a phone (usePhoneLayout), which it fills with createPortal:
+ * set while the bar shows.
  */
-export const setRailSlot = rail.set;
-export const useRailSlot = rail.useSlot;
-
-/** The chat bar's place for the players rail's buttons on a phone (usePhoneLayout), after its Messages button. */
 export const setDockSlot = dock.set;
-export const useDockSlot = dock.useSlot;
+export const useDockSlot = dock.useValue;
+
+/**
+ * On a phone, whether the Games page's list of games lies open over the page: the chat bar's Mods button opens it (and
+ * goes to the Games page first), picking a game or a tap beside it closes it.
+ */
+export const setGamesListOpen = gamesList.set;
+export const useGamesListOpen = gamesList.useValue;

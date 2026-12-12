@@ -389,7 +389,164 @@
   padding: 0 4px;
 }
 
-/* Folded there is no room beside the icon: the count alone. */
+/* Folded there is no room beside the icon: the count alone, on the icon's corner. The row of them took its width in
+   the square and pushed Spectate's icon off its centre. */
+.folded .badges {
+  display: contents;
+}
+
 .folded .badges > svg {
   display: none;
+}
+
+/* ---- Folded on a phone (usePhoneLayout): a wider column, bigger buttons easier to hit, and the pages and the bottom
+   group spread down the column's height instead of a gap between them ---- */
+
+.phone {
+  width: 81px;
+  padding: 16px 0 14px;
+  justify-content: space-evenly;
+}
+
+.phone .spacer {
+  flex: 0 1 24px;
+  min-height: 8px;
+}
+
+.phone .logoIcon {
+  width: 46px;
+  height: 46px;
+}
+
+.phone .logoIcon img {
+  width: 46px;
+  height: 46px;
+}
+
+.phone .nav {
+  align-items: center;
+  gap: 18px;
+}
+
+.phone .navItem {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+}
+
+.phone .navIcon {
+  font-size: 30px !important;
+}
+
+.phone .badge {
+  font-size: 12px;
+  line-height: 16px;
+  padding: 0 5px;
+}
+
+.phone .on .badge {
+  top: -8px;
+  right: -12px;
+}
+
+.phone .tools {
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.phone .tools button {
+  padding: 9px;
+}
+
+.phone .tools svg {
+  font-size: 28px;
+}
+
+.phone .foldButton svg {
+  font-size: 26px;
+}
+
+/* ---- A phone (usePhoneLayout), folded: wider, its buttons bigger, the pages spread down the column and the bottom
+   group's buttons apart, so each is easy to hit ---- */
+
+.phone {
+  width: 81px;
+  padding: 12px 0 14px;
+}
+
+.phone .top {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+}
+
+.phone .top > .group {
+  flex: 1 1 auto;
+}
+
+.phone .nav {
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.phone .navItem {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+}
+
+.phone .navIcon {
+  font-size: 30px !important;
+}
+
+.phone .logoIcon {
+  width: 48px;
+  height: 48px;
+}
+
+.phone .logoIcon img {
+  width: 48px;
+  height: 48px;
+}
+
+.phone .spacer {
+  flex: none;
+  min-height: 0;
+  height: 10px;
+}
+
+.phone .group {
+  gap: 6px;
+}
+
+.phone .foldButton svg {
+  font-size: 26px;
+}
+
+.phone .tools {
+  gap: 6px;
+}
+
+.phone .tools button {
+  padding: 9px;
+}
+
+.phone .tools svg {
+  font-size: 28px;
+}
+
+.phone .badge {
+  font-size: 12px;
+  line-height: 17px;
+  padding: 0 5px;
+}
+
+/* The pages' counts (Spectate's): on the icon's corner, out of the row, so the icon stays centred (beside it, they
+   pushed it left of its frame). */
+.folded .badges {
+  display: contents;
 }
