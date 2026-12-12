@@ -651,3 +651,59 @@
     flex: none;
   }
 }
+
+/* A phone's width: a room on two lines, its name across the row with Join at its end, then its mode, players and
+   status under the name (in one line of six columns the names were cut to a word: "LANCE'…"). */
+@container (width < 520px) {
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .list > li {
+    display: block;
+  }
+
+  .row {
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "main main main main action"
+      "mode players status ruleset ruleset";
+    column-gap: 12px;
+    row-gap: 6px;
+    padding: 12px;
+  }
+
+  .row > .main,
+  .row > .mainWithArt {
+    grid-area: main;
+  }
+
+  .row > .mode {
+    grid-area: mode;
+    justify-self: start;
+  }
+
+  .row > .players {
+    grid-area: players;
+  }
+
+  .row > .status {
+    grid-area: status;
+  }
+
+  .row > .ruleset {
+    grid-area: ruleset;
+    justify-self: end;
+  }
+
+  .row > .action {
+    grid-area: action;
+  }
+
+  /* Under the name, not the game's picture. */
+  .row:has(> .mainWithArt) > .mode {
+    margin-left: 52px;
+  }
+}

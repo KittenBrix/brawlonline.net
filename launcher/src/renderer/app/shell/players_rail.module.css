@@ -99,3 +99,71 @@
   right: -2px;
   filter: drop-shadow(0 0 1px var(--shell)) drop-shadow(0 0 1px var(--shell));
 }
+
+/* ---- On a phone (usePhoneLayout): the buttons in the chat bar, the panel over the page ---- */
+
+.phoneButton {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  color: var(--text-secondary) !important;
+}
+
+.phoneButton svg {
+  font-size: 26px;
+}
+
+.phoneButton .unread {
+  top: 4px;
+  right: 2px;
+}
+
+/* Mods: a slanted purple plate, its label upright inside it. */
+.phoneMods {
+  flex: none;
+  height: 44px;
+  padding: 0 22px !important;
+  transform: skewX(-16deg);
+  border-radius: 6px;
+  background: linear-gradient(135deg, #9b5cff, #5e3bd8);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%), inset 0 1px 0 rgb(255 255 255 / 25%);
+}
+
+.phoneMods:active {
+  filter: brightness(1.15);
+}
+
+.phoneModsLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transform: skewX(16deg);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.phoneModsLabel svg {
+  font-size: 20px;
+}
+
+.phoneScrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1150;
+  background-color: rgb(0 0 0 / 45%);
+}
+
+.phonePanel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1160;
+  width: min(320px, 88vw);
+  box-shadow: -12px 0 28px rgb(0 0 0 / 50%);
+}

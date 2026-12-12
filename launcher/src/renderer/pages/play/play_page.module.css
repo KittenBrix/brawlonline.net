@@ -309,3 +309,29 @@
     height: 0;
   }
 }
+
+/* A phone (usePhoneLayout): the controller menu on a line of its own under Launch; the Play buttons across the panel
+   with the rank under them, so neither is cut; more room between the parts. */
+.controllerSlot {
+  flex-basis: 100%;
+  display: flex;
+}
+
+@media (width <= 640px) {
+  .controllerSlot {
+    margin-top: 6px;
+  }
+
+  .panel {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .rankedSide {
+    justify-content: flex-start;
+    padding-top: 14px;
+    border-top: 1px solid var(--line-soft);
+  }
+}
