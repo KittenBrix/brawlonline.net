@@ -8,7 +8,7 @@ import { openGameFolder } from "@/lib/games/use_games";
 import { useModCardStorage } from "@/lib/hooks/use_settings";
 import { useToasts } from "@/lib/hooks/use_toasts";
 
-import { SettingButton, SettingRow, SettingSegmented } from "../settings_kit";
+import { SettingActions, SettingBlock, SettingButton, SettingRow } from "../settings_kit";
 import { GameSettingsMessages as Messages } from "./game_settings.messages";
 
 /** `openGameFolder` with no game: the folder all the cards are in. */
@@ -17,6 +17,23 @@ const CARDS_FOLDER = "";
 export const ModCardStorageSetting = ({ disabled }: { disabled?: boolean }) => {
   const [value, setValue] = useModCardStorage();
   const { showError } = useToasts();
+  const current = value === "copy" ? "copy" : "inPlace";
+  // The two choices are long sentences: one under the other, the panel's width, not side by side at the right.
+  const choice = (id: "inPlace" | "copy", label: string) => (
+    <SettingButton
+      key={id}
+      kind={current === id ? "main" : undefined}
+      disabled={disabled}
+      role="radio"
+      aria-checked={current === id}
+      onClick={() => current !== id && void setValue(id)}
+      data-testid={`mod-card-storage-${id}`}
+      // A sentence: it wraps inside the panel (the button's own look is one line).
+      style={{ whiteSpace: "normal", height: "auto", minHeight: 30, padding: "6px 12px", textAlign: "left", maxWidth: "100%" }}
+    >
+      {label}
+    </SettingButton>
+  );
   return (
     <SettingRow
       icon={<SdCardOutlinedIcon />}
@@ -25,24 +42,23 @@ export const ModCardStorageSetting = ({ disabled }: { disabled?: boolean }) => {
       disabled={disabled}
       tooltip={disabled ? Messages.closeDolphinToChange() : undefined}
       below={
-        <SettingButton
-          startIcon={<FolderOpenOutlinedIcon />}
-          onClick={() => openGameFolder(CARDS_FOLDER).catch((err) => showError(err))}
-        >
-          {Messages.openCardsFolder()}
-        </SettingButton>
+        <>
+          <SettingBlock stack={true}>
+            <div role="radiogroup" aria-label={Messages.modCardStorage()} style={{ display: "grid", gap: 6 }}>
+              {choice("inPlace", Messages.modCardStorageInPlace())}
+              {choice("copy", Messages.modCardStorageCopy())}
+            </div>
+          </SettingBlock>
+          <SettingActions>
+            <SettingButton
+              startIcon={<FolderOpenOutlinedIcon />}
+              onClick={() => openGameFolder(CARDS_FOLDER).catch((err) => showError(err))}
+            >
+              {Messages.openCardsFolder()}
+            </SettingButton>
+          </SettingActions>
+        </>
       }
-    >
-      <SettingSegmented
-        value={value ?? "inPlace"}
-        disabled={disabled}
-        aria-label={Messages.modCardStorage()}
-        options={[
-          { value: "inPlace", label: Messages.modCardStorageInPlace() },
-          { value: "copy", label: Messages.modCardStorageCopy() },
-        ]}
-        onChange={(v) => void setValue(v === "copy" ? "copy" : "inPlace")}
-      />
-    </SettingRow>
+    />
   );
 };
