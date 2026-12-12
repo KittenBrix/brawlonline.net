@@ -82,5 +82,7 @@ ipc_projectPunchPlay.main!.handle(async () => {
       pp.setRunning(false);
     }
   }, 3000);
-  return { success: true };
+  // Always Dolphin here: the desktop plays it where Play plays (Settings > Game, "Play Project+ with"), and the app has
+  // no EmissaryRecomp start for Project Punch's own card yet (no emissaryFallback: nothing in it names that reason).
+  return {};
 });
