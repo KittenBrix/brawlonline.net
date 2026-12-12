@@ -34,8 +34,10 @@ jobs:
         run: |
           desktop=$(curl -fsSL --retry 3 https://brawlonline.net/updates/launcher/latest.yml \
             | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1)
-          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft \
-            -q '[.[] | select(.tagName | startswith("android-v")) | select(.isDraft | not)][0].tagName')
+          list=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft,isPrerelease)
+          # What phones have: the newest release (a prerelease is not taken by the app's updater).
+          tag=$(jq -r '[.[] | select(.tagName | startswith("android-v")) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""' <<<"$list")
+          waiting=$(jq -r '[.[] | select(.tagName | startswith("android-v")) | select(.isPrerelease) | select(.isDraft | not)][0].tagName // ""' <<<"$list")
           android=$(echo "$tag" | sed -n 's/^android-v\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p')
           lock=$(jq -r .appVersion android.lock)
           echo "desktop $desktop, published $tag ($android), android.lock $lock"
@@ -61,6 +63,8 @@ jobs:
             echo
             echo "- upstream main is $behind commit(s) ahead of this main and $merge"
             echo "- android.lock is at $lock"
+            [ -z "$waiting" ] || echo "- prerelease waiting for Android promote (android-promote.yml): $waiting"
+            echo "- Android auto-release (android-auto-release.yml) merges and builds it by itself when it can"
             echo "- then: merge upstream main, set android.lock appVersion to $desktop, build, test on a phone, publish"
             echo "  (docs/android-releases.md)"
           } >> "$GITHUB_STEP_SUMMARY"

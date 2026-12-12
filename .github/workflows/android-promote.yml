@@ -1,0 +1,85 @@
+# Releases an Android prerelease to every phone (docs/android-hooks-updater.md): the one tap after a phone test.
+# Actions > Android promote > Run workflow (the GitHub app on a phone has it too), with the prerelease's tag or empty
+# for the newest one.
+#
+# It checks the prerelease has its APK and SHA256SUMS, makes it a release (the app's updater then takes it: phones
+# download it on Wi-Fi and ask to install), and moves main to the commit it was built from when that only adds to main
+# (auto/android-<version> from android-auto-release.yml). When main moved on meanwhile, it opens a pull request of
+# that branch into main instead.
+name: Android promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The prerelease to release (empty: the newest android-v* prerelease)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write        # the release, main
+  pull-requests: write   # when main moved on
+
+concurrency:
+  group: android-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WANT: ${{ inputs.tag }}
+    steps:
+      - name: The prerelease
+        id: pick
+        run: |
+          tag=${WANT:-$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft,isPrerelease \
+            -q '[.[] | select(.tagName | startswith("android-v")) | select(.isPrerelease) | select(.isDraft | not)][0].tagName // ""')}
+          [ -n "$tag" ] || { echo "::error::no android-v* prerelease to promote"; exit 1; }
+          rel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
+          [ "$(jq -r .prerelease <<<"$rel")" = true ] || { echo "::error::$tag is not a prerelease"; exit 1; }
+          jq -e '[.assets[].name] | (any(endswith("-Android-arm64.apk")) and any(. == "SHA256SUMS"))' <<<"$rel" >/dev/null ||
+            { echo "::error::$tag has no APK or SHA256SUMS"; exit 1; }
+          target=$(jq -r .target_commitish <<<"$rel")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "$tag, built from $target"
+
+      - name: Release it to every phone
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          echo "- $TAG released: phones take it at their next check" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Main moves to the release's commit
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+          TARGET: ${{ steps.pick.outputs.target }}
+        run: |
+          sha=$(git rev-parse -q --verify "$TARGET^{commit}" || git rev-parse -q --verify "origin/$TARGET^{commit}" || true)
+          if [ -z "$sha" ]; then
+            git fetch -q origin "$TARGET"
+            sha=$(git rev-parse FETCH_HEAD)
+          fi
+          if git merge-base --is-ancestor "$sha" HEAD; then
+            echo "- main already has ${sha::9}" >> "$GITHUB_STEP_SUMMARY"
+          elif git merge-base --is-ancestor HEAD "$sha"; then
+            git push -q origin "$sha:refs/heads/main"
+            echo "- main moved to ${sha::9}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            version=${TAG#android-v}; version=${version%%-*}
+            branch="auto/android-$version"
+            url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+              --title "Android $version (released as $TAG)" \
+              --body "main moved on after $branch was built, so it isn't moved by itself: merge this to have $TAG's code on main." \
+              2>&1 || true)
+            echo "- main moved on since ${sha::9}: pull request $url" >> "$GITHUB_STEP_SUMMARY"
+          fi

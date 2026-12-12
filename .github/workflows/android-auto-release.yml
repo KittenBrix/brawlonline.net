@@ -1,0 +1,189 @@
+# Each Brawl Online desktop release made into an Android release by itself (docs/android-hooks-updater.md), up to a
+# prerelease that phones don't take yet; a person promotes it (android-promote.yml) after trying it on a phone.
+#
+# Twice an hour (and on Run workflow), when the desktop feed (updates/launcher/latest.yml) is ahead of the newest
+# android-v* release and no prerelease of that version is waiting:
+#   1. .github/auto-update/update.sh on main: merges the upstream commit the desktop release was built from
+#      (release-commit.sh), with the conflicts people resolved in earlier merges resolved the same way (git rerere,
+#      learned from main's recent merges), takes EmissaryRecomp, sets android.lock.
+#   2. Type-checks the launcher's renderer and Android code: an upstream API the Android code implements changed
+#      (an IPC handler's type, say) shows here, before the 35-minute build.
+#   3. Pushes the result as auto/android-<version> and starts android.yml on it with "Publish" and "Prerelease": the
+#      APK built, started on an emulator over the newest release, and published as a prerelease android-v<version>.
+# Anything that needs a person (a conflict rerere doesn't know, a type error, a failed step) opens or updates the issue
+# "Android <version> needs a person" with the report, and stops. Nothing here moves main or publishes a release
+# phones take: android-promote.yml does that.
+#
+# Needs, besides android.yml's: Settings > Actions > General > Workflow permissions "Read and write" (it pushes the
+# branch, starts android.yml and writes the issue). Optional: secret EMISSARY_PUSH_TOKEN (a token with contents:write
+# on android.lock's EmissaryRecomp repository): with it kalomaze's EmissaryRecomp master is merged into KittenBrix's
+# and the merge pushed there as auto/android-<version>; without it KittenBrix's EmissaryRecomp master is taken as it is.
+name: Android auto-release
+
+on:
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch:
+    inputs:
+      desktop:
+        description: 'Desktop version to build (empty: the live feed''s)'
+        required: false
+        default: ''
+      force:
+        description: 'Build even if a release or prerelease of that version exists (a rebuild: the next build number)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # push auto/android-<version>
+  actions: write    # start android.yml
+  issues: write     # "needs a person"
+
+concurrency:
+  group: android-auto-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: sarahkittyy/brawlonline.net
+  EMISSARY_UPSTREAM: kalomaze/EmissaryRecomp
+  FEED: https://brawlonline.net/updates/launcher/latest.yml
+
+jobs:
+  release:
+    # The release repository only (the one with the game code and the release key).
+    if: vars.EMISSARY_GAME_REPO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: What the desktop is on, and what phones have
+        id: plan
+        env:
+          WANT: ${{ inputs.desktop }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          desktop=${WANT:-$(curl -fsSL --retry 3 "$FEED" | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1)}
+          [[ "$desktop" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no desktop version ($desktop)"; exit 1; }
+          list=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft,isPrerelease)
+          released=$(jq -r '[.[] | select(.tagName | startswith("android-v")) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""' <<<"$list")
+          waiting=$(jq -r --arg v "android-v$desktop" '[.[] | select(.tagName == $v or (.tagName | startswith($v + "-"))) | select(.isPrerelease) | select(.isDraft | not)][0].tagName // ""' <<<"$list")
+          have=$(jq -r --arg v "android-v$desktop" '[.[] | select(.tagName == $v or (.tagName | startswith($v + "-"))) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""' <<<"$list")
+          echo "desktop $desktop; phones have ${released:-nothing}; prerelease waiting: ${waiting:-none}"
+          go=true
+          if [ "$FORCE" != true ]; then
+            if [ -n "$have" ]; then echo "$have is out: nothing to do."; go=false
+            elif [ -n "$waiting" ]; then echo "::notice::$waiting is built and waits for Promote (android-promote.yml)."; go=false; fi
+          fi
+          {
+            echo "desktop=$desktop"
+            echo "released=$released"
+            echo "go=$go"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.plan.outputs.go == 'true'
+        with:
+          ref: main
+          fetch-depth: 0   # the merge needs its base, and rerere main's earlier merges
+
+      - name: Merge the desktop release, take EmissaryRecomp, set android.lock
+        id: update
+        if: steps.plan.outputs.go == 'true'
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          UPSTREAM_REF: release
+          EMISSARY_REPO_PUSH_TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          git checkout -q -B "auto/android-$DESKTOP"
+          EMISSARY_REPO=$(jq -er .emissary.repo android.lock)
+          EMISSARY_MERGE_UPSTREAM=0
+          [ -z "$EMISSARY_REPO_PUSH_TOKEN" ] || EMISSARY_MERGE_UPSTREAM=1
+          export EMISSARY_REPO EMISSARY_MERGE_UPSTREAM
+          set +e
+          bash .github/auto-update/update.sh
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" = 0 ] || echo "- **stopped: needs a person** (update.sh exit $code)" >> "$REPORT"
+
+      - uses: actions/setup-node@v4
+        if: steps.update.outputs.code == '0'
+        with:
+          node-version: '24'
+
+      - name: Type-check the launcher (renderer and Android code)
+        id: types
+        if: steps.update.outputs.code == '0'
+        working-directory: launcher
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+          # The renderer and the Android code (the rest needs the desktop app's native modules).
+          errors=$(npx tsc -p tsconfig.typecheck.json --noEmit --pretty false 2>&1 | grep -E "^src/(renderer|android)/.*error TS" || true)
+          if [ -n "$errors" ]; then
+            {
+              echo "- **launcher: type errors in the renderer or the Android code** (an upstream API they use changed):"
+              echo '```'
+              echo "$errors" | head -40
+              echo '```'
+            } >> "$REPORT"
+            echo "$errors"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "- launcher: type-checked (renderer, android)" >> "$REPORT"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push EmissaryRecomp's merge
+        if: steps.types.outputs.ok == 'true' && steps.update.outputs.emissary_merged == 'true'
+        env:
+          TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN }}
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          repo=$(jq -er .emissary.repo android.lock)
+          git -C emissary push -q -f "https://x-access-token:${TOKEN}@github.com/$repo.git" "HEAD:refs/heads/auto/android-$DESKTOP"
+          echo "- EmissaryRecomp's merge pushed to $repo auto/android-$DESKTOP" >> "$REPORT"
+
+      - name: Push auto/android-<version> and build it as a prerelease
+        if: steps.types.outputs.ok == 'true'
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          rm -rf emissary
+          git push -q -f origin "HEAD:refs/heads/auto/android-$DESKTOP"
+          gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "auto/android-$DESKTOP" \
+            -f build=0 -f publish=true -f prerelease=true
+          {
+            echo "- pushed auto/android-$DESKTOP ($(git rev-parse --short HEAD)); android.yml started on it: build,"
+            echo "  emulator test over the newest release, then the prerelease android-v$DESKTOP."
+            echo "- then: install the prerelease's APK on a phone, play a match, and run **Android promote**"
+            echo "  (android-promote.yml) to release it to every phone and move main."
+          } >> "$REPORT"
+
+      - name: Report
+        if: always() && steps.plan.outputs.go == 'true'
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          OK: ${{ steps.types.outputs.ok == 'true' }}
+          REPORT: ${{ runner.temp }}/report.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -f "$REPORT" ] || echo "- the run stopped before its report: see $RUN" > "$REPORT"
+          echo "- run: $RUN" >> "$REPORT"
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          title="Android $DESKTOP needs a person"
+          issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number -q '.[0].number // ""')
+          if [ "$OK" = true ]; then
+            [ -z "$issue" ] || gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Merged and building: $RUN"
+          elif [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$REPORT"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$REPORT"
+          fi
+          [ "$OK" = true ]

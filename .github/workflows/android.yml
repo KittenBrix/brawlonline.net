@@ -10,7 +10,9 @@
 #
 # A push to main builds the next free android-v<appVersion>-<n> as the run's artifact (7 days), never published. A
 # maintainer publishes: Actions > Android > Run workflow on main with a build number and "Publish", or a pushed tag
-# android-v<appVersion>[-<n>]. Never on pull_request or pull_request_target: it decrypts the game's code.
+# android-v<appVersion>[-<n>]. Never on pull_request or pull_request_target: it decrypts the game's code. "Prerelease"
+# (what android-auto-release.yml starts it with) publishes a prerelease the app's updater skips, for a phone test before
+# Android promote releases it.
 #
 # Needs (Settings > Secrets and variables > Actions), else every job is skipped / a publish fails:
 #   variable EMISSARY_GAME_REPO        the private repository with the encrypted game code (owner/name)
@@ -42,6 +44,10 @@ on:
         default: '0'
       publish:
         description: 'Publish the GitHub release (off: keep the APK as a workflow artifact for 7 days)'
+        type: boolean
+        default: false
+      prerelease:
+        description: 'Publish it as a prerelease: phones don''t take it until Android promote (android-promote.yml) releases it'
         type: boolean
         default: false
       emissary_in_apk:
@@ -424,7 +430,7 @@ jobs:
       - name: The published APK, to update from
         run: |
           tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft,isPrerelease \
-            -q '[.[] | select(.tagName | startswith("android-v")) | select(.isDraft | not)][0].tagName')
+            -q '[.[] | select(.tagName | startswith("android-v")) | select((.isDraft or .isPrerelease) | not)][0].tagName')
           if [ -n "$tag" ]; then
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p '*-Android-arm64.apk' -O prev.apk && echo "from $tag"
           else
@@ -507,6 +513,7 @@ jobs:
           SHA: ${{ needs.check.outputs.sha }}
           EMISSARY_REPO: ${{ needs.check.outputs.emissary_repo }}
           EMISSARY_COMMIT: ${{ needs.check.outputs.emissary_commit }}
+          PRERELEASE: ${{ github.ref_type != 'tag' && inputs.prerelease }}
         run: |
           cd out
           sha256sum *.apk *.zip > SHA256SUMS
@@ -521,5 +528,10 @@ jobs:
           Had an earlier release from KittenBrix/EmissaryRecomp (android-v0.7.x)? Uninstall it first: Android won't
           install this one over it.
           EOF
+          pre=()
+          if [[ $PRERELEASE == true ]]; then
+            pre=(--prerelease)
+            printf '\n**Prerelease:** phones don'"'"'t update to it yet. Install the APK to try it; Android promote releases it.\n' >> notes.md
+          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "BrawlOnline $VERSION_NAME (Android)" \
-            --notes-file notes.md *.apk *.zip manifest-android.json SHA256SUMS
+            "${pre[@]}" --notes-file notes.md *.apk *.zip manifest-android.json SHA256SUMS
