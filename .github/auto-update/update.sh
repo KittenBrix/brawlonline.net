@@ -141,8 +141,10 @@ if ! git diff --quiet android.lock; then
 fi
 echo "- result: $(git rev-parse --short HEAD)" >>"$report"
 # How much of the Android layer is still inside upstream's files (each line can conflict with a later release).
-if [ -x .github/scripts/android-layer-report.sh ] && git rev-parse -q --verify "$up" >/dev/null; then
-  layer=$(.github/scripts/android-layer-report.sh "$up" 2>/dev/null | tail -3 | sed 's/^/  /')
+layer_report="$here/../scripts/android-layer-report.sh"
+[ -f "$layer_report" ] || layer_report=.github/scripts/android-layer-report.sh
+if [ -f "$layer_report" ] && git rev-parse -q --verify "$up" >/dev/null; then
+  layer=$(bash "$layer_report" "$up" 2>/dev/null | tail -3 | sed 's/^/  /')
   echo "- the Android layer inside upstream's files:" >>"$report"
   echo "$layer" >>"$report"
 fi
