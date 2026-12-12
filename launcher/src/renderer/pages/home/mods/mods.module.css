@@ -1420,3 +1420,20 @@
   overflow: visible;
   white-space: nowrap;
 }
+
+/* A phone held upright (about 490 px at its default zoom): the controller under the title, less padding. */
+@media (max-width: 599px) {
+  .page {
+    padding: 12px 12px 12px;
+  }
+
+  .head {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .headControls {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}

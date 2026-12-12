@@ -41,6 +41,7 @@ import { useAccount } from "@/lib/hooks/use_account";
 import { useAppUpdate } from "@/lib/hooks/use_app_update";
 import { useLocalStorage } from "@/lib/hooks/use_local_storage";
 import { useLoginModal } from "@/lib/hooks/use_login_modal";
+import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useRouteMemory } from "@/lib/hooks/use_route_memory";
 import { useNotificationSounds, usePlayProjectPlusWith } from "@/lib/hooks/use_settings";
 import { useSettingsModal } from "@/lib/hooks/use_settings_modal";
@@ -108,12 +109,15 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   // Folded, the tools are a column: their names show beside them, not over the next one.
   const toolTip = folded ? "right" : undefined;
   const foldLabel = folded ? Messages.openSidebar() : Messages.foldSidebar();
-  const fit = useFoldedFit(folded);
+  // On a phone the folded column is wider, its buttons bigger and spread down its height (sidebar.module.css .phone):
+  // it is measured for nothing, the tools always a column.
+  const phone = usePhoneLayout();
+  const fit = useFoldedFit(folded && !phone);
 
   return (
     <aside
       ref={fit.asideRef}
-      className={clsx(styles.side, folded && styles.folded, isMac && styles.mac)}
+      className={clsx(styles.side, folded && styles.folded, folded && phone && styles.phone, isMac && styles.mac)}
       data-testid="sidebar"
       data-folded={folded ? "" : undefined}
     >

@@ -26,12 +26,14 @@ import type { HomeGame, HomeGames } from "@/lib/home_games/use_home_games";
 import { useFollowFocus, useHomeGames } from "@/lib/home_games/use_home_games";
 import { useAccount } from "@/lib/hooks/use_account";
 import { useOnlineGame } from "@/lib/hooks/use_online_game";
+import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useRatingHistory } from "@/lib/hooks/use_rating_history";
 import { useEnableRankDisplay, useLaunchGameOnPlay, usePlayProjectPlusWith } from "@/lib/hooks/use_settings";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { formatPosition, formatProfileRating } from "@/lib/ranked_format";
 import { useRoomList } from "@/lib/social/use_room_list";
 import { GameArt } from "@/pages/home/mods/game_art";
+import { ModsControllerMenu } from "@/pages/home/mods/mods_controller_menu";
 import type { OtherGamesLocationState } from "@/pages/home/mods/mods_tab";
 import { OTHER_GAMES_PATH } from "@/pages/home/mods/paths";
 import { PublicRooms } from "@/pages/home/overview/public_rooms/public_rooms";
@@ -60,6 +62,7 @@ export const PlayPage = React.memo(function PlayPage() {
   const { query } = useRoomList();
   const online = query.data?.online;
   const switchedToMod = useOnlineGame().ranked != null;
+  const phone = usePhoneLayout();
   // The game chips (docs/design/every-game.md §1): the ticked games are what this page is about.
   const home = useHomeGames();
   useFollowFocus(home.focus, home.chips.length > 0);
@@ -94,6 +97,12 @@ export const PlayPage = React.memo(function PlayPage() {
         </span>
         {/* Project Punch is Project+'s own (its Offline Launcher on P+'s card): nothing of it in a mod. */}
         {!switchedToMod && !lobbyFocus && <ProjectPunchButton />}
+        {/* On a phone the Games page's controller menu here too, to set up and remap a controller before playing. */}
+        {phone && (
+          <span className={styles.controllerSlot}>
+            <ModsControllerMenu />
+          </span>
+        )}
       </div>
       {known && <GameChips home={home} />}
       {/* The Play buttons on the left, the player's rank on the right (Sarah's board). */}

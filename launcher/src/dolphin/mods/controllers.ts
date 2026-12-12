@@ -25,6 +25,10 @@ export function deviceLabel(device: string): string {
   if (/keyboard/i.test(name)) {
     return "Keyboard";
   }
+  // Android's on-screen buttons (its Dolphin's touch controls).
+  if (/touchscreen/i.test(name)) {
+    return "Touch controls";
+  }
   if (source === "XInput") {
     return `Xbox controller${nth}`;
   }
@@ -46,13 +50,22 @@ function extensionLabel(extension: string): string | null {
   }
 }
 
+/** A GameCube port's device when Dolphin.ini doesn't name one: our Dolphin's defaults (MainSettings.cpp), the adapter
+ * on every port, except on Android, where port 1 is a standard controller (its touch controls) and the others none. */
+export type SiDefaults = { first: number; others: number };
+const DESKTOP_SI_DEFAULTS: SiDefaults = { first: SIDEVICE_DEFAULT, others: SIDEVICE_DEFAULT };
+export const ANDROID_SI_DEFAULTS: SiDefaults = { first: SIDEVICE_GC_CONTROLLER, others: 0 };
+
 /**
  * The controllers set up in Dolphin's Controllers settings (the netplay User folder's
  * `Config/Dolphin.ini`, `GCPadNew.ini`, `WiimoteNew.ini`), folded by kind: the GameCube ports
  * that have a standard controller or the adapter, and the Wii Remotes that are emulated or real,
  * in order. Dolphin plays the first of the kind plugged in (Machine::PickLocal).
  */
-export async function readDolphinControllers(userFolder: string): Promise<DolphinControllers> {
+export async function readDolphinControllers(
+  userFolder: string,
+  siDefaults: SiDefaults = DESKTOP_SI_DEFAULTS,
+): Promise<DolphinControllers> {
   const config = path.join(userFolder, "Config");
   const [dolphin, gcPads, wiimotes] = await Promise.all([
     IniFile.init(path.join(config, "Dolphin.ini")),
@@ -62,7 +75,8 @@ export async function readDolphinControllers(userFolder: string): Promise<Dolphi
   const gc: SetUpController[] = [];
   const core = dolphin.getSection("Core");
   for (let i = 0; i < 4; i++) {
-    const si = Number(core?.get(`SIDevice${i}`, String(SIDEVICE_DEFAULT)) ?? SIDEVICE_DEFAULT);
+    const fallback = i === 0 ? siDefaults.first : siDefaults.others;
+    const si = Number(core?.get(`SIDevice${i}`, String(fallback)) ?? fallback);
     if (si === SIDEVICE_WIIU_ADAPTER) {
       gc.push({ index: i + 1, device: "GameCube adapter", label: "GameCube adapter" });
     } else if (si === SIDEVICE_GC_CONTROLLER) {
