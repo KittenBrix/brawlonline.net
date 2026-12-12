@@ -109,11 +109,18 @@ newer versionCode) and installs on one tap. Two additions:
 
 ## Order of work
 
-0. Done on this branch: MainSettings.cpp's line endings; `android-layer-report.sh`.
-1. Robot: merge the desktop release's commit (step 2), report the layer's size.
+0. Done: MainSettings.cpp's line endings; `android-layer-report.sh`.
+1. Done: the robot (`android-auto-release.yml`, `.github/auto-update/`): the desktop release's own commit, rerere
+   learned from the history's merges, the type check, the prerelease, `android-promote.yml`; the app's
+   desktop-ahead check (EmissaryRecomp `AppUpdate.java`). Tested on 0.2.45: merging upstream 0.2.45 into main stopped
+   on five Settings files; with rerere learned from KittenBrix's own 0.2.45 merge the same merge makes itself, and
+   the type check then names the two files KittenBrix had to fix by hand after that merge
+   (`src/android/project_punch.ts`'s handler type, `mod_card_storage_setting.tsx`'s import): what a person still
+   does is what upstream's API changes ask for. Not done: the matchmaking handshake (step 5), the "Test builds"
+   switch (a tester installs the prerelease's APK from its page instead).
 2. The phone CSS into `src/android/phone.css` with stable class names (9 files out of upstream's).
 3. Platform slots for the UI code (15 files down to one line each); offer the slots upstream.
 4. Pull requests upstream for the server and core changes.
-5. Live robot on KittenBrix with prerelease + Promote; then the phone side (turned-away check, Test builds).
+5. Live on KittenBrix: merge this branch into main (the workflows run there only; `EMISSARY_GAME_REPO` set).
 
 Each step is useful alone; 1 and 2 already remove most of what stopped 0.2.45.

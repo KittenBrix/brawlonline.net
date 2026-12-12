@@ -45,6 +45,21 @@ fails (GitHub emails the maintainer) when they differ, saying whether upstream m
    ship, set `emissary.commit` to its `master` commit.
 4. Push `main`: the workflow builds the APK as an artifact (a compile check), then publish.
 
+### By itself: Android auto-release
+
+`android-auto-release.yml` does the steps above twice an hour when the desktop is ahead
+(docs/android-hooks-updater.md): it merges the upstream commit the desktop release was built from
+(`.github/auto-update/release-commit.sh`), resolving conflicts people already resolved in main's earlier merges the
+same way (git rerere, `.github/auto-update/rerere-train.sh`), takes EmissaryRecomp, sets `android.lock`, type-checks the
+launcher, pushes `auto/android-<version>` and starts **Android** on it with "Publish" and "Prerelease". The APK goes
+through the smoke job and is published as a **prerelease**, which phones don't take. Install it on a phone, play, then
+run **Android promote** (`android-promote.yml`): the prerelease becomes the release every phone updates to, and main
+moves to its commit (or a pull request, if main moved on). Whatever needs a person (a new conflict, a type error, a
+failed step) is an issue "Android <version> needs a person" with the report.
+
+Meanwhile the app itself (EmissaryRecomp's `AppUpdate.java`) sees the desktop ahead of it, tells the player once why
+matchmaking waits, and looks for the release every 2 minutes, so phones update minutes after the promote.
+
 ## Publishing
 
 Actions > Android > Run workflow on `main`, build number 0 (then 1, 2, ... for rebuilds of the same appVersion),
