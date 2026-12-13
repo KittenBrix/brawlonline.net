@@ -1,0 +1,16 @@
+_DolphinBridge_DeleteKey
+_DolphinBridge_Exists
+_DolphinBridge_GetAvailableBackends
+_DolphinBridge_GetBool
+_DolphinBridge_GetFloat
+_DolphinBridge_GetInt
+_DolphinBridge_GetString
+_DolphinBridge_Init
+_DolphinBridge_IsOverridden
+_DolphinBridge_LoadGameInis
+_DolphinBridge_Save
+_DolphinBridge_SetBool
+_DolphinBridge_SetFloat
+_DolphinBridge_SetInt
+_DolphinBridge_SetString
+_DolphinBridge_UnloadGameInis
