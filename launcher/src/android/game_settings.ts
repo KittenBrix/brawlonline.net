@@ -4,7 +4,13 @@
 // request files in the Online folder that a running game (Dolphin or EmissaryRecomp, one core) takes within a second.
 // Android's Dolphin and EmissaryRecomp share the one Dolphin.ini and Online folder.
 import { currentClipButtons } from "@common/clip_hotkey";
-import { inputDelayForGame, normalizeInputDelay, offlineDelayFrames } from "@common/input_delay";
+import {
+  INPUT_DELAY_NORMAL,
+  INPUT_DELAY_SMOOTH,
+  inputDelayForGame,
+  normalizeInputDelay,
+  offlineDelayFrames,
+} from "@common/input_delay";
 import { INPUT_DISPLAY_REQUEST_FILE, normalizeInputDisplay } from "@common/input_display";
 import { normalizeQuickChat, QUICK_CHAT_FILE, quickChatFileText } from "@common/quick_chat";
 
@@ -38,10 +44,21 @@ async function interpolates(s: Settings): Promise<boolean> {
   }
 }
 
+/**
+ * The profile a phone plays for the setting: Normal as Smooth. The profiles are tuned to a PC's cost of re-running a
+ * frame in a rollback (GameplaySession.h ProfileInputDelay: median 3.3 ms, so Normal leaves rollbacks 1-2 frames
+ * deep). A phone re-runs a frame in 8-12 ms (EmissaryRecomp docs/android.md, Pixel 7), so each such rollback costs it
+ * 2-3 frames and the match slows: Smooth's one frame more (never past the delay that leaves no rollbacks) keeps them
+ * shallow. A player's delay smooths only their own screen. Aggressive and a number of frames stay as picked.
+ */
+export function phoneInputDelay(setting: number): number {
+  return setting === INPUT_DELAY_NORMAL ? INPUT_DELAY_SMOOTH : setting;
+}
+
 /** The input delay and offline frames as the game takes them (SettingsManager's getGameInputDelay and getOfflineDelayFrames). */
 async function inputDelays(s: Settings): Promise<{ inputDelay: number; offlineInputDelay: number }> {
   const interp = await interpolates(s);
-  const setting = normalizeInputDelay(s.inputDelay);
+  const setting = phoneInputDelay(normalizeInputDelay(s.inputDelay));
   return {
     inputDelay: inputDelayForGame(setting, interp),
     offlineInputDelay: offlineDelayFrames(setting, s.offlineInputDelay ?? true, s.lastOnlineInputDelay ?? null, interp),
