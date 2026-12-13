@@ -23,7 +23,8 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       // BrawlOnline carries Dolphin; EmissaryRecomp is the add-on it downloads (Settings > Add-ons), as on the desktop.
       playProjectPlusWith: "dolphin",
       onlineGame: "pplus",
-      emissaryAutoUpdate: false,
+      // As the desktop: a newer EmissaryRecomp pack downloads by itself (on Wi-Fi; LauncherGame.java), and Play takes it.
+      emissaryAutoUpdate: true,
       // Brawlback's Dolphin is a desktop program: no crossplay search and no Brawlback button on a phone.
       brawlbackCrossplay: false,
       hideBrawlbackOnHome: true,
