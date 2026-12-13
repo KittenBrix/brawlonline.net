@@ -33,11 +33,19 @@ import { useSearchText } from "@/lib/hooks/use_search_text";
 import { formatRating, formatRecord, RATING_DOWN_COLOR, RATING_UP_COLOR } from "@/lib/ranked_format";
 import { MatchHistoryPageMessages as MatchHistoryMessages } from "@/pages/match_history/match_history_page.messages";
 import { GameChipPick } from "@/pages/play/game_chips/game_chips_view";
+import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useServices } from "@/services";
 import type { LeaderboardEntry } from "@/services/backend/types";
 
 import { LeaderboardPageMessages as Messages } from "./leaderboard_page.messages";
 import styles from "./leaderboard_page.module.css";
+
+/**
+ * A phone held upright (usePhoneLayout): about 350 px for the table. The six columns' fixed widths came to 488 px, so
+ * the player's column ("the rest") was 0 px wide and no name showed (bug reports #640, #655). Compact keeps four
+ * columns (position, player, main, rating), puts the rank badge before the name, and drops the record.
+ */
+export const LeaderboardCompactContext = React.createContext(false);
 
 type LeaderboardPageData = CursorPage<LeaderboardEntry> & { total: number };
 
@@ -68,6 +76,7 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
   const { backendService } = useServices();
   const myUid = useAccount((s) => s.user?.uid);
   const myCode = useAccount((s) => s.userData?.playKey?.connectCode);
+  const phone = usePhoneLayout();
   // One game's ladder at a time (docs/design/every-game.md §1): Home's chip games that have Ranked, as chips; first
   // the client's game (Home's one ticked game), else Project+'s.
   const { game: clientGame } = useOnlineGame();
@@ -171,7 +180,8 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
   return (
     // Its names' hover cards and profiles show this game's rank (docs/design/profiles.md §11), not the player's pick.
     <ProfileGameContext.Provider value={game ?? ""}>
-      <div className={styles.page}>
+      <LeaderboardCompactContext.Provider value={phone}>
+      <div className={phone ? `${styles.page} ${styles.phone}` : styles.page}>
         <div className={styles.head}>
           <div className={styles.titleBlock}>
             <h1 className={styles.title}>{Messages.leaderboard()}</h1>
@@ -294,6 +304,7 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
           </div>
         )}
       </div>
+      </LeaderboardCompactContext.Provider>
     </ProfileGameContext.Provider>
   );
 });
@@ -305,6 +316,16 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
  * ("1234 ▼-123"), the badge, the main, "9999.9", "999-999"; the player's column takes the rest.
  */
 export const LeaderboardColumns = React.memo(function LeaderboardColumns() {
+  if (React.useContext(LeaderboardCompactContext)) {
+    return (
+      <colgroup>
+        <col style={{ width: 72 }} />
+        <col />
+        <col style={{ width: 40 }} />
+        <col style={{ width: 64 }} />
+      </colgroup>
+    );
+  }
   return (
     <colgroup>
       <col style={{ width: 120 }} />
@@ -318,6 +339,18 @@ export const LeaderboardColumns = React.memo(function LeaderboardColumns() {
 });
 
 export const LeaderboardHead = React.memo(function LeaderboardHead() {
+  if (React.useContext(LeaderboardCompactContext)) {
+    return (
+      <TableHead>
+        <TableRow>
+          <TableCell>{Messages.position()}</TableCell>
+          <TableCell>{Messages.player()}</TableCell>
+          <TableCell />
+          <TableCell align="right">{Messages.rating()}</TableCell>
+        </TableRow>
+      </TableHead>
+    );
+  }
   return (
     <TableHead>
       <TableRow>
@@ -347,6 +380,46 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
   stuck?: "top" | "bottom" | null;
 }) {
   const strong = isMe ? { fontWeight: "bold" } : undefined;
+  const compact = React.useContext(LeaderboardCompactContext);
+  if (compact) {
+    // The top three get a medal colour and a bigger name (styles.top1..3).
+    const pos = entry.position ?? 0;
+    const top = pos >= 1 && pos <= 3 ? styles[`top${pos}`] : undefined;
+    return (
+      <TableRow
+        data-me={isMe || undefined}
+        data-stuck={stuck ?? undefined}
+        className={[isMe ? styles.meRow : "", top ?? ""].join(" ").trim() || undefined}
+      >
+        <TableCell className={styles.compactPos} sx={{ whiteSpace: "nowrap", ...strong }}>
+          <span className={styles.posNum}>{entry.position}</span>
+          <PositionChange change={entry.positionChange} />
+        </TableCell>
+        <TableCell className={styles.playerCell} sx={{ paddingY: "6px", ...strong }}>
+          <span className={styles.compactPlayer}>
+            <RankBadge rank={entry.rank} setsToPlace={entry.setsToPlace} size="small" />
+            <span className={styles.compactName}>
+              <span className={styles.player}>
+                {entry.country && <Flag code={entry.country} height={11} title={countryName(entry.country)} />}
+                <UserName user={entry} showCode={false} profileLink={true} badgePlace="leaderboard" />
+              </span>
+              <span className={styles.code} data-testid="leaderboard-code">
+                {entry.connectCode}
+              </span>
+            </span>
+          </span>
+        </TableCell>
+        <TableCell sx={{ paddingX: "4px", paddingY: "2px" }}>
+          {(entry.main || entry.mainIcon) && (
+            <CharacterIcon character={entry.main ?? ""} icon={entry.mainIcon} iconLabel={entry.mainIconLabel} size={24} />
+          )}
+        </TableCell>
+        <TableCell align="right" sx={{ whiteSpace: "nowrap", paddingLeft: "4px", ...strong }}>
+          {formatRating(entry.rating)}
+        </TableCell>
+      </TableRow>
+    );
+  }
   return (
     <TableRow data-me={isMe || undefined} data-stuck={stuck ?? undefined} className={isMe ? styles.meRow : undefined}>
       <TableCell sx={{ whiteSpace: "nowrap", ...strong }}>
