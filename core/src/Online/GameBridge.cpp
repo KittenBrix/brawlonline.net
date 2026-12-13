@@ -1740,9 +1740,10 @@ void Service(const Core::CPUThreadGuard& guard, u32 mailbox, u16 version)
       WriteResponse(guard, mailbox, seq, *response);
       responded = true;
     }
-    // Polls (the match state and the ranked step every frame, the rank every second) stay out
-    // of the log unless their answer changes.
+    // Polls (the match state and the ranked step every frame, the rank and the online status
+    // every second) stay out of the log unless their answer changes.
     const bool poll = cmd == CMD_GET_MATCH_STATE || cmd == CMD_GP_FETCH_STEP || cmd == CMD_GET_RANK ||
+                      cmd == CMD_GET_ONLINE_STATUS ||
                       (cmd == CMD_ROOM && R8(guard, payload) == 0);
     if (!poll)
     {

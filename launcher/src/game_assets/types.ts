@@ -7,7 +7,12 @@
 
 /** URL scheme the main process serves the asset cache on. */
 export const GAME_ASSET_SCHEME = "game-asset";
-export const GAME_ASSET_BASE_URL = `${GAME_ASSET_SCHEME}://cache/`;
+/**
+ * Where the renderer loads the cache from. The Android app (ANDROID.md) has no such scheme: its WebView serves the
+ * stock icons it takes off the player's disc at the launcher's own origin (EmissaryRecomp LauncherActivity, StockIcons).
+ */
+export const GAME_ASSET_BASE_URL =
+  process.env.ANDROID_LAUNCHER === "1" ? "https://launcher.emissary.android/game-asset/" : `${GAME_ASSET_SCHEME}://cache/`;
 
 export type NineSlice = { top: number; right: number; bottom: number; left: number };
 
