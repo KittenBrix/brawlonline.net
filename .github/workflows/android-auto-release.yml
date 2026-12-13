@@ -2,7 +2,9 @@
 # prerelease that phones don't take yet; a person promotes it (android-promote.yml) after trying it on a phone.
 #
 # Twice an hour (and on Run workflow), when the desktop feed (updates/launcher/latest.yml) is ahead of the newest
-# android-v* release and no prerelease of that version is waiting:
+# android-v* release, or (with EMISSARY_PUSH_TOKEN) kalomaze's EmissaryRecomp master has a newer VERSION than the one
+# android.lock's commit is on (a rebuild of the same desktop version: android-v<version>-<n>, the next free n, whose
+# Emissary pack the app's own updater takes), and no prerelease of that version is waiting:
 #   1. .github/auto-update/update.sh on main: merges the upstream commit the desktop release was built from
 #      (release-commit.sh), with the conflicts people resolved in earlier merges resolved the same way (git rerere,
 #      learned from main's recent merges), takes EmissaryRecomp, sets android.lock.
@@ -62,6 +64,7 @@ jobs:
         env:
           WANT: ${{ inputs.desktop }}
           FORCE: ${{ inputs.force }}
+          HAS_EMISSARY_TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN != '' }}
         run: |
           desktop=${WANT:-$(curl -fsSL --retry 3 "$FEED" | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1)}
           [[ "$desktop" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no desktop version ($desktop)"; exit 1; }
@@ -70,15 +73,39 @@ jobs:
           waiting=$(jq -r --arg v "android-v$desktop" '[.[] | select(.tagName == $v or (.tagName | startswith($v + "-"))) | select(.isPrerelease) | select(.isDraft | not)][0].tagName // ""' <<<"$list")
           have=$(jq -r --arg v "android-v$desktop" '[.[] | select(.tagName == $v or (.tagName | startswith($v + "-"))) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""' <<<"$list")
           echo "desktop $desktop; phones have ${released:-nothing}; prerelease waiting: ${waiting:-none}"
+          # EmissaryRecomp: kalomaze's master VERSION against the VERSION at main's android.lock commit. A newer one is
+          # a reason to build even when this desktop version is out (the merge needs EMISSARY_PUSH_TOKEN).
+          lock=$(gh api "repos/$GITHUB_REPOSITORY/contents/android.lock?ref=main" -H 'Accept: application/vnd.github.raw' 2>/dev/null || true)
+          erepo=$(jq -r '.emissary.repo // ""' <<<"$lock" 2>/dev/null || true)
+          ecommit=$(jq -r '.emissary.commit // ""' <<<"$lock" 2>/dev/null || true)
+          ehave=""; [ -z "$ecommit" ] || ehave=$(gh api "repos/$erepo/contents/VERSION?ref=$ecommit" -H 'Accept: application/vnd.github.raw' 2>/dev/null | tr -d '[:space:]' || true)
+          enew=$(gh api "repos/$EMISSARY_UPSTREAM/contents/VERSION" -H 'Accept: application/vnd.github.raw' 2>/dev/null | tr -d '[:space:]' || true)
+          eahead=false
+          if [[ "$ehave" =~ ^[0-9]+(\.[0-9]+)*$ && "$enew" =~ ^[0-9]+(\.[0-9]+)*$ && "$ehave" != "$enew" ]] &&
+             [ "$(printf '%s\n%s\n' "$ehave" "$enew" | sort -V | tail -1)" = "$enew" ]; then
+            eahead=true
+          fi
+          echo "EmissaryRecomp: android.lock's is ${ehave:-unknown}, $EMISSARY_UPSTREAM master is ${enew:-unknown}"
           go=true
           if [ "$FORCE" != true ]; then
-            if [ -n "$have" ]; then echo "$have is out: nothing to do."; go=false
-            elif [ -n "$waiting" ]; then echo "::notice::$waiting is built and waits for Promote (android-promote.yml)."; go=false; fi
+            if [ -n "$waiting" ]; then echo "::notice::$waiting is built and waits for Promote (android-promote.yml)."; go=false
+            elif [ -n "$have" ] && [ "$eahead" = true ] && [ "$HAS_EMISSARY_TOKEN" = true ]; then
+              echo "$have is out, but EmissaryRecomp $enew is newer than android.lock's $ehave: a rebuild with it."
+            elif [ -n "$have" ] && [ "$eahead" = true ]; then
+              echo "::notice::EmissaryRecomp $enew is out (android.lock has $ehave): set the secret EMISSARY_PUSH_TOKEN to take it by itself."; go=false
+            elif [ -n "$have" ]; then echo "$have is out: nothing to do."; go=false; fi
           fi
+          # The next build number no release or tag of this version has (android.yml makes android-v<version>-<n>).
+          n=0
+          while jq -e --arg t "android-v$desktop$([ $n = 0 ] || echo "-$n")" 'any(.[]; .tagName == $t)' <<<"$list" >/dev/null ||
+                gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/android-v$desktop$([ $n = 0 ] || echo "-$n")" >/dev/null 2>&1; do
+            n=$((n + 1)); [ $n -le 99 ] || { echo "::error::no free build number for $desktop"; exit 1; }
+          done
           {
             echo "desktop=$desktop"
             echo "released=$released"
             echo "go=$go"
+            echo "build=$n"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
@@ -153,15 +180,16 @@ jobs:
         if: steps.types.outputs.ok == 'true'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
+          BUILD: ${{ steps.plan.outputs.build }}
           REPORT: ${{ runner.temp }}/report.md
         run: |
           rm -rf emissary
           git push -q -f origin "HEAD:refs/heads/auto/android-$DESKTOP"
           gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "auto/android-$DESKTOP" \
-            -f build=0 -f publish=true -f prerelease=true
+            -f build="$BUILD" -f publish=true -f prerelease=true
           {
             echo "- pushed auto/android-$DESKTOP ($(git rev-parse --short HEAD)); android.yml started on it: build,"
-            echo "  emulator test over the newest release, then the prerelease android-v$DESKTOP."
+            echo "  emulator test over the newest release, then the prerelease android-v$DESKTOP$([ "$BUILD" = 0 ] || echo "-$BUILD")."
             echo "- then: install the prerelease's APK on a phone, play a match, and run **Android promote**"
             echo "  (android-promote.yml) to release it to every phone and move main."
           } >> "$REPORT"
