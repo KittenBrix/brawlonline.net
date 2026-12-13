@@ -79,7 +79,9 @@ jobs:
           erepo=$(jq -r '.emissary.repo // ""' <<<"$lock" 2>/dev/null || true)
           ecommit=$(jq -r '.emissary.commit // ""' <<<"$lock" 2>/dev/null || true)
           ehave=""; [ -z "$ecommit" ] || ehave=$(gh api "repos/$erepo/contents/VERSION?ref=$ecommit" -H 'Accept: application/vnd.github.raw' 2>/dev/null | tr -d '[:space:]' || true)
-          enew=$(gh api "repos/$EMISSARY_UPSTREAM/contents/VERSION" -H 'Accept: application/vnd.github.raw' 2>/dev/null | tr -d '[:space:]' || true)
+          enew=$(curl -fsSL --retry 3 "https://raw.githubusercontent.com/$EMISSARY_UPSTREAM/master/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
+          [[ "$enew" =~ ^[0-9]+(\.[0-9]+)*$ ]] || enew=""
+          [[ "$ehave" =~ ^[0-9]+(\.[0-9]+)*$ ]] || ehave=""
           eahead=false
           if [[ "$ehave" =~ ^[0-9]+(\.[0-9]+)*$ && "$enew" =~ ^[0-9]+(\.[0-9]+)*$ && "$ehave" != "$enew" ]] &&
              [ "$(printf '%s\n%s\n' "$ehave" "$enew" | sort -V | tail -1)" = "$enew" ]; then
@@ -88,7 +90,19 @@ jobs:
           echo "EmissaryRecomp: android.lock's is ${ehave:-unknown}, $EMISSARY_UPSTREAM master is ${enew:-unknown}"
           go=true
           if [ "$FORCE" != true ]; then
-            if [ -n "$waiting" ]; then echo "::notice::$waiting is built and waits for Promote (android-promote.yml)."; go=false
+            # A prerelease waiting with an older Emissary pack than kalomaze's master is not one to wait on: a tester
+            # would only get the old pack (the matchmaking server refuses old EmissaryRecomp versions).
+            wpack=""; [ -z "$waiting" ] || wpack=$(gh release download "$waiting" --repo "$GITHUB_REPOSITORY" -p manifest-android.json -O - 2>/dev/null | jq -r '.version // ""' 2>/dev/null | sed 's/^v//' || true)
+            wstale=false
+            if [[ -n "$waiting" && "$wpack" =~ ^[0-9]+(\.[0-9]+)*$ && "$enew" =~ ^[0-9]+(\.[0-9]+)*$ && "$wpack" != "$enew" ]] &&
+               [ "$(printf '%s\n%s\n' "$wpack" "$enew" | sort -V | tail -1)" = "$enew" ]; then
+              wstale=true
+            fi
+            if [ -n "$waiting" ] && [ "$wstale" = true ] && [ "$HAS_EMISSARY_TOKEN" = true ]; then
+              echo "$waiting waits with EmissaryRecomp $wpack, but $enew is out: a rebuild with it."
+            elif [ -n "$waiting" ] && [ "$wstale" = true ]; then
+              echo "::notice::$waiting waits with EmissaryRecomp $wpack, $enew is out: set the secret EMISSARY_PUSH_TOKEN to take it by itself."; go=false
+            elif [ -n "$waiting" ]; then echo "::notice::$waiting is built and waits for Promote (android-promote.yml)."; go=false
             elif [ -n "$have" ] && [ "$eahead" = true ] && [ "$HAS_EMISSARY_TOKEN" = true ]; then
               echo "$have is out, but EmissaryRecomp $enew is newer than android.lock's $ehave: a rebuild with it."
             elif [ -n "$have" ] && [ "$eahead" = true ]; then
