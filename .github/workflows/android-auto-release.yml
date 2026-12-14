@@ -1,5 +1,6 @@
 # Each Brawl Online desktop release made into an Android release by itself (docs/android-hooks-updater.md), up to a
-# prerelease that phones don't take yet; a person promotes it (android-promote.yml) after trying it on a phone.
+# prerelease that phones don't take yet; a person promotes it (android-promote.yml) after trying it on a phone, or, with the
+# repository variable ANDROID_AUTO_RELEASE on, android.yml promotes it once it has built and passed its start test.
 #
 # Twice an hour (and on Run workflow), when the desktop feed (updates/launcher/latest.yml) is ahead of the newest
 # android-v* release and no prerelease of that version is waiting:
@@ -178,6 +179,10 @@ jobs:
           echo "- run: $RUN" >> "$REPORT"
           cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
           title="Android $DESKTOP needs a person"
+          # Issues are off in this repository: the run's red mark and its summary are then the "needs a person" note.
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != true ]; then
+            [ "$OK" = true ]; exit
+          fi
           issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number -q '.[0].number // ""')
           if [ "$OK" = true ]; then
             [ -z "$issue" ] || gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Merged and building: $RUN"
