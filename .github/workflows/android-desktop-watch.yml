@@ -1,0 +1,56 @@
+# Watches the desktop release feed and starts the Android robot (android-auto-release.yml) as soon as a new desktop
+# version is out, so phones get it without anyone building by hand. GitHub's schedules fire late or not at all on this
+# repository (the robot's half-hourly cron ran twice on Dec 13), so this job checks the feed every 5 minutes itself,
+# and before GitHub's 6-hour limit starts the next watcher and ends. The cron line below only restarts the chain if it
+# ever breaks; Actions minutes are free on a public repository.
+#
+# It changes nothing itself: the robot decides whether a version needs building (no release, prerelease or
+# auto/android-<version> branch of it yet), merges, builds, tests on the emulator and publishes.
+name: Android desktop watch
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7 */6 * * *'
+
+permissions:
+  actions: write   # start the robot and the next watcher
+  contents: read
+
+concurrency:
+  group: android-desktop-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: vars.ANDROID_DESKTOP_WATCH != 'off'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FEED: https://brawlonline.net/updates/launcher/latest.yml
+    steps:
+      - name: Watch the desktop feed
+        run: |
+          end=$(( $(date +%s) + 330 * 60 ))
+          started=""
+          while [ "$(date +%s)" -lt "$end" ]; do
+            v=$(curl -fsSL --retry 3 "$FEED" 2>/dev/null | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1 || true)
+            if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$v" != "$started" ]]; then
+              built=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName \
+                -q "[.[] | select(.tagName == \"android-v$v\" or (.tagName | startswith(\"android-v$v-\")))] | length")
+              branch=$(gh api "repos/$GITHUB_REPOSITORY/branches/auto/android-$v" --jq .name 2>/dev/null || true)
+              running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-auto-release.yml --limit 5 \
+                --json status -q '[.[] | select(.status != "completed")] | length')
+              if [ "$built" = 0 ] && [ -z "$branch" ] && [ "$running" = 0 ]; then
+                echo "$(date -u +%H:%M) desktop $v has no Android build: starting the robot"
+                gh workflow run android-auto-release.yml --repo "$GITHUB_REPOSITORY" --ref main
+                echo "- $(date -u +%H:%M) desktop $v: robot started" >> "$GITHUB_STEP_SUMMARY"
+                started=$v
+              fi
+            fi
+            sleep 300
+          done
+      - name: Start the next watcher
+        if: always()
+        run: gh workflow run android-desktop-watch.yml --repo "$GITHUB_REPOSITORY" --ref main
