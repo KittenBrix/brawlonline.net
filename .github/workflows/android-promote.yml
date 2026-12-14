@@ -83,3 +83,12 @@ jobs:
               2>&1 || true)
             echo "- main moved on since ${sha::9}: pull request $url" >> "$GITHUB_STEP_SUMMARY"
           fi
+          # The next queue: Android changes for the next desktop release go to <this version>x (0.2.48x after 0.2.48),
+          # which android-auto-release.yml merges when that release comes.
+          version=${TAG#android-v}; version=${version%%-*}
+          if git ls-remote --exit-code origin "refs/heads/${version}x" >/dev/null; then
+            echo "- ${version}x already exists: queue Android changes for the next release there" >> "$GITHUB_STEP_SUMMARY"
+          else
+            git push -q origin "$sha:refs/heads/${version}x"
+            echo "- ${version}x started at ${sha::9}: queue Android changes for the next release there" >> "$GITHUB_STEP_SUMMARY"
+          fi

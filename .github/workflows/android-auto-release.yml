@@ -70,7 +70,11 @@ jobs:
           released=$(jq -r '[.[] | select(.tagName | startswith("android-v")) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""' <<<"$list")
           waiting=$(jq -r --arg v "android-v$desktop" '[.[] | select(.tagName == $v or (.tagName | startswith($v + "-"))) | select(.isPrerelease) | select(.isDraft | not)][0].tagName // ""' <<<"$list")
           have=$(jq -r --arg v "android-v$desktop" '[.[] | select(.tagName == $v or (.tagName | startswith($v + "-"))) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""' <<<"$list")
-          echo "desktop $desktop; phones have ${released:-nothing}; prerelease waiting: ${waiting:-none}"
+          # The queued Android changes for this release: the branch named after the version phones have, with an x
+          # (0.2.48x while phones are on 0.2.48). android-promote.yml starts the next one when a release goes out.
+          queue=${released#android-v}; queue=${queue%%-*}
+          queue=${queue:+${queue}x}
+          echo "desktop $desktop; phones have ${released:-nothing}; prerelease waiting: ${waiting:-none}; queue: ${queue:-none}"
           go=true
           if [ "$FORCE" != true ]; then
             if [ -n "$have" ]; then echo "$have is out: nothing to do."; go=false
@@ -79,6 +83,7 @@ jobs:
           {
             echo "desktop=$desktop"
             echo "released=$released"
+            echo "queue=$queue"
             echo "go=$go"
           } >> "$GITHUB_OUTPUT"
 
@@ -108,6 +113,27 @@ jobs:
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" = 0 ] || echo "- **stopped: needs a person** (update.sh exit $code)" >> "$REPORT"
+
+      # The Android changes devs queued for this release, and the release's changelog (.github/auto-update/queue.sh).
+      # Whatever goes wrong here leaves the queue out: the desktop update still goes out.
+      - name: Merge the queued Android changes, write the changelog
+        if: steps.update.outputs.code == '0'
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          QUEUE: ${{ steps.plan.outputs.queue }}
+          UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          pre=$(git rev-parse HEAD)
+          export BASE=$(git rev-parse origin/main)
+          [ -n "$QUEUE" ] || QUEUE=none
+          export QUEUE
+          if ! bash .github/auto-update/queue.sh; then
+            git merge --abort 2>/dev/null || true
+            git reset -q --hard "$pre"
+            echo "- **queued Android changes and changelog: the step failed (see its log); left out**" >> "$REPORT"
+            echo "::warning::queue.sh failed; the queued Android changes and the changelog are left out"
+          fi
 
       - uses: actions/setup-node@v4
         if: steps.update.outputs.code == '0'
