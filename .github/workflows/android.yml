@@ -253,7 +253,8 @@ jobs:
           echo "EMISSARY_GAME=$(cygpath -w "$RUNNER_TEMP/game/DATA")" >> "$GITHUB_ENV"
 
       # Incremental between runs: the last build folder, encrypted (it is the game's code too). A run sees caches of its
-      # own branch and the default branch: publish from main.
+      # own branch and the default branch, so only main saves one (about 4.5 minutes): every other branch, the robot's
+      # auto/android-<version> included, starts from main's.
       - name: Runner image
         id: image
         run: echo "id=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
@@ -376,7 +377,7 @@ jobs:
         run: python -c "import os, shutil; t=os.environ['RUNNER_TEMP']; shutil.rmtree(os.path.join(t, 'game'), ignore_errors=True); os.path.exists(os.path.join(t, 'release.jks')) and os.remove(os.path.join(t, 'release.jks'))"
 
       - name: Save the build cache
-        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch'
+        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
         continue-on-error: true
         env:
           EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
@@ -387,7 +388,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cache"
           python tools/ci/game_code.py cache-save --dir build --out "$RUNNER_TEMP/cache/build-android-arm64.tar.gz.gpg" "${skip[@]}"
       - name: Upload the build cache
-        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch'
+        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
