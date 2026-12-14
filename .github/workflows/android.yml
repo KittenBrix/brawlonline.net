@@ -500,6 +500,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write  # gh release create
+      actions: write   # starts Android promote for a robot build (ANDROID_AUTO_RELEASE)
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -519,7 +520,7 @@ jobs:
           sha256sum *.apk *.zip > SHA256SUMS
           cat SHA256SUMS
           cat > notes.md <<EOF
-          BrawlOnline $VERSION_NAME for Android (arm64 phones, Android 11 or newer): Brawl Online's launcher $VERSION_NAME
+          Brawl Online $VERSION_NAME for Android (arm64 phones, Android 11 or newer): Brawl Online's launcher $VERSION_NAME
           built from \`${SHA::9}\`, with EmissaryRecomp from $EMISSARY_REPO \`${EMISSARY_COMMIT::9}\`.
 
           Install the APK (allow installing from your browser or file manager), open it, and in "Emissary setup" import
@@ -533,5 +534,16 @@ jobs:
             pre=(--prerelease)
             printf '\n**Prerelease:** phones don'"'"'t update to it yet. Install the APK to try it; Android promote releases it.\n' >> notes.md
           fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "BrawlOnline $VERSION_NAME (Android)" \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Brawl Online $VERSION_NAME (Android)" \
             "${pre[@]}" --notes-file notes.md *.apk *.zip manifest-android.json SHA256SUMS
+      # A desktop release's Android build (android-auto-release.yml pushes auto/android-<version>) goes to every phone
+      # once it has built and passed the emulator start test, when the repository variable ANDROID_AUTO_RELEASE is on.
+      # Devs fix bugs after; a fix is the next build. Off (the default): it stays a prerelease for Android promote.
+      - name: Release a robot build to every phone
+        if: vars.ANDROID_AUTO_RELEASE == 'on' && github.ref_type == 'branch' && startsWith(github.ref_name, 'auto/android-') && inputs.prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          gh workflow run android-promote.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
+          echo "- $TAG passed its build and start test: Android promote started to release it to every phone" >> "$GITHUB_STEP_SUMMARY"
