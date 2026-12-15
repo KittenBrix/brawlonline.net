@@ -11,7 +11,7 @@ import { CharacterIcon } from "@/components/profile/character_icon";
 import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useFriendRelation } from "@/lib/social/use_friends";
-import { findPlayer, frontTab, useSocial } from "@/lib/social/use_social";
+import { findPlayer, frontTab, isOnline, useSocial } from "@/lib/social/use_social";
 
 import { FriendsIcon } from "./friend_icons";
 import { FriendPill } from "./friend_pill";
@@ -88,7 +88,7 @@ export const ChatDock = React.memo(function ChatDock() {
             key={`${state.you ?? ""}:${tab.uid}`}
             player={player}
             conversation={state.conversations[tab.uid]}
-            online={state.online.some((p) => p.uid === tab.uid)}
+            online={isOnline(state, tab.uid)}
             ignored={state.ignored.includes(tab.uid)}
             left={lefts[tab.uid] ?? EDGE}
             z={tab.z}
@@ -129,7 +129,7 @@ export const ChatDock = React.memo(function ChatDock() {
               }}
               player={player}
               open={tab.open}
-              online={state.online.some((p) => p.uid === tab.uid)}
+              online={isOnline(state, tab.uid)}
               unread={(state.conversations[tab.uid]?.unread ?? 0) > 0 && !state.ignored.includes(tab.uid)}
               onMenu={(t) => setMenu({ ...t, report: dmReport(tab.uid, state.conversations[tab.uid]?.lines) })}
             />
@@ -431,7 +431,7 @@ function useHistory(uid: string, live: ChatLine[] | undefined, viewRef: React.Re
   return { all, onScroll };
 }
 
-const ChatWindow = ({
+const ChatWindowImpl = ({
   player,
   conversation,
   online,
@@ -628,3 +628,7 @@ const ChatWindow = ({
     </div>
   );
 };
+
+// Drawn again only when its own props change: the dock draws on every change of the social state (every player who
+// comes or goes), and each open window would go through every line of its conversation again.
+const ChatWindow = React.memo(ChatWindowImpl);
