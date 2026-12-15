@@ -356,6 +356,7 @@ enum class ButtonLook
 {
   Ghost,
   Solid,
+  Green,  // (a phone's Clip and Save as highlight: Android)
 };
 
 float TextButtonWidth(const char* label, bool icon, float scale)
@@ -373,7 +374,9 @@ bool TextButton(const char* id, const char* label, ImVec2 p, float h, ButtonLook
   const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h));
   const bool over = ImGui::IsItemHovered();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const ImU32 bg = look == ButtonLook::Solid ? (over ? s_clip_hover : s_clip_col) : (over ? GHOST_HOVER : GHOST_BG);
+  const ImU32 bg = look == ButtonLook::Green ? (over ? IM_COL32(52, 214, 132, 255) : IM_COL32(30, 170, 96, 255)) :
+                   look == ButtonLook::Solid ? (over ? s_clip_hover : s_clip_col) :
+                                               (over ? GHOST_HOVER : GHOST_BG);
   dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), bg, 7.0f * scale, round);
   float x = p.x + 12.0f * scale;
   if (icon)
@@ -1268,6 +1271,9 @@ void Display(float scale)
       // (rendering is offered from Clip mode only).
       constexpr const char* CANCEL = "Cancel clip";
       constexpr const char* SAVE = "Save as highlight";
+      // (A phone has no Render here: its videos are saved from Replays > Highlights.)
+      if (!TOUCH)
+      {
       rx = RenderSplit(rx, bty, bh, scale, [first = info.first](bool music) {
         Send([start = s_clip_start, end = s_clip_end, music, label = ClipLabel(s_clip_start, s_clip_end, first)] {
           if (!Gprb::Replay::Playback::RequestRender(start, end, music, true, label))
@@ -1276,12 +1282,14 @@ void Display(float scale)
         EndClipMode();
       });
       rx -= 8.0f * scale;
+      }
       const auto star = [](ImDrawList* d, ImVec2 c, float s, ImU32 col) {
         StarOutline(d, c, s * 0.5f, col, std::max(1.3f, s * 0.09f));
       };
       const float sw = TextButtonWidth(SAVE, true, scale);
       rx -= sw;
-      if (TextButton("##replaysaveclip", SAVE, ImVec2(rx, bty), bh, ButtonLook::Ghost, star, scale))
+      if (TextButton("##replaysaveclip", SAVE, ImVec2(rx, bty), bh, TOUCH ? ButtonLook::Green : ButtonLook::Ghost,
+                     star, scale))
       {
         Send([start = s_clip_start, end = s_clip_end] {
           if (Gprb::Replay::Playback::SaveClip(start, end))
@@ -1414,7 +1422,8 @@ void Display(float scale)
         const float cw = TextButtonWidth(CLIP, true, scale);
         rx -= cw + 4.0f * scale;
         const auto scissors = [](ImDrawList* d, ImVec2 c, float s, ImU32 col) { IconScissors(d, c, s, col); };
-        if (TextButton("##replayclip", CLIP, ImVec2(rx, bty), bh, ButtonLook::Ghost, scissors, scale))
+        if (TextButton("##replayclip", CLIP, ImVec2(rx, bty), bh, TOUCH ? ButtonLook::Green : ButtonLook::Ghost,
+                     scissors, scale))
         {
           // Ends at the frame shown, starts 20 s before it; paused at its start, so Play plays it
           // and pauses at its end.
