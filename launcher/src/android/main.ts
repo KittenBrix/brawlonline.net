@@ -25,7 +25,7 @@ import { ipc_getGameStageIcons } from "../game_assets/ipc";
 import { ipc_sendBugReport } from "../main/ipc";
 import setupSocialIpc from "../social/setup";
 import setupSpectateIpc from "../spectate/setup";
-import { callApp } from "./electron_shim";
+import { callApp, unhandledEndpoints } from "./electron_shim";
 import {
   appPaths,
   gameManager,
@@ -73,8 +73,13 @@ ipc_cancelRoomLaunch.main!.handle(async ({ id }) => {
 // Bug reports: the desktop's (AccountsManager.sendBugReport), with the phone's logs zipped by the app.
 ipc_sendBugReport.main!.handle(async ({ uid, description }) => {
   const info = await callApp("android:systemInfo", {});
+  // What the phone's launcher asked the app for and it has no handler for yet (electron_shim's unhandledEndpoints):
+  // the screens that don't work on Android, in the report itself.
+  const missing = unhandledEndpoints();
   const req = {
-    description,
+    description: missing.length
+      ? `${description}\n\n[Android] missing endpoints this run: ${missing.map((m) => `${m.name} x${m.count}`).join(", ")}`
+      : description,
     launcherVersion: `${info.appVersion} (Android)`,
     platform: info.platform,
   };

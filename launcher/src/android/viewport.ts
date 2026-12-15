@@ -39,16 +39,27 @@ function nearestLevel(value: number): number {
   return nearest;
 }
 
-/** The distance between the first two touches in the screen's px, which a change of the viewport does not change. */
-function pinchDistance(touches: TouchList): number {
+const PINCH_START = 0.2;
+
+/** How many of the screen's px one CSS px of the page is (the viewport changes it; the screen does not). */
+function cssToScreen(): number {
   const portrait = window.innerHeight > window.innerWidth;
   const sw = window.screen.width;
   const sh = window.screen.height;
   const screenWidth = portrait ? Math.min(sw, sh) : Math.max(sw, sh);
-  const cssToScreen = screenWidth / Math.max(window.innerWidth, 1);
+  return screenWidth / Math.max(window.innerWidth, 1);
+}
+
+/** The distance between the first two touches in the screen's px, which a change of the viewport does not change. */
+function pinchDistance(touches: TouchList): number {
   const dx = touches[0].clientX - touches[1].clientX;
   const dy = touches[0].clientY - touches[1].clientY;
-  return Math.hypot(dx, dy) * cssToScreen;
+  return Math.hypot(dx, dy) * cssToScreen();
+}
+
+/** The point between the first two touches, in CSS px. */
+function midpoint(touches: TouchList): { x: number; y: number } {
+  return { x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2 };
 }
 
 /**
@@ -57,13 +68,16 @@ function pinchDistance(touches: TouchList): number {
  * lifted is kept in the setting, as Settings > Appearance's slider keeps it.
  */
 function setupPinchZoom() {
-  let pinch: { distance: number; zoom: number } | null = null;
+  // A pinch starts changing the zoom only once the fingers' spread has changed by PINCH_START (a fifth) more than
+  // they moved together; until then the two fingers scroll the page as usual, so a two-finger scroll of a list
+  // doesn't zoom it.
+  let pinch: { distance: number; zoom: number; mid: { x: number; y: number }; active: boolean } | null = null;
   document.addEventListener(
     "touchstart",
     (e) => {
       if (e.touches.length === 2) {
         const distance = pinchDistance(e.touches);
-        pinch = distance > 0 ? { distance, zoom } : null;
+        pinch = distance > 0 ? { distance, zoom, mid: midpoint(e.touches), active: false } : null;
       }
     },
     { passive: true },
@@ -74,8 +88,18 @@ function setupPinchZoom() {
       if (!pinch || e.touches.length !== 2) {
         return;
       }
+      const ratio = pinchDistance(e.touches) / pinch.distance;
+      if (!pinch.active) {
+        const mid = midpoint(e.touches);
+        const moved = Math.hypot(mid.x - pinch.mid.x, mid.y - pinch.mid.y) * cssToScreen();
+        const spread = Math.abs(ratio - 1) * pinch.distance;
+        if (Math.abs(ratio - 1) < PINCH_START || spread < moved) {
+          return;
+        }
+        pinch.active = true;
+      }
       e.preventDefault();
-      const level = nearestLevel((pinch.zoom * pinchDistance(e.touches)) / pinch.distance);
+      const level = nearestLevel(pinch.zoom * ratio);
       if (level !== zoom) {
         zoom = level;
         apply();
