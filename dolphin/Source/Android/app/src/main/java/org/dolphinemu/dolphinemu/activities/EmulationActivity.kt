@@ -953,7 +953,24 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
             .show()
     }
 
+    // A playback (Brawl Online test build: the launcher's replays, BRAWL_ONLINE_REPLAY_COMM): the first finger is
+    // the replay overlay's mouse (taps show it, double taps on a side jump, its buttons and seek bar work).
+    private val brawlOnlinePlayback = !System.getenv("BRAWL_ONLINE_REPLAY_COMM").isNullOrEmpty()
+
+    private fun playbackTouch(event: MotionEvent) {
+        val surface = findViewById<android.view.View>(R.id.surface_emulation) ?: return
+        val at = IntArray(2)
+        surface.getLocationInWindow(at)
+        val x = event.getX(0) - at[0]
+        val y = event.getY(0) - at[1]
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> NativeLibrary.PlaybackTouch(x, y, true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> NativeLibrary.PlaybackTouch(x, y, false)
+        }
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (brawlOnlinePlayback && !menuVisible) playbackTouch(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             var anyMenuClosed = false
 

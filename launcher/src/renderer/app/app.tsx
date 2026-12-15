@@ -2,6 +2,7 @@ import React from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { LoginDialog } from "@/app/header/login_dialog";
+import { PhoneModsPopup } from "@/app/shell/phone_mods_popup";
 import { PlayersRail } from "@/app/shell/players_rail";
 import type { NavItem } from "@/app/shell/sidebar";
 import { Sidebar } from "@/app/shell/sidebar";
@@ -70,23 +71,27 @@ export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem
           backgroundColor: "var(--page)",
         }}
       >
-        <main style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto", display: "flex" }}>
-          <Routes>
-            {menuItems.map((item) => {
-              const element = item.private ? (
-                <AuthGuard fallback={<LoginNotice />} render={(user) => <item.Component user={user} />} />
-              ) : (
-                <item.Component />
-              );
-              return <Route key={item.subpath} path={`${item.subpath}/*`} element={element} />;
-            })}
-            {/* The Home tabs' old addresses (route memory, links, page requests). */}
-            <Route path="home/spectate/*" element={<Navigate replace={true} to="/main/spectate" />} />
-            <Route path="home/mods/*" element={<Navigate replace={true} to="/main/other-games" />} />
-            <Route path="home/*" element={<Navigate replace={true} to="/main/play" />} />
-            {defaultRoute && <Route path="*" element={<Navigate replace={true} to={`${defaultRoute.subpath}`} />} />}
-          </Routes>
-        </main>
+        <div style={{ position: "relative", flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
+          <main style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto", display: "flex" }}>
+            <Routes>
+              {menuItems.map((item) => {
+                const element = item.private ? (
+                  <AuthGuard fallback={<LoginNotice />} render={(user) => <item.Component user={user} />} />
+                ) : (
+                  <item.Component />
+                );
+                return <Route key={item.subpath} path={`${item.subpath}/*`} element={element} />;
+              })}
+              {/* The Home tabs' old addresses (route memory, links, page requests). */}
+              <Route path="home/spectate/*" element={<Navigate replace={true} to="/main/spectate" />} />
+              <Route path="home/mods/*" element={<Navigate replace={true} to="/main/other-games" />} />
+              <Route path="home/*" element={<Navigate replace={true} to="/main/play" />} />
+              {defaultRoute && <Route path="*" element={<Navigate replace={true} to={`${defaultRoute.subpath}`} />} />}
+            </Routes>
+          </main>
+          {/* The Android app's chat bar or rail Mods button: the games list over this page (test build). */}
+          <PhoneModsPopup />
+        </div>
         {/* Over the pages' top padding, under the chat's windows (after it, they win). */}
         <WindowDragStrip height={16} />
         <SocialRoot />

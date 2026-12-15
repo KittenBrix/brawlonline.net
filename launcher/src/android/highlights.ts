@@ -3,16 +3,29 @@
 // (replays/highlights/analyze_replay.ts) runs in the page, one replay at a time with a pause between two, and what it
 // found is kept in a JSON file in the launcher's folder, by the replay's path, size and time, the detector's version
 // and what was looked for. Playing them is the app's playback (game.ts), as the desktop's playHighlights asks its
-// playback Dolphin. Rendering them to video needs the desktop's render Dolphin.
+// playback Dolphin. Saving them as videos is the app's Dolphin rendering them, as the desktop's render Dolphin (below).
 import { clipButtonsAt } from "../common/clip_hotkey";
-import { ipc_playHighlights, ipc_renderHighlights } from "../dolphin/ipc";
+import { clipResolution } from "../common/clip_resolution";
+import {
+  ipc_cancelRender,
+  ipc_dolphinEvent,
+  ipc_getRenderJobs,
+  ipc_playHighlights,
+  ipc_renderHighlights,
+} from "../dolphin/ipc";
+import type { RenderJob } from "../dolphin/render_queue";
+import { RenderQueue } from "../dolphin/render_queue";
+import { ROOM_WATCH_FOLDER } from "../dolphin/room_watch_files";
+import { DolphinEventType } from "../dolphin/types";
 import type { AnalyzeOptions } from "../replays/highlights/analyze_replay";
 import { analyzeReplay } from "../replays/highlights/analyze_replay";
 import { DETECTOR_VERSION } from "../replays/highlights/detect_highlights";
-import type { GameHighlights, ReplayHighlights } from "../replays/highlights/types";
+import { ManualClips } from "../replays/highlights/manual_clips";
+import { matchFrames } from "../replays/highlights/match_frames";
+import type { GameHighlights, HighlightPlayItem, ReplayHighlights } from "../replays/highlights/types";
 import { ipc_allHighlightsEvent, ipc_getAllHighlights, ipc_getReplayHighlights } from "../replays/ipc";
 import { readReplayHeader } from "../replays/replay_format";
-import { ipcRenderer } from "./electron_shim";
+import { callApp, ipcRenderer } from "./electron_shim";
 import { appPaths, playback } from "./game";
 import { readFile, rename, stat, writeFile } from "./modules/fs";
 import { replayFiles } from "./replays";
@@ -185,6 +198,101 @@ ipc_playHighlights.main!.handle(async ({ items, commandId, list, updateOnly }) =
   return { status: "playing" as const, release: null, skipped: 0 };
 });
 
-ipc_renderHighlights.main!.handle(async () => {
-  throw new Error("Saving highlights as videos needs the desktop launcher: a phone has no render Dolphin.");
+// Saving them as videos (test build): as on the desktop (dolphin/setup.ts renderHighlights, render_queue.ts), the app's
+// Dolphin renders them through the comm file's `render` mode (its ClipRecorder, with the phone's encoders:
+// ClipEncoderAndroid.cpp): only the clips, frame-exact, with the game's sound, at Settings > Clips' size. The file is
+// written in the launcher's folder, then the app moves it to Movies/Brawl Online (android:saveVideo). The phone plays
+// the launcher's own Project+ release, so a request is never split by release.
+let renderQueue: RenderQueue | null = null;
+let renderOwnsPlayback = false;
+
+function renders(): RenderQueue {
+  if (!renderQueue) {
+    renderQueue = new RenderQueue({
+      launch: async () => {
+        // A replay or a spectated game open in the game: closed first (a render is Dolphin's).
+        if (playback.isOpen() && !renderOwnsPlayback) {
+          playback.close();
+          for (let i = 0; i < 40 && playback.isOpen(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        renderOwnsPlayback = false;
+        return {
+          play: async (comm) => {
+            renderOwnsPlayback = true;
+            await playback.launch(comm, true);
+          },
+          readStatus: () => playback.status(),
+          isOpen: () => playback.isOpen(),
+          close: async () => {
+            if (renderOwnsPlayback) playback.close();
+            renderOwnsPlayback = false;
+          },
+        };
+      },
+      folder: () => `${appPaths().launcher}/videos`,
+      emit: (job) => {
+        if (job.state === "done" && job.output) {
+          // Into Movies/Brawl Online; the job then points there.
+          const output = job.output;
+          void callApp("android:saveVideo", { path: output, name: job.name })
+            .then(() =>
+              ipc_dolphinEvent.main!.trigger({ type: DolphinEventType.RENDER_PROGRESS, job: { ...job, output: null } }),
+            )
+            .catch((err) => {
+              console.warn("[android] saving the video:", err);
+              void ipc_dolphinEvent.main!.trigger({ type: DolphinEventType.RENDER_PROGRESS, job });
+            });
+          return;
+        }
+        void ipc_dolphinEvent.main!.trigger({ type: DolphinEventType.RENDER_PROGRESS, job });
+      },
+    });
+  }
+  return renderQueue;
+}
+
+ipc_renderHighlights.main!.handle(async ({ request }) => {
+  const { names, music, combo, wholeMatch } = request;
+  const items = wholeMatch ? await Promise.all(request.items.map((i) => matchFrames(i.path))) : request.items;
+  if (!items.length) return { status: "queued" as const, jobs: [] };
+  const resolution = clipResolution(settings().clipResolution);
+  const job = (name: string, list: HighlightPlayItem[]): RenderJob => ({
+    name,
+    music,
+    playAnyway: false,
+    resolution,
+    pieces: [{ release: null, items: list }],
+    wholeMatch,
+  });
+  // A combo movie: one file, the clips in the order given (on a phone, the order they were ticked); else one each.
+  const jobs = combo ? [job(names[0], items)] : items.map((item, i) => job(names[i] ?? names[0], [item]));
+  return { status: "queued" as const, jobs: renders().add(jobs) };
 });
+
+ipc_cancelRender.main!.handle(async ({ jobId }) => {
+  await renders().cancel(jobId);
+  return { success: true };
+});
+
+ipc_getRenderJobs.main!.handle(async () => ({ jobs: renders().jobs() }));
+
+// The seek bar's Clip, then "Save as highlight" (test build): as on the desktop (replays/setup.ts), the game lists the
+// clip in its status (`savedClips`) and it is kept in the settings: Replays > Highlights > Manual Clips. The status
+// is read while a playback is open.
+const CLIP_STATUS_MS = 1500;
+const manualClips = new ManualClips({
+  clips: () => settings().manualClips ?? [],
+  save: (clips) => window.electron.settings.updateSettings([{ key: "manualClips", value: clips }]),
+  spectateDir: () => `${appPaths().data}/User/Spectate`,
+  roomWatchDir: () => `${appPaths().online}/${ROOM_WATCH_FOLDER}`,
+  replayDir: () => settings().rootSlpPath || appPaths().replays,
+});
+setInterval(() => {
+  if (!playback.isOpen()) {
+    return;
+  }
+  void playback
+    .status()
+    .then((status) => status && manualClips.onStatus(status))
+    .catch((err) => console.warn("[android] playback status:", err));
+}, CLIP_STATUS_MS);

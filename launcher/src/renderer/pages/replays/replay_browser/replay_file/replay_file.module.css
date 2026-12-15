@@ -27,3 +27,15 @@
     margin-right: -5px;
   }
 }
+
+/* A phone's width (Brawl Online test build): the players and the buttons don't fit side by side, and the
+   buttons lay over the names; the buttons go under the players, on the right, instead. */
+@container (width < 520px) {
+  .row .top {
+    flex-wrap: wrap;
+  }
+
+  .row .actions {
+    margin-left: auto;
+  }
+}

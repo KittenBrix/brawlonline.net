@@ -69,3 +69,34 @@ a {
   --line: color-mix(in oklab, var(--page) 76%, white);
   --line-soft: color-mix(in oklab, var(--page) 88%, white);
 }
+
+/*
+ * The Android app held sideways (test build; html[data-android]: android/entry.ts): the window is short, so the pages'
+ * heads are smaller and every page scrolls as a whole (its lists keep their own scrolling below the head).
+ */
+@media (orientation: landscape) and (max-height: 640px) {
+  html[data-android] main > * {
+    min-height: 640px;
+    overflow: visible !important;
+    padding-top: 8px !important;
+  }
+  html[data-android] main h1 {
+    font-size: 20px !important;
+    line-height: 1.2;
+  }
+  html[data-android] main .MuiTabs-root,
+  html[data-android] main .MuiTab-root {
+    min-height: 34px !important;
+  }
+  html[data-android] main .MuiTab-root {
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+  }
+  html[data-android] main .MuiInputBase-root {
+    min-height: 0;
+  }
+  html[data-android] main .MuiInputBase-input {
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+  }
+}

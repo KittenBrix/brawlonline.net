@@ -130,6 +130,11 @@
   box-shadow: 0 4px 14px rgb(0 0 0 / 35%), inset 0 1px 0 rgb(255 255 255 / 25%);
 }
 
+/* The Games button (test build): the games the player added. */
+.phoneModsGames {
+  background: linear-gradient(135deg, #3ddc84, #1b9e55);
+}
+
 .phoneMods:active {
   filter: brightness(1.15);
 }
@@ -166,4 +171,79 @@
   z-index: 1160;
   width: min(320px, 88vw);
   box-shadow: -12px 0 28px rgb(0 0 0 / 50%);
+}
+
+/* A phone's games list over the page shown (phone_mods_popup.tsx). */
+.modsPopup {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+}
+
+.friendPicture {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+}
+
+/* ---- The Android app held sideways (test build): friends named and scrolling, Mods at the bottom ---- */
+
+.foldedAndroid {
+  width: 76px;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+
+.foldedFriends {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.friendNamed {
+  width: 70px;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.friendName {
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--text-dim);
+}
+
+.foldedMods {
+  flex: none;
+  width: 64px;
+  padding: 6px 0 !important;
+  display: flex !important;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #9b5cff, #5e3bd8);
+  color: #fff !important;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.foldedMods svg {
+  font-size: 20px;
 }

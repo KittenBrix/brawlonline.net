@@ -9,3 +9,6 @@ import { ipcRenderer } from "./electron_shim";
 import { setupViewport } from "./viewport";
 
 setupViewport(ipcRenderer.sendSync("getAppSettingsSync")?.settings?.interfaceZoom);
+
+// The pages' Android-only styles (test build; renderer/styles/styles.scss: the app held sideways).
+document.documentElement.dataset.android = "";

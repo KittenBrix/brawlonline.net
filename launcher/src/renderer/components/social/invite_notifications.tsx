@@ -39,7 +39,7 @@ export const InviteNotifications = React.memo(function InviteNotifications() {
   );
 });
 
-const RequestCard = ({ player }: { player: Friend }) => {
+export const RequestCard = ({ player }: { player: Friend }) => {
   const { accept, decline } = useFriendActions();
   return (
     <div
@@ -69,7 +69,7 @@ const RequestCard = ({ player }: { player: Friend }) => {
   );
 };
 
-const InviteCard = ({ invite }: { invite: Invite }) => {
+export const InviteCard = ({ invite }: { invite: Invite }) => {
   const { showError } = useToasts();
   const handOff = useHandOff();
   const navigate = useNavigate();

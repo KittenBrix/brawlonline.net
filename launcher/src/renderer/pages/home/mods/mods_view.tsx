@@ -38,7 +38,13 @@ import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { setGamesListOpen, useGamesListOpen } from "@/app/shell/rail_slot";
+import {
+  setGamesListOpen,
+  setOfflineGameCount,
+  setOfflineGamesShown,
+  useGamesListOpen,
+  useOfflineGamesShown,
+} from "@/app/shell/rail_slot";
 import { RoomNameMessages } from "@/components/room_name/room_name.messages";
 import { RoomNameField } from "@/components/room_name/room_name_field";
 import { UserName } from "@/components/user_name/user_name";
@@ -117,6 +123,12 @@ export type ModsViewProps = {
   games?: GamesState | null;
   /** The game Home's tile picked (a GameItem key), until the player picks another. */
   initialGame?: string | null;
+  /**
+   * The Android app's Mods button on another page (test build; app/shell/phone_mods_popup.tsx): only the list of
+   * games, over that page; a picked game opens on the Games page (`onOpenGame`).
+   */
+  listOnly?: boolean;
+  onOpenGame?: (item: GameItem) => void;
   /** The game whose Create room, Play offline or download is starting. */
   starting?: { key: string; action: "create" | "offline" | "download" } | null;
   /** "Play offline" (the games sidebar's right click): the game alone, no room, after its download if it needs one. */
@@ -238,6 +250,39 @@ export const ModsView = (props: ModsViewProps) => {
   const railOpen = phone ? phoneListOpen : wide ? railChoice === "open" : floating;
   // Closed again when the page goes (the Mods button opens it on the way here).
   useEffect(() => () => setGamesListOpen(false), []);
+  // The games the player added on a phone (test build; android/other_games.ts): the chat bar's green Games button
+  // shows them in the list, each played offline with a tap.
+  const offlineItems = useMemo(() => items.filter((i) => i.build?.id.startsWith("phone:")), [items]);
+  // The Mods list without them: each in its own list.
+  const modItems = useMemo(() => items.filter((i) => !i.build?.id.startsWith("phone:")), [items]);
+  // (In the Android app held sideways too: its games sidebar's head switches between the two.)
+  const android = window.electron.bootstrap.isAndroid === true;
+  const offlineShown = useOfflineGamesShown() && android && offlineItems.length > 0;
+  useEffect(() => setOfflineGameCount(android ? offlineItems.length : 0), [android, offlineItems.length]);
+  useEffect(() => {
+    if (phone && !phoneListOpen) {
+      setOfflineGamesShown(false);
+    }
+  }, [phone, phoneListOpen]);
+  // Sideways, the rail's Mods button on this page opens the page's own sidebar.
+  useEffect(() => {
+    if (!phone && !props.listOnly && phoneListOpen) {
+      setGamesListOpen(false);
+      if (wide) {
+        setRailChoice("open");
+      } else {
+        setFloating(true);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone, phoneListOpen]);
+  useEffect(
+    () => () => {
+      setOfflineGameCount(0);
+      setOfflineGamesShown(false);
+    },
+    [],
+  );
   // The page's width against what the panel's line and the open sidebar take: both measured (the theme's font and
   // the game's buttons change them), the sidebar whenever it is open.
   const hasPanel = picked !== null;
@@ -317,7 +362,12 @@ export const ModsView = (props: ModsViewProps) => {
   const renderRail = (place: { open: boolean; over?: boolean }) => (
     <GamesRail
       {...place}
-      items={items}
+      items={android ? (offlineShown ? offlineItems : modItems) : items}
+      gamesToggle={
+        android && !phone && offlineItems.length > 0
+          ? { on: offlineShown, onToggle: () => setOfflineGamesShown(!offlineShown) }
+          : undefined
+      }
       pickedKey={picked?.key ?? null}
       coversUrl={coversUrl}
       order={order}
@@ -330,6 +380,18 @@ export const ModsView = (props: ModsViewProps) => {
           : setFloating(!floating)
       }
       onPick={(item) => {
+        if (offlineShown) {
+          // The Games list (test build): a tap plays the game offline.
+          setGamesListOpen(false);
+          played(item);
+          props.onPlayOffline?.(item);
+          return;
+        }
+        if (props.onOpenGame) {
+          setGamesListOpen(false);
+          props.onOpenGame(item);
+          return;
+        }
         setPickedKey(item.key);
         setFloating(false);
         setGamesListOpen(false);
@@ -347,6 +409,14 @@ export const ModsView = (props: ModsViewProps) => {
       onAddFolder={props.onAddFolder}
     />
   );
+  if (props.listOnly) {
+    return (
+      <>
+        <div className={games.scrim} onClick={() => setGamesListOpen(false)} />
+        {renderRail({ open: true, over: true })}
+      </>
+    );
+  }
   return (
     <div className={styles.page}>
       <div className={styles.head}>
@@ -365,6 +435,19 @@ export const ModsView = (props: ModsViewProps) => {
           </span>
         </Tooltip>
         <div className={styles.headControls}>
+          {/* A phone's Add game (test build): a disc image from Android's file picker, to play offline. */}
+          {phone && window.electron.bootstrap.isAndroid && (
+            <Button
+              size="small"
+              variant="outlined"
+              color="inherit"
+              startIcon={<AddRoundedIcon />}
+              onClick={props.onAddBuild}
+              data-testid="phone-add-game"
+            >
+              {Messages.addBuild()}
+            </Button>
+          )}
           {state && (
             <ControllerMenu
               controller={state.controller}

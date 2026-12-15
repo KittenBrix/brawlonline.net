@@ -7,7 +7,7 @@
 // Windows FFmpeg has neither H.264 nor MP4; macOS uses AVFoundation (ClipEncoderAVF.mm): our macOS
 // build has no FFmpeg.
 
-#if !defined(_WIN32) && !defined(__APPLE__)
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__ANDROID__)
 
 #include "Core/Rollback/ClipEncoder.h"
 

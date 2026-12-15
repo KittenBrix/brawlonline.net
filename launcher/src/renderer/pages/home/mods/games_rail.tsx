@@ -3,11 +3,13 @@ import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutlined";
 import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
+import FolderRoundedIcon from "@mui/icons-material/FolderRounded";
 import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
 import KeyboardDoubleArrowLeftRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowLeftRounded";
 import KeyboardDoubleArrowRightRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowRightRounded";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import SortByAlphaRoundedIcon from "@mui/icons-material/SortByAlphaRounded";
+import SportsEsportsRoundedIcon from "@mui/icons-material/SportsEsportsRounded";
 import StarBorderRoundedIcon from "@mui/icons-material/StarBorderRounded";
 import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import Button from "@mui/material/Button";
@@ -35,6 +37,11 @@ export type GamesRailProps = {
   coversUrl: string | null;
   order: GameOrder;
   onOrder: (order: GameOrder) => void;
+  /**
+   * The Android app (test build) with games added: a button in the head that switches the list between the mods and
+   * the added games (`on`: the added games shown).
+   */
+  gamesToggle?: { on: boolean; onToggle: () => void };
   /** Open: the games' names; closed: their pictures. */
   open: boolean;
   /** The open sidebar lies over the rooms (a narrow page) instead of standing beside them. */
@@ -263,6 +270,22 @@ export const GamesRail = (props: GamesRailProps) => {
               </Tooltip>
             ))}
           </span>
+        )}
+        {open && props.gamesToggle && (
+          <button
+            type="button"
+            className={clsx(styles.gamesToggle, props.gamesToggle.on && styles.gamesToggleOn)}
+            aria-pressed={props.gamesToggle.on}
+            onClick={props.gamesToggle.onToggle}
+            data-testid="games-rail-games-toggle"
+          >
+            {props.gamesToggle.on ? (
+              <FolderRoundedIcon fontSize="small" />
+            ) : (
+              <SportsEsportsRoundedIcon fontSize="small" />
+            )}
+            {props.gamesToggle.on ? ShellMessages.mods() : ShellMessages.phoneGames()}
+          </button>
         )}
         <Tooltip title={open ? ShellMessages.foldSidebar() : ShellMessages.openSidebar()} placement="top">
           <IconButton
