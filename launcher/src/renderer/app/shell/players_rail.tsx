@@ -160,7 +160,7 @@ const FoldedRail = ({
   const chatUnread = useGlobalUnread();
   // The Android app held sideways: no open button (Friends opens the rail), the friends a scrolling
   // list with their names under their pictures, and the Mods button at the bottom (the games list over the page).
-  const android = window.electron.bootstrap.isAndroid === true;
+  const android = window.electron?.bootstrap?.isAndroid === true;
   const friends = friendsOnline.map((p) => (
     <FriendPicture key={p.uid} player={p} named={android} onClick={() => openTab(p.uid, true)} />
   ));

@@ -131,7 +131,7 @@ export const GameGroup = React.memo(() => {
         tooltip={closeDolphin}
       />
       <InputDisplaySetting />
-      {window.electron.bootstrap.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
+      {window.electron?.bootstrap?.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
       {/* Changes a running game's next search too (matchmaking-settings.json). */}
       <SettingToggle
         value={matchMobile}
