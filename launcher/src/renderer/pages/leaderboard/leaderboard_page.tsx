@@ -182,7 +182,7 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
   return (
     // Its names' hover cards and profiles show this game's rank (docs/design/profiles.md §11), not the player's pick.
     <ProfileGameContext.Provider value={game ?? ""}>
-      <LeaderboardCompactContext.Provider value={phone || window.electron.bootstrap.isAndroid === true}>
+      <LeaderboardCompactContext.Provider value={phone || window.electron?.bootstrap?.isAndroid === true}>
       <div className={phone ? `${styles.page} ${styles.phone}` : styles.page}>
         <div className={styles.head}>
           <div className={styles.titleBlock}>

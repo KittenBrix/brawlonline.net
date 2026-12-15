@@ -768,7 +768,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
         onRefreshControllers={() => void modsService.refreshControllers().catch(() => undefined)}
         onDismissError={() => void modsService.dismissError().catch(() => undefined)}
         onAddBuild={() => {
-          if (window.electron.bootstrap.isAndroid) {
+          if (window.electron?.bootstrap?.isAndroid) {
             // A phone: Android's file picker, then the disc's header (android/other_games.ts).
             void modsService
               .addBuild({ name: "", discPath: "", launcherPath: null, sdPath: null })

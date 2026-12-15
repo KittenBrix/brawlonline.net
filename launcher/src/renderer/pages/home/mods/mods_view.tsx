@@ -256,7 +256,7 @@ export const ModsView = (props: ModsViewProps) => {
   // The Mods list without them: each in its own list.
   const modItems = useMemo(() => items.filter((i) => !i.build?.id.startsWith("phone:")), [items]);
   // (In the Android app held sideways too: its games sidebar's head switches between the two.)
-  const android = window.electron.bootstrap.isAndroid === true;
+  const android = window.electron?.bootstrap?.isAndroid === true;
   const offlineShown = useOfflineGamesShown() && android && offlineItems.length > 0;
   useEffect(() => setOfflineGameCount(android ? offlineItems.length : 0), [android, offlineItems.length]);
   useEffect(() => {
@@ -436,7 +436,7 @@ export const ModsView = (props: ModsViewProps) => {
         </Tooltip>
         <div className={styles.headControls}>
           {/* A phone's Add game: a disc image from Android's file picker, to play offline. */}
-          {phone && window.electron.bootstrap.isAndroid && (
+          {phone && window.electron?.bootstrap?.isAndroid && (
             <Button
               size="small"
               variant="outlined"
