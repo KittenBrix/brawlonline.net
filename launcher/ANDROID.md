@@ -54,13 +54,20 @@ page; `utils/ipc.ts` lets its handlers register there), the app answering the re
   narrower as the zoom grows (490 at 200 %); below 760 the sidebar folds to its icons until the player opens it,
   and Settings' menu narrows.
 
-Not yet: saving highlights as videos (the desktop's render Dolphin), the seek bar's stars for a replay's highlights,
-Other Games (Dolphin's mods rooms: other discs), Project Punch (a Syriinge plugin on its own card, booted by Dolphin),
-Discord, the launcher's updater (the APK is updated as a whole), choosing a disc from the
-launcher (the app's setup screen does it: Settings > Game shows the imported one). Project+ itself the app's setup
-screen downloads from P+'s release, as the desktop's first Play does, with the game plugin the APK carries (a staged
-`release/plugins`, `npm run stage:plugin`). Endpoints without a handler are
-logged by the app (`files/launcher-unhandled.txt`).
+Since then (0.2.48-1): highlights saved as videos (the app's Dolphin renders the ticked clips into Movies/Brawl
+Online), the seek bar's Clip and Save as highlight, Other Games rooms and added games played offline (rooms.ts,
+other_games.ts), Project Punch (project_punch.ts), phone notifications with a keep-online service (the bell menu).
+
+Not yet: the seek bar's stars for a replay's highlights, Discord, the launcher's updater (the APK is updated as a
+whole), choosing a disc from the launcher (the app's setup screen does it: Settings > Game shows the imported one).
+Project+ itself the app's setup screen downloads from P+'s release, as the desktop's first Play does, with the game
+plugin the APK carries (a staged `release/plugins`, `npm run stage:plugin`).
+
+Missing endpoints: the app answers an endpoint it has no handler for with "Not available on Android yet (<name>)" and
+writes it to `files/launcher-unhandled.txt` once a run; Download logs and bug reports carry that file counted
+(`launcher-unhandled.txt`). The page counts them for its run too (`window.__androidLauncher.unhandled()`) and lists
+them at the end of a bug report's description. A call to the app has a deadline (electron_shim.ts `callDeadline`: 30 s
+for an HTTP request's headers, 2 minutes for most, none for pickers, downloads and playing).
 
 Testing: a debuggable build's page can be driven over the DevTools protocol (EmissaryRecomp's
 `tools/android/launcher_eval.mjs`); `window.__androidLauncher` has `callApp` and `ipcRenderer`.

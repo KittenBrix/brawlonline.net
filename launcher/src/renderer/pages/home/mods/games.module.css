@@ -599,7 +599,7 @@
   background-color: rgb(0 0 0 / 30%);
 }
 
-/* The Android app's Mods / Games switch in the sidebar's head (test build): green for the added games. */
+/* The Android app's Mods / Games switch in the sidebar's head: green for the added games. */
 .gamesToggle {
   all: unset;
   display: inline-flex;

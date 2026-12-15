@@ -158,7 +158,7 @@ const FoldedRail = ({
   const friendsOnline = useMemo(() => online.filter((p) => friendUids.has(p.uid)), [online, friendUids]);
   const unread = Object.values(conversations).reduce((n, c) => n + c.unread, 0);
   const chatUnread = useGlobalUnread();
-  // The Android app held sideways (test build): no open button (Friends opens the rail), the friends a scrolling
+  // The Android app held sideways: no open button (Friends opens the rail), the friends a scrolling
   // list with their names under their pictures, and the Mods button at the bottom (the games list over the page).
   const android = window.electron.bootstrap.isAndroid === true;
   const friends = friendsOnline.map((p) => (
@@ -242,7 +242,7 @@ const PhoneButtons = ({ onOpenFriends, onOpenChat }: { onOpenFriends: () => void
   const conversations = useSocial((s) => s.state.conversations);
   const unread = Object.values(conversations).reduce((n, c) => n + c.unread, 0);
   const chatUnread = useGlobalUnread();
-  // The Games list open and games added (test build): Games, green, shows those to play offline; then Mods goes back.
+  // The Games list open and games added (Android): Games, green, shows those to play offline; then Mods goes back.
   const listOpen = useGamesListOpen();
   const offlineShown = useOfflineGamesShown();
   const added = useOfflineGameCount();

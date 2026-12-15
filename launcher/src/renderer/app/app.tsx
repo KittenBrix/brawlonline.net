@@ -89,7 +89,7 @@ export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem
               {defaultRoute && <Route path="*" element={<Navigate replace={true} to={`${defaultRoute.subpath}`} />} />}
             </Routes>
           </main>
-          {/* The Android app's chat bar or rail Mods button: the games list over this page (test build). */}
+          {/* The Android app's chat bar or rail Mods button: the games list over this page (Android). */}
           <PhoneModsPopup />
         </div>
         {/* Over the pages' top padding, under the chat's windows (after it, they win). */}

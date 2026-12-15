@@ -106,7 +106,7 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   const tournamentsUrl = useTournamentsUrl();
   const [choice, setChoice] = useLocalStorage<SidebarChoice>(SIDEBAR_KEY, "auto");
   const narrow = useMediaQuery(NARROW);
-  // The Android app held sideways (test build): always open, without the fold button.
+  // The Android app held sideways: always open, without the fold button.
   const phone = usePhoneLayout();
   const sideways = window.electron.bootstrap.isAndroid === true && !phone;
   const folded = !sideways && (choice === "folded" || (choice === "auto" && narrow));
@@ -302,7 +302,7 @@ const Tools = ({ placement, openSettings }: { placement?: "right"; openSettings:
         <DiscordIcon />
       </IconButton>
     </Tooltip>,
-    // On a phone (Android test build) the bell opens the notifications menu (its switch turns the sounds too).
+    // On a phone (Android) the bell opens the notifications menu (its switch turns the sounds too).
     window.electron.bootstrap.isAndroid ? (
       <NotificationsBell key="sounds" placement={placement} />
     ) : (

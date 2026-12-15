@@ -1,4 +1,4 @@
-// android_alerts.ts - phone notifications for what the launcher plays a sound for (test build, not for upstream).
+// android_alerts.ts - phone notifications for what the launcher plays a sound for (Android only).
 //
 // The desktop has no system notifications: a DM or an invite plays a sound in the open window. On a phone the player is
 // often in another app, so the Android app (EmissaryRecomp's LauncherNotifications.java, through LauncherBridge's

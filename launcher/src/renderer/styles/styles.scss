@@ -71,7 +71,7 @@ a {
 }
 
 /*
- * The Android app held sideways (test build; html[data-android]: android/entry.ts): the window is short, so the pages'
+ * The Android app held sideways (html[data-android]: android/entry.ts): the window is short, so the pages'
  * heads are smaller and every page scrolls as a whole (its lists keep their own scrolling below the head).
  */
 @media (orientation: landscape) and (max-height: 640px) {

@@ -198,7 +198,7 @@ ipc_playHighlights.main!.handle(async ({ items, commandId, list, updateOnly }) =
   return { status: "playing" as const, release: null, skipped: 0 };
 });
 
-// Saving them as videos (test build): as on the desktop (dolphin/setup.ts renderHighlights, render_queue.ts), the app's
+// Saving them as videos: as on the desktop (dolphin/setup.ts renderHighlights, render_queue.ts), the app's
 // Dolphin renders them through the comm file's `render` mode (its ClipRecorder, with the phone's encoders:
 // ClipEncoderAndroid.cpp): only the clips, frame-exact, with the game's sound, at Settings > Clips' size. The file is
 // written in the launcher's folder, then the app moves it to Movies/Brawl Online (android:saveVideo). The phone plays
@@ -276,7 +276,7 @@ ipc_cancelRender.main!.handle(async ({ jobId }) => {
 
 ipc_getRenderJobs.main!.handle(async () => ({ jobs: renders().jobs() }));
 
-// The seek bar's Clip, then "Save as highlight" (test build): as on the desktop (replays/setup.ts), the game lists the
+// The seek bar's Clip, then "Save as highlight": as on the desktop (replays/setup.ts), the game lists the
 // clip in its status (`savedClips`) and it is kept in the settings: Replays > Highlights > Manual Clips. The status
 // is read while a playback is open.
 const CLIP_STATUS_MS = 1500;

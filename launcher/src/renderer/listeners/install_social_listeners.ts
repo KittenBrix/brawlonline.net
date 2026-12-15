@@ -34,7 +34,7 @@ export function installSocialListeners() {
   useAccount.subscribe(follow);
   follow();
 
-  // Android test build: a search that turns into a match (Unranked, Ranked, 2v2) is a phone notification too.
+  // Android: a search that turns into a match (Unranked, Ranked, 2v2) is a phone notification too.
   let queueState: string | undefined;
   useSocial.subscribe((s) => {
     const queue = s.state.queue;

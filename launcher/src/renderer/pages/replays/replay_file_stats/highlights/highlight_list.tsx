@@ -63,7 +63,7 @@ import { clipVideoName, comboVideoName, highlightPlayers, multiGameComboName } f
 import { ReplayVersionNote } from "./replay_version_note";
 import { useWindowedRows } from "./windowed_rows";
 
-// Android test build: the ticked rows' order is the video's (a number on each).
+// Android: the ticked rows' order is the video's (a number on each).
 const ANDROID = window.electron?.bootstrap?.isAndroid === true;
 const TICK_NUMBER: React.CSSProperties = {
   minWidth: 18,
@@ -314,7 +314,7 @@ export const HighlightRows = ({
   };
 
   // (Only rows still listed count.)
-  // On a phone (Android test build), the order they were ticked in: the video plays them in the order the player chose
+  // On a phone, the order they were ticked in: the video plays them in the order the player chose
   // (each ticked row shows its number). The desktop keeps the list's order.
   const chosen = useMemo(() => {
     const listed = entries.filter((e) => ticked.has(e.key));

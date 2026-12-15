@@ -38,7 +38,7 @@ export type GamesRailProps = {
   order: GameOrder;
   onOrder: (order: GameOrder) => void;
   /**
-   * The Android app (test build) with games added: a button in the head that switches the list between the mods and
+   * The Android app with games added: a button in the head that switches the list between the mods and
    * the added games (`on`: the added games shown).
    */
   gamesToggle?: { on: boolean; onToggle: () => void };
