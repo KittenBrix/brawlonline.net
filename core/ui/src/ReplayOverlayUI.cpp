@@ -78,6 +78,22 @@ constexpr s64 PREV_RESTARTS_AFTER = 60;
 // The -5 / +5 buttons (as the hotkeys' Jump).
 constexpr double JUMP_SECONDS = 5;
 
+// A phone (the Android app's Dolphin and EmissaryRecomp; Brawl Online test build): touches arrive as the mouse.
+// A tap on the game shows the overlay (or hides it), instead of pausing; a double tap on the left or right
+// side jumps back or forward TOUCH_JUMP_SECONDS, as video players do. The overlay is drawn larger, to touch.
+#if defined(__ANDROID__)
+constexpr bool TOUCH = true;
+#else
+constexpr bool TOUCH = false;
+#endif
+constexpr double TOUCH_JUMP_SECONDS = 10;
+constexpr auto TOUCH_SHOW = std::chrono::seconds(4);
+constexpr auto DOUBLE_TAP = std::chrono::milliseconds(350);
+std::chrono::steady_clock::time_point s_touch_until{};
+std::chrono::steady_clock::time_point s_last_tap{};
+int s_last_tap_side = 0;
+bool s_press_on_overlay = false;
+
 // The look (the user's mockup, 2026-11-20): a bar across the bottom over a dark fade, the
 // launcher's colour for what has played (<comm>.overlay.json; its plain grey without a launcher).
 constexpr ImU32 TEXT = IM_COL32(242, 242, 242, 255);
@@ -666,6 +682,12 @@ void SetFont(ImFont* font)
 
 void Display(float scale)
 {
+  // On a phone at least a finger's size: the overlay was made for a desktop's window, in pixels.
+  if (TOUCH)
+  {
+    const ImVec2 ds = ImGui::GetIO().DisplaySize;
+    scale = std::max(scale, std::min(ds.x, ds.y) / 450.0f);
+  }
   // (The session busy for a moment, e.g. a match's start or a seek's step, is not the replay gone:
   // the last info stands in, so clip mode, a drag and the overlay stay.)
   static Gprb::Session::PlaybackInfo s_last_info;
@@ -699,7 +721,44 @@ void Display(float scale)
   // Not a click on another window (the chat, drawn before this, has already made the item under it
   // active, which IsWindowHovered alone takes as not hovered), nor one that closes a menu.
   const bool catching_up = info.live && !info.ended && info.catching_up;
-  if (io.MouseClicked[0] && !s_dragging && !info.at_end &&
+  if (TOUCH)
+  {
+    // A finger on the overlay keeps it up while it works it (a drag on the bar, a menu).
+    const bool on_overlay = ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow |
+                                                   ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
+                                                   ImGuiHoveredFlags_AllowWhenBlockedByPopup) ||
+                            ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+    if (io.MouseClicked[0])
+      s_press_on_overlay = on_overlay || s_dragging;
+    if (io.MouseDown[0] && s_press_on_overlay)
+      s_touch_until = now + TOUCH_SHOW;
+    if (io.MouseClicked[0] && !s_press_on_overlay)
+    {
+      const float x = io.MousePos.x / std::max(io.DisplaySize.x, 1.0f);
+      const int side = x < 0.4f ? -1 : x > 0.6f ? 1 : 0;
+      if (catching_up)
+      {
+        Control(Gprb::Session::PlaybackCommand::Play);
+      }
+      else if (side != 0 && side == s_last_tap_side && now - s_last_tap < DOUBLE_TAP && !info.at_end)
+      {
+        // The second tap: the jump, the overlay up to show where it went.
+        Control(Gprb::Session::PlaybackCommand::Jump, side * TOUCH_JUMP_SECONDS);
+        OSD::AddTypedMessage(OSD::MessageType::SpectateCatchUp, side < 0 ? "-10 s" : "+10 s", 700,
+                             OSD::Color::CYAN);
+        s_touch_until = now + TOUCH_SHOW;
+        s_last_tap = {};
+        s_last_tap_side = 0;
+      }
+      else
+      {
+        s_touch_until = now < s_touch_until ? Clock::time_point{} : now + TOUCH_SHOW;
+        s_last_tap = now;
+        s_last_tap_side = side;
+      }
+    }
+  }
+  else if (io.MouseClicked[0] && !s_dragging && !info.at_end &&
       !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow |
                               ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
                               ImGuiHoveredFlags_AllowWhenBlockedByPopup) &&
@@ -754,7 +813,7 @@ void Display(float scale)
   // play's countdown).
   const bool wanted = info.paused || info.seeking || s_dragging || s_mark_held >= 0 || s_clip_mode ||
                       info.catching_up || info.buffering || !info.banner.empty() || next.shown ||
-                      now - s_mouse_moved < SHOW_AFTER_MOUSE;
+                      (TOUCH ? now < s_touch_until : now - s_mouse_moved < SHOW_AFTER_MOUSE);
   if (!wanted)
   {
     pop();
