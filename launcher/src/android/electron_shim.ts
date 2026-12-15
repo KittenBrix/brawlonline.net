@@ -52,16 +52,25 @@ function decode(json: string): any {
   return JSON.parse(json, (_, v) => (v === "__undefined" ? undefined : v));
 }
 
+// Calls that ran out of time (appCall), by id: an HTTP answer that still comes is closed (lateAnswer).
+const timedOut = new Map<number, string>();
+
 window.__androidBridge = {
   resolve(callId, resultJson) {
     const call = pending.get(callId);
-    if (!call) return;
+    if (!call) {
+      lateAnswer(callId, resultJson);
+      return;
+    }
     pending.delete(callId);
     call.resolve(decode(resultJson));
   },
   reject(callId, message) {
     const call = pending.get(callId);
-    if (!call) return;
+    if (!call) {
+      timedOut.delete(callId);
+      return;
+    }
     pending.delete(callId);
     call.reject(new Error(message));
   },
@@ -82,18 +91,74 @@ window.__androidBridge = {
 // Main-process modules running in the page (src/android/main.ts; utils/ipc.ts registers their handlers here).
 const localHandlers = new Map<string, (event: unknown, payload: any) => Promise<any>>();
 
-/** A request to one of the app's own endpoints (LauncherBridge): its result. */
-export function callApp(name: string, payload: unknown): Promise<any> {
+// --- calls to the app ---------------------------------------------------------------------------------------------
+// The app answers every call on a worker thread (LauncherBridge.invoke). A handler that never returns (an HTTP answer
+// whose headers never come: LauncherHttp has no read timeout) would leave its screen waiting for good, so a call has
+// a deadline: 30 s for an HTTP request's status and headers (the body streams after it, without one), 2 minutes for
+// the rest, and none for the calls that wait on the player or on a long job (a picker, a download, a game).
+const HTTP_HEADERS_MS = 30_000;
+const DEFAULT_CALL_MS = 120_000;
+const UNBOUNDED_CALLS =
+  /^(android:(pick|card|copy|save|check|play|logs|modBoot|configure|closeGame)|showOpenDialog|download|emissary_install|getProjectPlus|preparePPlus|runNetwork|gameAssets_extract|launchNetplay|checkForUpdate|checkValidIso|joinRoomInGame)/;
+
+export function callDeadline(name: string): number | null {
+  if (name === "android:httpStream") return HTTP_HEADERS_MS;
+  return UNBOUNDED_CALLS.test(name) ? null : DEFAULT_CALL_MS;
+}
+
+// Endpoints the app has no handler for ("Not available on Android yet (<name>)", LauncherBridge.unhandled), with how
+// often each was asked for in this run: window.__androidLauncher.unhandled(), and the bug report's description.
+const unhandledCalls = new Map<string, number>();
+const UNHANDLED = /^Not available on Android yet \((.+)\)$/;
+export function unhandledEndpoints(): { name: string; count: number }[] {
+  return Array.from(unhandledCalls, ([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+}
+function noteUnhandled(message: string) {
+  const name = UNHANDLED.exec(message)?.[1];
+  if (!name) return;
+  const count = (unhandledCalls.get(name) || 0) + 1;
+  unhandledCalls.set(name, count);
+  if (count === 1) console.warn(`[android] missing endpoint: ${name}`);
+}
+
+/** The app's whole answer ({ result, payloadHash }) to an endpoint, or its error. */
+function appCall(name: string, payload: unknown): Promise<any> {
   const callId = nextCallId++;
   return new Promise<any>((resolve, reject) => {
-    pending.set(callId, { resolve, reject });
+    const deadline = callDeadline(name);
+    const timer =
+      deadline === null
+        ? undefined
+        : setTimeout(() => {
+            if (!pending.delete(callId)) return;
+            timedOut.set(callId, name);
+            console.warn(`[android] ${name}: no answer from the app in ${deadline / 1000} s`);
+            reject(new Error(`The app did not answer ${name} in ${deadline / 1000} s`));
+          }, deadline);
+    pending.set(callId, {
+      resolve: (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      reject: (e) => {
+        clearTimeout(timer);
+        noteUnhandled(e.message);
+        reject(e);
+      },
+    });
     try {
       native().invoke(callId, name, encode(payload));
     } catch (err) {
+      clearTimeout(timer);
       pending.delete(callId);
       reject(err);
     }
-  }).then((response) => response?.result);
+  });
+}
+
+/** A request to one of the app's own endpoints (LauncherBridge): its result. */
+export function callApp(name: string, payload: unknown): Promise<any> {
+  return appCall(name, payload).then((response) => response?.result);
 }
 
 // For the fs stand-in (modules/fs.ts copyFile, statfs), which can't import this file.
@@ -106,16 +171,7 @@ export const ipcRenderer = {
   invoke(name: string, ...args: any[]): Promise<any> {
     const local = localHandlers.get(name);
     if (local) return local(null, args.length <= 1 ? args[0] : args);
-    const callId = nextCallId++;
-    return new Promise((resolve, reject) => {
-      pending.set(callId, { resolve, reject });
-      try {
-        native().invoke(callId, name, encode(args.length <= 1 ? args[0] : args));
-      } catch (err) {
-        pending.delete(callId);
-        reject(err);
-      }
-    });
+    return appCall(name, args.length <= 1 ? args[0] : args);
   },
   send(name: string, ...args: any[]): void {
     native().send(name, encode(args.length <= 1 ? args[0] : args));
@@ -221,11 +277,35 @@ export const safeStorage = {
 type StreamEvent = { id: number; chunk?: string; end?: boolean; error?: string };
 const streamSinks = new Map<number, (e: StreamEvent) => void>();
 const streamEarly = new Map<number, StreamEvent[]>();
+// Answers that are over (ended, failed, aborted, or never handed to the page): the app can still send a chunk or two
+// for one after an abort, which would otherwise wait in streamEarly for good. The newest 256 are kept.
+const streamsDone = new Set<number>();
+function streamDone(id: number) {
+  streamEarly.delete(id);
+  streamsDone.add(id);
+  if (streamsDone.size > 256) streamsDone.delete(streamsDone.values().next().value as number);
+}
 ipcRenderer.on("__androidStream", (_event: unknown, e: StreamEvent) => {
   const sink = streamSinks.get(e.id);
   if (sink) sink(e);
-  else streamEarly.set(e.id, [...(streamEarly.get(e.id) || []), e]);
+  else if (!streamsDone.has(e.id)) streamEarly.set(e.id, [...(streamEarly.get(e.id) || []), e]);
 });
+
+/** How many answers have stream events waiting for the page (electron_shim.test.ts). */
+export function streamBacklog(): number {
+  return streamEarly.size;
+}
+
+/** The app's answer to a call that already ran out of time: an HTTP answer's stream is closed and forgotten. */
+function lateAnswer(callId: number, resultJson: string) {
+  const name = timedOut.get(callId);
+  timedOut.delete(callId);
+  if (name !== "android:httpStream") return;
+  const id = decode(resultJson)?.result?.id;
+  if (typeof id !== "number") return;
+  streamDone(id);
+  void callApp("android:httpAbort", { id }).catch(() => undefined);
+}
 
 const pageFetch = window.fetch.bind(window);
 // Brawl Online's servers, and GitHub's (Project Punch's release: its downloads send no CORS headers).
@@ -254,8 +334,15 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   new Headers(init?.headers || (input instanceof Request ? input.headers : undefined)).forEach((v, k) => {
     headers[k] = v;
   });
-  const request: Record<string, unknown> = { url, method: init?.method || "GET", headers };
-  const b = init?.body;
+  // A Request's own method and body when init doesn't give them.
+  const method = String(init?.method || (input instanceof Request ? input.method : "") || "GET").toUpperCase();
+  const request: Record<string, unknown> = { url, method, headers };
+  const b =
+    init?.body !== undefined && init?.body !== null
+      ? init.body
+      : input instanceof Request && input.body !== null
+        ? new Uint8Array(await input.clone().arrayBuffer())
+        : undefined;
   if (typeof b === "string") request.body = b;
   else if (b instanceof URLSearchParams) request.body = b.toString();
   else if (b instanceof Uint8Array) request.bodyBase64 = bytesToBase64(b);
@@ -265,7 +352,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   // A request the app couldn't send or got no answer to (test build: a phone's Remove friend said "Can't reach
   // the server" while the rest worked; cause not found): the reason in the log, and one more try for a request that
   // can be sent twice (GET, PUT, DELETE).
-  const method = String(request.method).toUpperCase();
   const pending = callApp("android:httpStream", request).catch(async (err: unknown) => {
     console.warn(`[http] ${method} ${url.replace(/\?.*$/, "")}: ${err instanceof Error ? err.message : String(err)}`);
     if (!["GET", "HEAD", "PUT", "DELETE"].includes(method) || signal?.aborted) throw err;
@@ -278,7 +364,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
         new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(abortError(signal)), { once: true })),
       ]).catch((err) => {
         // Aborted while waiting: the answer, when it comes, is closed.
-        pending.then((r) => r && callApp("android:httpAbort", { id: r.id })).catch(() => undefined);
+        pending
+          .then((r) => {
+            if (!r) return undefined;
+            streamDone(r.id);
+            return callApp("android:httpAbort", { id: r.id });
+          })
+          .catch(() => undefined);
         throw err;
       })
     : pending);
@@ -289,6 +381,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const finish = () => {
     done = true;
     streamSinks.delete(id);
+    streamDone(id);
   };
   const body = new ReadableStream<Uint8Array>({
     start(c) {
@@ -325,7 +418,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     },
     { once: true },
   );
-  const nullBody = res.status === 204 || res.status === 304 || init?.method === "HEAD";
+  const nullBody = res.status === 204 || res.status === 304 || method === "HEAD";
   if (nullBody) {
     // No body to hand over; the stream's end event still comes and clears the sink.
     return new Response(null, { status: res.status, headers: res.headers || {} });
@@ -339,4 +432,4 @@ export const BrowserWindow = {
 export default { ipcRenderer, contextBridge, shell, webUtils, ipcMain, BrowserWindow, app, safeStorage };
 
 // For tests (EmissaryRecomp's tools/android/launcher_eval.mjs): the page's requests to the app and its IPC.
-(window as any).__androidLauncher = { callApp, ipcRenderer };
+(window as any).__androidLauncher = { callApp, ipcRenderer, unhandled: unhandledEndpoints };
