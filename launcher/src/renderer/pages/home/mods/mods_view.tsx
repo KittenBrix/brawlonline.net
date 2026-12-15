@@ -124,7 +124,7 @@ export type ModsViewProps = {
   /** The game Home's tile picked (a GameItem key), until the player picks another. */
   initialGame?: string | null;
   /**
-   * The Android app's Mods button on another page (test build; app/shell/phone_mods_popup.tsx): only the list of
+   * The Android app's Mods button on another page (app/shell/phone_mods_popup.tsx): only the list of
    * games, over that page; a picked game opens on the Games page (`onOpenGame`).
    */
   listOnly?: boolean;
@@ -250,7 +250,7 @@ export const ModsView = (props: ModsViewProps) => {
   const railOpen = phone ? phoneListOpen : wide ? railChoice === "open" : floating;
   // Closed again when the page goes (the Mods button opens it on the way here).
   useEffect(() => () => setGamesListOpen(false), []);
-  // The games the player added on a phone (test build; android/other_games.ts): the chat bar's green Games button
+  // The games the player added on a phone (android/other_games.ts): the chat bar's green Games button
   // shows them in the list, each played offline with a tap.
   const offlineItems = useMemo(() => items.filter((i) => i.build?.id.startsWith("phone:")), [items]);
   // The Mods list without them: each in its own list.
@@ -381,7 +381,7 @@ export const ModsView = (props: ModsViewProps) => {
       }
       onPick={(item) => {
         if (offlineShown) {
-          // The Games list (test build): a tap plays the game offline.
+          // The Games list (Android): a tap plays the game offline.
           setGamesListOpen(false);
           played(item);
           props.onPlayOffline?.(item);
@@ -435,7 +435,7 @@ export const ModsView = (props: ModsViewProps) => {
           </span>
         </Tooltip>
         <div className={styles.headControls}>
-          {/* A phone's Add game (test build): a disc image from Android's file picker, to play offline. */}
+          {/* A phone's Add game: a disc image from Android's file picker, to play offline. */}
           {phone && window.electron.bootstrap.isAndroid && (
             <Button
               size="small"

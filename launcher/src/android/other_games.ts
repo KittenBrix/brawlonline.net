@@ -1,4 +1,4 @@
-// other_games.ts - the Games page's Add game on Android (Brawl Online test build). The desktop adds a disc image by its
+// other_games.ts - the Games page's Add game on Android. The desktop adds a disc image by its
 // path and reads its header with DolphinTool (mods_manager.ts addBuild, disc_info.ts); here Android's file picker
 // gives a document, which stays where it is (the app keeps its permission; OtherGames.java), and the app reads its
 // header. The games are kept in a JSON file in the launcher's folder and listed with the catalog's (rooms.ts state);

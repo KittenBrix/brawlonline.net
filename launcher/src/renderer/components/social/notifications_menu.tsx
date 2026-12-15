@@ -1,4 +1,4 @@
-// notifications_menu.tsx - the bell's menu on a phone (Android test build): what came in, one row per player.
+// notifications_menu.tsx - the bell's menu on a phone (Android): what came in, one row per player.
 //
 // The desktop's bell turns the notification sounds on and off. On a phone it opens this menu instead: at the top a
 // switch for notifications (phone notifications and staying online in the background, android_alerts.ts; the sounds

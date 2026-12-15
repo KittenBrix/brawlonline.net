@@ -10,5 +10,5 @@ import { setupViewport } from "./viewport";
 
 setupViewport(ipcRenderer.sendSync("getAppSettingsSync")?.settings?.interfaceZoom);
 
-// The pages' Android-only styles (test build; renderer/styles/styles.scss: the app held sideways).
+// The pages' Android-only styles (renderer/styles/styles.scss: the app held sideways).
 document.documentElement.dataset.android = "";

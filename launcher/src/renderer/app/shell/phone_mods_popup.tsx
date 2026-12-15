@@ -1,5 +1,5 @@
 /**
- * In the Android app (test build): the chat bar's Mods button opens the Games page's list of games over whatever page is
+ * In the Android app: the chat bar's Mods button opens the Games page's list of games over whatever page is
  * shown, without going to the Games page. A game picked there opens on the Games page; an added game (the green
  * Games list) plays offline from here. On the Games page the page's own list opens instead.
  */

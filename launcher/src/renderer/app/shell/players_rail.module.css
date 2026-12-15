@@ -130,7 +130,7 @@
   box-shadow: 0 4px 14px rgb(0 0 0 / 35%), inset 0 1px 0 rgb(255 255 255 / 25%);
 }
 
-/* The Games button (test build): the games the player added. */
+/* The Games button (Android): the games the player added. */
 .phoneModsGames {
   background: linear-gradient(135deg, #3ddc84, #1b9e55);
 }
@@ -188,7 +188,7 @@
   place-items: center;
 }
 
-/* ---- The Android app held sideways (test build): friends named and scrolling, Mods at the bottom ---- */
+/* ---- The Android app held sideways (Android): friends named and scrolling, Mods at the bottom ---- */
 
 .foldedAndroid {
   width: 76px;

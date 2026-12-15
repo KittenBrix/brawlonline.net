@@ -45,7 +45,7 @@ import styles from "./leaderboard_page.module.css";
  * A phone held upright (usePhoneLayout): about 350 px for the table. The six columns' fixed widths came to 488 px, so
  * the player's column ("the rest") was 0 px wide and no name showed (bug reports #640, #655). Compact keeps four
  * columns (position, player, main, rating), puts the rank badge before the name, and drops the record.
- * The Android app (test build) uses it held sideways too, where the six columns left the player's 0 px as well, and
+ * The Android app uses it held sideways too, where the six columns left the player's 0 px as well, and
  * adds the win rate as a fifth column.
  */
 export const LeaderboardCompactContext = React.createContext(false);

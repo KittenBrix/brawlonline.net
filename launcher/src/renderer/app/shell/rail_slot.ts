@@ -42,7 +42,7 @@ const offlineGames = makeStore(0);
 const offlineShown = makeStore(false);
 
 /**
- * On a phone (Brawl Online test build), how many games the player added (Games page > Add game): with any, the chat
+ * On a phone, how many games the player added (Games page > Add game): with any, the chat
  * bar's Mods button turns into a green Games button while the games list is open, which shows those games instead.
  */
 export const setOfflineGameCount = offlineGames.set;
