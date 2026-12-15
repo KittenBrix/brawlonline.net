@@ -28,6 +28,7 @@ import { PlayButtonMessages } from "@/app/header/play_button/play_button.message
 import { StartGameOfflineDialog } from "@/app/header/start_game_offline_dialog";
 import { UserMenu } from "@/app/header/user_menu/user_menu";
 import { DiscordIcon } from "@/components/discord_icon";
+import { NotificationsBell } from "@/components/social/notifications_menu";
 import { ThemeColorButton } from "@/components/theme_color_picker/theme_color_button";
 import { useDolphinActions } from "@/lib/dolphin/use_dolphin_actions";
 import { DolphinStatus, useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
@@ -105,13 +106,15 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   const tournamentsUrl = useTournamentsUrl();
   const [choice, setChoice] = useLocalStorage<SidebarChoice>(SIDEBAR_KEY, "auto");
   const narrow = useMediaQuery(NARROW);
-  const folded = choice === "folded" || (choice === "auto" && narrow);
+  // The Android app held sideways (test build): always open, without the fold button.
+  const phone = usePhoneLayout();
+  const sideways = window.electron.bootstrap.isAndroid === true && !phone;
+  const folded = !sideways && (choice === "folded" || (choice === "auto" && narrow));
   // Folded, the tools are a column: their names show beside them, not over the next one.
   const toolTip = folded ? "right" : undefined;
   const foldLabel = folded ? Messages.openSidebar() : Messages.foldSidebar();
   // On a phone the folded column is wider, its buttons bigger and spread down its height (sidebar.module.css .phone):
   // it is measured for nothing, the tools always a column.
-  const phone = usePhoneLayout();
   const fit = useFoldedFit(folded && !phone);
 
   return (
@@ -157,31 +160,33 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
       <div className={styles.spacer} />
       <div ref={fit.bottomRef} className={styles.group}>
         {/* The fold arrows: at the bottom, over the search and the player's card (Sarah's board). */}
-        <div className={styles.foldRow}>
-          {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
+        {!sideways && (
+          <div className={styles.foldRow}>
+            {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
               mouse leave and stayed on the screen with the new label (Sarah's board). */}
-          <Tooltip
-            key={folded ? "folded" : "open"}
-            title={foldLabel}
-            placement={folded ? "right" : "top"}
-            disableInteractive={true}
-          >
-            <IconButton
-              size="small"
-              className={styles.foldButton}
-              aria-label={foldLabel}
-              aria-expanded={!folded}
-              data-testid={folded ? "sidebar-open" : "sidebar-fold"}
-              onClick={() => setChoice(folded ? "open" : "folded")}
+            <Tooltip
+              key={folded ? "folded" : "open"}
+              title={foldLabel}
+              placement={folded ? "right" : "top"}
+              disableInteractive={true}
             >
-              {folded ? (
-                <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
-              ) : (
-                <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
-              )}
-            </IconButton>
-          </Tooltip>
-        </div>
+              <IconButton
+                size="small"
+                className={styles.foldButton}
+                aria-label={foldLabel}
+                aria-expanded={!folded}
+                data-testid={folded ? "sidebar-open" : "sidebar-fold"}
+                onClick={() => setChoice(folded ? "open" : "folded")}
+              >
+                {folded ? (
+                  <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
+                ) : (
+                  <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
+                )}
+              </IconButton>
+            </Tooltip>
+          </div>
+        )}
         <QueueBox folded={folded} />
         {currentUser ? (
           <UserMenu user={currentUser} handleError={showError} variant={folded ? "folded" : "sidebar"} />
@@ -297,7 +302,12 @@ const Tools = ({ placement, openSettings }: { placement?: "right"; openSettings:
         <DiscordIcon />
       </IconButton>
     </Tooltip>,
-    <SoundsToggle key="sounds" placement={placement} />,
+    // On a phone (Android test build) the bell opens the notifications menu (its switch turns the sounds too).
+    window.electron.bootstrap.isAndroid ? (
+      <NotificationsBell key="sounds" placement={placement} />
+    ) : (
+      <SoundsToggle key="sounds" placement={placement} />
+    ),
   ];
   // Beside the column (tooltips at the right) = a column.
   return <>{placement === "right" ? tools.reverse() : tools}</>;

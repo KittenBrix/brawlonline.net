@@ -75,6 +75,7 @@ export const ReplayFile = React.memo(function ReplayFile({
       >
         {/* (The buttons stay level with the first line of players when the teams take two.) */}
         <div
+          className={styles.top}
           css={css`
             display: flex;
             align-items: flex-start;

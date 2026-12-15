@@ -380,6 +380,10 @@ object NativeLibrary {
     /**
      * Returns true if emulation is running or paused.
      */
+    /** A finger during a playback (Brawl Online test build): the replay overlay's mouse, in the surface's pixels. */
+    @JvmStatic
+    external fun PlaybackTouch(x: Float, y: Float, down: Boolean)
+
     @JvmStatic
     external fun IsRunning(): Boolean
 

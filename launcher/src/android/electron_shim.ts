@@ -262,7 +262,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   else if (b instanceof ArrayBuffer) request.bodyBase64 = bytesToBase64(new Uint8Array(b));
   else if (b instanceof Blob) request.bodyBase64 = bytesToBase64(new Uint8Array(await b.arrayBuffer()));
 
-  const pending = callApp("android:httpStream", request);
+  // A request the app couldn't send or got no answer to (test build: a phone's Remove friend said "Can't reach
+  // the server" while the rest worked; cause not found): the reason in the log, and one more try for a request that
+  // can be sent twice (GET, PUT, DELETE).
+  const method = String(request.method).toUpperCase();
+  const pending = callApp("android:httpStream", request).catch(async (err: unknown) => {
+    console.warn(`[http] ${method} ${url.replace(/\?.*$/, "")}: ${err instanceof Error ? err.message : String(err)}`);
+    if (!["GET", "HEAD", "PUT", "DELETE"].includes(method) || signal?.aborted) throw err;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return callApp("android:httpStream", request);
+  });
   const res: { id: number; status: number; headers: Record<string, string> } = await (signal
     ? Promise.race([
         pending,

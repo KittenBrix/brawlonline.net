@@ -275,6 +275,17 @@ JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_SetIsBooting
   s_is_booting.Set();
 }
 
+// A finger during a playback (Brawl Online test build): the replay overlay's mouse
+// (ReplayOverlayUI, which takes taps and double taps on a phone), as the desktop's window passes its mouse.
+JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_PlaybackTouch(JNIEnv*, jclass, jfloat x,
+                                                                                  jfloat y, jboolean down)
+{
+  if (!g_presenter)
+    return;
+  g_presenter->SetMousePos(x, y);
+  g_presenter->SetMousePress(down ? 1u : 0u);
+}
+
 JNIEXPORT jboolean JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_IsRunning(JNIEnv*, jclass)
 {
   return static_cast<jboolean>(Core::IsRunning(Core::System::GetInstance()));

@@ -646,6 +646,7 @@ add_library(core
   Rollback/ReplayKeyframes.h
   Rollback/ReplayPlayback.cpp
   Rollback/ClipEncoder.h
+  Rollback/ClipEncoderAndroid.cpp
   Rollback/ClipEncoderFFmpeg.cpp
   Rollback/ClipEncoderMF.cpp
   Rollback/ClipRecorder.cpp
@@ -887,6 +888,9 @@ elseif(APPLE)
   target_sources(core PRIVATE Rollback/ClipEncoderAVF.mm)
   set_source_files_properties(Rollback/ClipEncoderAVF.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   target_link_libraries(core PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+elseif(ANDROID)
+  # ClipEncoderAndroid.cpp: the phone's MediaCodec and MediaMuxer (Brawl Online test build).
+  target_link_libraries(core PRIVATE mediandk)
 elseif(FFmpeg_FOUND)
   target_link_libraries(core PRIVATE FFmpeg::avcodec FFmpeg::avformat FFmpeg::avutil FFmpeg::swscale)
 endif()

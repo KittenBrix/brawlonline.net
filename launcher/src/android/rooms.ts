@@ -65,6 +65,16 @@ import type {
 import { callApp, ipcRenderer } from "./electron_shim";
 import { appPaths, gameRunning, settingsManager } from "./game";
 import { playableGames, setRunningCatalogGame } from "./games";
+import {
+  addOtherGame,
+  isOtherGameId,
+  otherGameBuild,
+  otherGames,
+  otherGameThere,
+  playOtherGame,
+  removeOtherGame,
+  renameOtherGame,
+} from "./other_games";
 
 const log = (message: string) => console.warn(`[rooms] ${message}`);
 
@@ -74,7 +84,8 @@ const REQUEST_FILE = "mods-request.json";
 const START_GRACE_MS = 15_000;
 const POLL_MS = 1000;
 
-const NOT_ON_PHONE = "Adding your own games is on the desktop only for now: the Games page plays the catalog's games.";
+const NOT_ON_PHONE =
+  "Adding mod folders, launcher files and cards is on the desktop only for now: Add game takes a disc image.";
 
 /** NTSC-U Brawl's, the phone's imported disc (its setup takes no other). */
 const BRAWL = {
@@ -175,10 +186,17 @@ async function builds(): Promise<ModBuild[]> {
       out.push(build);
     }
   }
+  // The games the player added (other_games.ts: Play offline only for now).
+  for (const game of await otherGames()) {
+    out.push(otherGameBuild(game));
+  }
   return out;
 }
 
 async function findBuild(id: string): Promise<{ build: ModBuild; game: InstalledGame }> {
+  if (isOtherGameId(id)) {
+    throw new Error("Rooms with a game you added aren't on the phone yet: play it offline (its menu > Play offline).");
+  }
   for (const game of await playableGames()) {
     if (buildId(game.id) === id) {
       const build = await buildOf(game);
@@ -345,7 +363,17 @@ async function join(options: ModsJoinOptions): Promise<ModsJoinResult> {
 
 ipc_modsGetState.main!.handle(async () => state());
 ipc_modsHashBuild.main!.handle(async ({ id }) => ({ build: (await findBuild(id)).build }));
-ipc_modsCheckFiles.main!.handle(async ({ id }) => ({ build: (await findBuild(id)).build, missing: [] }));
+ipc_modsCheckFiles.main!.handle(async ({ id }) => {
+  if (isOtherGameId(id)) {
+    const game = (await otherGames()).find((g) => g.id === id);
+    if (!game) {
+      throw new Error("That game is no longer on the list.");
+    }
+    // A file that is gone: said when it starts (android:playDisc), not in the desktop's edit window.
+    return { build: otherGameBuild(game), missing: [] };
+  }
+  return { build: (await findBuild(id)).build, missing: [] };
+});
 
 ipc_modsHost.main!.handle(async (options) => {
   const { build, game } = await findBuild(options.buildId);
@@ -446,22 +474,45 @@ ipc_modsConfigureControllers.main!.handle(async () => {
   return { success: true };
 });
 
-// The catalog's games only (no games added by hand, codes, or saves of the player's own yet).
+// A disc image the player adds (other_games.ts; the page's Add game asks Android's file picker, whatever it passes),
+// to play offline. No mod folders, launcher files, cards, codes or saves of the player's own yet.
 ipc_modsAddBuild.main!.handle(async () => {
-  throw new Error(NOT_ON_PHONE);
+  const game = await addOtherGame();
+  if (!game) {
+    throw new Error("No game picked.");
+  }
+  await emitState();
+  return { build: otherGameBuild(game) };
 });
-ipc_modsUpdateBuild.main!.handle(async () => {
-  throw new Error(NOT_ON_PHONE);
+ipc_modsUpdateBuild.main!.handle(async ({ id, input }) => {
+  if (!isOtherGameId(id) || !input.name) {
+    throw new Error(NOT_ON_PHONE);
+  }
+  const game = await renameOtherGame(id, input.name);
+  await emitState();
+  return { build: otherGameBuild(game) };
 });
-ipc_modsRemoveBuild.main!.handle(async () => {
-  throw new Error("Delete a game in its panel's menu: the Games page's catalog games are the launcher's.");
+ipc_modsRemoveBuild.main!.handle(async ({ id }) => {
+  if (!isOtherGameId(id)) {
+    throw new Error("Delete a game in its panel's menu: the Games page's catalog games are the launcher's.");
+  }
+  await removeOtherGame(id);
+  await emitState();
+  return { success: true };
 });
 ipc_modsInspectFolder.main!.handle(async () => {
   throw new Error(NOT_ON_PHONE);
 });
 ipc_modsCardCodesets.main!.handle(async () => ({ sets: [] }));
-ipc_modsPlayOffline.main!.handle(async () => {
-  throw new Error("Play offline is on the desktop only for now: open a private room to play alone.");
+ipc_modsPlayOffline.main!.handle(async ({ buildId: id }) => {
+  if (!isOtherGameId(id)) {
+    throw new Error("Play offline is on the desktop only for now: open a private room to play alone.");
+  }
+  if (!(await otherGameThere(id))) {
+    throw new Error("This game's file can't be opened any more (moved or deleted?): remove it and add it again.");
+  }
+  await playOtherGame(id);
+  return { success: true };
 });
 ipc_modsCodeLists.main!.handle(async () => ({
   codes: { on: [], yours: [] },

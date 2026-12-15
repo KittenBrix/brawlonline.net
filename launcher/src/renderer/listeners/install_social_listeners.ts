@@ -1,4 +1,5 @@
 import { useAccount } from "@/lib/hooks/use_account";
+import { androidAlert, androidAlertsOn, androidAskNotifications, setAndroidAlerts } from "@/lib/social/android_alerts";
 import { installSavedTabs } from "@/lib/social/saved_tabs";
 import { playSound } from "@/lib/social/sounds";
 import { useSocial } from "@/lib/social/use_social";
@@ -24,9 +25,30 @@ export function installSocialListeners() {
     }
     connected = uid;
     void (uid ? social.connect(uid) : social.disconnect());
+    if (uid) {
+      androidAskNotifications();
+      // Signed in: stay online in the background unless the bell menu's switch is off (Android only).
+      setAndroidAlerts(androidAlertsOn());
+    }
   };
   useAccount.subscribe(follow);
   follow();
+
+  // Android test build: a search that turns into a match (Unranked, Ranked, 2v2) is a phone notification too.
+  let queueState: string | undefined;
+  useSocial.subscribe((s) => {
+    const queue = s.state.queue;
+    if (queue?.state === "playing" && queueState === "searching") {
+      const who = queue.opponents.map((p) => p.displayName).join(", ");
+      androidAlert({
+        channel: "match",
+        title: "Match found",
+        body: who ? `Against ${who}` : "Your game is starting",
+        tag: "match",
+      });
+    }
+    queueState = queue?.state;
+  });
 
   social.onEvent((event) => {
     switch (event.type) {
@@ -36,11 +58,41 @@ export function installSocialListeners() {
         if (!tab?.open || !document.hasFocus()) {
           playSound("chat-message");
         }
+        const conversation = useSocial.getState().state.conversations[event.uid];
+        const line = conversation?.lines.filter((l) => !l.own).slice(-1)[0];
+        androidAlert({
+          channel: "chat",
+          title: conversation?.player.displayName ?? "New message",
+          body: line?.text ?? "Sent you a message",
+          tag: `dm-${event.uid}`,
+        });
         break;
       }
       case "invite":
+        playSound("invite");
+        androidAlert({
+          channel: "invites",
+          title: `${event.invite.from.displayName} invited you`,
+          body: event.invite.kind === "direct" ? "To a Direct 1v1" : "To their room",
+          tag: `invite-${event.invite.id}`,
+        });
+        break;
       case "friend-request":
         playSound("invite");
+        androidAlert({
+          channel: "invites",
+          title: "Friend request",
+          body: `${event.player.displayName} wants to be friends`,
+          tag: `friend-${event.player.uid}`,
+        });
+        break;
+      case "search-found":
+        androidAlert({
+          channel: "match",
+          title: "Match found",
+          body: `Against ${event.opponent.displayName}`,
+          tag: "match",
+        });
         break;
     }
   });

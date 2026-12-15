@@ -44,6 +44,8 @@ import styles from "./leaderboard_page.module.css";
  * A phone held upright (usePhoneLayout): about 350 px for the table. The six columns' fixed widths came to 488 px, so
  * the player's column ("the rest") was 0 px wide and no name showed (bug reports #640, #655). Compact keeps four
  * columns (position, player, main, rating), puts the rank badge before the name, and drops the record.
+ * The Android app (test build) uses it held sideways too, where the six columns left the player's 0 px as well, and
+ * adds the win rate as a fifth column.
  */
 export const LeaderboardCompactContext = React.createContext(false);
 
@@ -180,7 +182,7 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
   return (
     // Its names' hover cards and profiles show this game's rank (docs/design/profiles.md §11), not the player's pick.
     <ProfileGameContext.Provider value={game ?? ""}>
-      <LeaderboardCompactContext.Provider value={phone}>
+      <LeaderboardCompactContext.Provider value={phone || window.electron.bootstrap.isAndroid === true}>
       <div className={phone ? `${styles.page} ${styles.phone}` : styles.page}>
         <div className={styles.head}>
           <div className={styles.titleBlock}>
@@ -323,6 +325,7 @@ export const LeaderboardColumns = React.memo(function LeaderboardColumns() {
         <col />
         <col style={{ width: 40 }} />
         <col style={{ width: 64 }} />
+        <col style={{ width: 52 }} />
       </colgroup>
     );
   }
@@ -347,6 +350,9 @@ export const LeaderboardHead = React.memo(function LeaderboardHead() {
           <TableCell>{Messages.player()}</TableCell>
           <TableCell />
           <TableCell align="right">{Messages.rating()}</TableCell>
+          <TableCell align="right" sx={{ whiteSpace: "nowrap", paddingLeft: "4px" }}>
+            {Messages.winRate()}
+          </TableCell>
         </TableRow>
       </TableHead>
     );
@@ -417,6 +423,13 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
         <TableCell align="right" sx={{ whiteSpace: "nowrap", paddingLeft: "4px", ...strong }}>
           {formatRating(entry.rating)}
         </TableCell>
+        <TableCell
+          align="right"
+          title={Messages.winRateTooltip(entry.wins, entry.losses)}
+          sx={{ whiteSpace: "nowrap", paddingLeft: "4px", ...strong }}
+        >
+          {formatWinRate(entry.wins, entry.losses)}
+        </TableCell>
       </TableRow>
     );
   }
@@ -453,6 +466,12 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
     </TableRow>
   );
 });
+
+/** Sets won of those played, as a whole percent ("62%"; "-" before any). */
+function formatWinRate(wins: number, losses: number): string {
+  const played = wins + losses;
+  return played > 0 ? `${Math.round((wins / played) * 100)}%` : "-";
+}
 
 /** The position, right-aligned in a fixed width so the change fits beside it. */
 const positionStyle: React.CSSProperties = { display: "inline-block", width: 34, textAlign: "right" };

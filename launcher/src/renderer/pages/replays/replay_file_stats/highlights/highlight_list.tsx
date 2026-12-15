@@ -63,6 +63,22 @@ import { clipVideoName, comboVideoName, highlightPlayers, multiGameComboName } f
 import { ReplayVersionNote } from "./replay_version_note";
 import { useWindowedRows } from "./windowed_rows";
 
+// Android test build: the ticked rows' order is the video's (a number on each).
+const ANDROID = window.electron?.bootstrap?.isAndroid === true;
+const TICK_NUMBER: React.CSSProperties = {
+  minWidth: 18,
+  height: 18,
+  borderRadius: 9,
+  background: "#e0a030",
+  color: "#000",
+  fontSize: 11,
+  fontWeight: 700,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "0 4px",
+};
+
 type Row = ReplayHighlight | ReplayClip | ReplayManualClip;
 
 /** Starting for this long: the banner says where to look. */
@@ -298,7 +314,17 @@ export const HighlightRows = ({
   };
 
   // (Only rows still listed count.)
-  const chosen = useMemo(() => entries.filter((e) => ticked.has(e.key)), [entries, ticked]);
+  // On a phone (Android test build), the order they were ticked in: the video plays them in the order the player chose
+  // (each ticked row shows its number). The desktop keeps the list's order.
+  const chosen = useMemo(() => {
+    const listed = entries.filter((e) => ticked.has(e.key));
+    if (!ANDROID) {
+      return listed;
+    }
+    const order = [...ticked];
+    return listed.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  }, [entries, ticked]);
+  const tickNumber = (key: string) => (ANDROID && ticked.size > 1 ? chosen.findIndex((e) => e.key === key) + 1 : 0);
 
   // The ticked rows, in the list's order, to video: a file each, or one combo movie.
   const render = useCallback(
@@ -460,6 +486,11 @@ export const HighlightRows = ({
                             )}
                           </span>
                         </Tooltip>
+                      )}
+                      {tickNumber(entry.key) > 0 && (
+                        <span aria-label={`Clip ${tickNumber(entry.key)} of the video`} style={TICK_NUMBER}>
+                          {tickNumber(entry.key)}
+                        </span>
                       )}
                       <span className={styles.time} title={Messages.startsAt(from)}>
                         {from}–{to}
