@@ -113,6 +113,9 @@
 .folded .version {
   padding-right: 0;
   margin-top: 2px;
+  /* A phone's "v0.2.49 test" goes on two lines in the folded column. */
+  white-space: normal;
+  text-align: center;
 }
 
 .logo {

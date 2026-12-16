@@ -46,6 +46,7 @@ import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useRouteMemory } from "@/lib/hooks/use_route_memory";
 import { useNotificationSounds, usePlayProjectPlusWith } from "@/lib/hooks/use_settings";
 import { useSettingsModal } from "@/lib/hooks/use_settings_modal";
+import { useShownVersion } from "@/lib/hooks/use_shown_version";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useTournamentsUrl } from "@/lib/hooks/use_tournaments_url";
 import { AddonsSettingsMessages } from "@/pages/settings/addons_settings/addons_settings.messages";
@@ -108,6 +109,7 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   const narrow = useMediaQuery(NARROW);
   // The Android app held sideways: always open, without the fold button.
   const phone = usePhoneLayout();
+  const shownVersion = useShownVersion();
   const sideways = window.electron?.bootstrap?.isAndroid === true && !phone;
   const folded = !sideways && (choice === "folded" || (choice === "auto" && narrow));
   // Folded, the tools are a column: their names show beside them, not over the next one.
@@ -127,11 +129,12 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
       <div ref={fit.topRef} className={styles.top} data-cut={fit.cut ? "" : undefined}>
         <div ref={fit.innerRef} className={styles.group}>
           <div className={styles.logoRow}>
-            {/* The launcher's version under the logo, at its right (the window's corner holds the chat). */}
+            {/* The launcher's version under the logo, at its right (the window's corner holds the chat); on a phone, the
+                app's own release (use_shown_version.ts). */}
             <div className={styles.logoStack}>
               <LogoButton folded={folded} />
               <span className={styles.version} data-testid="sidebar-version">
-                v{__VERSION__}
+                {shownVersion}
               </span>
             </div>
           </div>
