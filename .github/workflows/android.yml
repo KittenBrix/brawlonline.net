@@ -532,10 +532,12 @@ jobs:
           cat SHA256SUMS
           # The robot's changelog (.github/android-changelog/<version>.md, android-auto-release.yml) comes first: the
           # app's update popup shows what is before the first --- line when it starts with a # heading.
+          # A build of an appVersion (0.2.49-2) reads its own (0.2.49-2.md) when it has one: else its popup repeats the
+          # desktop update's.
           : > notes.md
-          if gh api -H "Accept: application/vnd.github.raw+json" \
-              "repos/$GITHUB_REPOSITORY/contents/.github/android-changelog/${VERSION_NAME%%-*}.md?ref=$SHA" > changelog.md 2>/dev/null &&
-              head -1 changelog.md | grep -q '^# '; then
+          log_of() { gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/.github/android-changelog/$1.md?ref=$SHA" > changelog.md 2>/dev/null; }
+          if { log_of "$VERSION_NAME" || log_of "${VERSION_NAME%%-*}"; } && head -1 changelog.md | grep -q '^# '; then
             { cat changelog.md; printf '\n---\n\n'; } > notes.md
           fi
           rm -f changelog.md
