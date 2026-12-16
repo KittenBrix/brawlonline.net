@@ -90,6 +90,12 @@ export async function addOtherGame(): Promise<OtherGame | null> {
   }
   if (!picked.gameId && !/\.(iso|gcm|rvz|wia|wbfs|ciso|gcz|dol|elf|wad)$/i.test(picked.fileName ?? "")) {
     await callApp("android:forgetDisc", { uri: picked.uri }).catch(() => undefined);
+    // Games are often downloaded zipped: Dolphin can't play the zip, the disc image inside it.
+    if (/\.(zip|7z|rar)$/i.test(picked.fileName ?? "")) {
+      throw new Error(
+        `${picked.fileName} is a compressed file. Extract it first (your Files app can), then add the ISO or RVZ inside.`,
+      );
+    }
     throw new Error(`${picked.fileName ?? "That file"} isn't a GameCube or Wii disc image (ISO, RVZ, WBFS, GCM, WIA).`);
   }
   const game: OtherGame = {
@@ -129,13 +135,15 @@ export async function renameOtherGame(id: string, name: string): Promise<OtherGa
 }
 
 /** Its file still readable (not moved, deleted or on a removed card). */
-export async function otherGameThere(id: string): Promise<boolean> {
+/** Why an added game can't play now (its file gone, or one Dolphin can't open: OtherGames.java), or null. */
+export async function otherGameProblem(id: string): Promise<string | null> {
+  const gone = "This game's file can't be opened any more (moved or deleted?): remove it and add it again.";
   const game = (await otherGames()).find((g) => g.id === id);
   if (!game) {
-    return false;
+    return gone;
   }
-  const { ok } = await callApp("android:checkDisc", { uri: game.uri });
-  return ok === true;
+  const { ok, why }: { ok?: boolean; why?: string | null } = await callApp("android:checkDisc", { uri: game.uri });
+  return ok === true ? null : why || gone;
 }
 
 export async function playOtherGame(id: string): Promise<OtherGame> {

@@ -1,6 +1,5 @@
-**Improved**
-- Newer game engine (EmissaryRecomp v0.7.24): songs no longer stutter on slow phone storage, and the first time a move is used in a match it no longer waits for the storage.
-- Pinch to zoom no longer triggers when you scroll a list with two fingers.
-- A slow or dropped connection no longer leaves a screen loading forever: it gives up after 30 seconds and tells you.
-- Bug reports and Download logs now list the parts of the app that aren't available on Android yet, so we know what to add next.
-- Connections that are cancelled or time out are now cleaned up properly, instead of being kept around.
+**Fixed**
+- Add game: after you pick a game it says it was added, and opens your Games list on it (tap it to play). Before, the game went into a list behind the Mods button, so it looked like nothing happened.
+- Add game is on the Games page with the phone held sideways too.
+- Picking a zipped game (.zip, .7z, .rar) says to extract it first, and a game that's in the cloud (like Google Drive) and not downloaded says to download it first, instead of failing when you press Play.
+- An Other Games room plays the mod's card as it came, from its makers' save.

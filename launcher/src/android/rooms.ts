@@ -71,8 +71,8 @@ import {
   addOtherGame,
   isOtherGameId,
   otherGameBuild,
+  otherGameProblem,
   otherGames,
-  otherGameThere,
   playOtherGame,
   removeOtherGame,
   renameOtherGame,
@@ -522,8 +522,9 @@ ipc_modsPlayOffline.main!.handle(async ({ buildId: id }) => {
   if (!isOtherGameId(id)) {
     throw new Error("Play offline is on the desktop only for now: open a private room to play alone.");
   }
-  if (!(await otherGameThere(id))) {
-    throw new Error("This game's file can't be opened any more (moved or deleted?): remove it and add it again.");
+  const problem = await otherGameProblem(id);
+  if (problem) {
+    throw new Error(problem);
   }
   await playOtherGame(id);
   return { success: true };
