@@ -62,9 +62,11 @@ import type {
   ModsJoinResult,
   ModsState,
 } from "../dolphin/mods/types";
+import { seedCatalogSave } from "./catalog_save";
 import { callApp, ipcRenderer } from "./electron_shim";
 import { appPaths, gameRunning, settingsManager } from "./game";
-import { playableGames, setRunningCatalogGame } from "./games";
+import { games, playableGames, setRunningCatalogGame } from "./games";
+import { plainCard } from "./mods";
 import {
   addOtherGame,
   isOtherGameId,
@@ -295,6 +297,18 @@ async function launch(build: ModBuild, game: InstalledGame, room: Record<string,
     throw new Error("Dolphin is already open. Close it first.");
   }
   await clearRoomFiles();
+  // As the desktop's rooms (ModsManager.launch): the card as it came, and the makers' save the first time.
+  await plainCard(game);
+  // A save that can't be fetched (offline): the one downloaded with the game still goes in.
+  await games()
+    .fetchSaves()
+    .catch((err) => log(`fetching saves: ${err}`));
+  const saveDir = (await playableGames()).find((g) => g.id === game.id)?.saveDir;
+  // The Dolphin User folder: the Online folder's parent.
+  const userFolder = appPaths().online.replace(/\/[^/]*$/, "");
+  await seedCatalogSave({ id: game.id, saveDir }, build.hash!, BRAWL.titleId, userFolder).catch((err) =>
+    log(`starting ${build.name}'s save from its catalog's: ${err}`),
+  );
   await callApp("android:playRoom", {
     card: build.sdPath,
     boot: build.launcherPath,

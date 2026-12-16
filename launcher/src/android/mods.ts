@@ -5,17 +5,13 @@
 //      catalog's newest release only (online_release.ts);
 //   2. its card with Brawl Online's plugin and the netplay fixes the desktop puts on it (the menu, the waiting room's
 //      stage, the random stage switch, substages): on the downloaded card itself ("inPlace", Settings > Game's Game
-//      SD Cards, the phone's default: half the space) or on a copy (pponline-sd-<id>, the desktop's way);
+//      SD Cards, the phone's default: half the space; mod_card.ts) or on a copy (pponline-sd-<id>);
 //   3. the app starts it in Dolphin with that card and boot file (LauncherGame.java android:playMod).
-import { createHash } from "crypto";
-import { readFile, stat, writeFile } from "fs/promises";
-
 import { buildCatalogRelease, onlineGame } from "@common/online_games";
 import type { InstalledGame } from "../dolphin/games/types";
 import {
   installPluginOnSdCard,
   loadPlugin,
-  patchImage,
 } from "../dolphin/install/sd_card";
 import type { CardFile } from "../dolphin/mods/netplay_menu";
 import {
@@ -36,12 +32,13 @@ import {
 import { roomStageFix } from "../dolphin/mods/room_stage";
 import { substageFix } from "../dolphin/mods/stage_substages";
 import { callApp } from "./electron_shim";
-import { appPaths, settingsManager } from "./game";
+import { appPaths, gameRunning, settingsManager } from "./game";
 import { games, playableGames, setRunningCatalogGame } from "./games";
+import { plainModCard, readyCardInPlace } from "./mod_card";
 
 const log = (message: string) => console.warn(`[mods] ${message}`);
-const sha256 = (data: Uint8Array) =>
-  createHash("sha256").update(data).digest("hex");
+/** What an app from before mod_card.ts noted of the plugin it wrote into a game's card. */
+const oldRecord = (gameId: string) => `${games().folder(gameId)}/online-plugin.json`;
 
 /** P+'s Netplay Launcher (the app fetches it when missing), which a mod without launcher files of its own boots. */
 let pplusBoot: Promise<string> | null = null;
@@ -86,13 +83,13 @@ async function onlineGameOf(
   return null;
 }
 
-/** What the card got last time it was readied in place: the plugin and the fixes, and the card as they left it. */
-type InPlaceRecord = {
-  plugin: string;
-  files: { sdPath: string; sha256: string }[];
-  size: number;
-  mtimeMs: number;
-};
+/** The game's card as it came, for an Other Games room (the desktop's _plainDownloadedCard). */
+export async function plainCard(game: InstalledGame): Promise<void> {
+  if (!game.sdPath) {
+    return;
+  }
+  await plainModCard({ image: game.sdPath, recordFile: oldRecord(game.id), inUse: gameRunning(), log });
+}
 
 /** The card to play: the game's own with the plugin and fixes on it, or a copy of it with them. */
 async function readyCard(
@@ -101,7 +98,7 @@ async function readyCard(
 ): Promise<string> {
   const folder = card.build.folder;
   const plugin = await loadPlugin(await callApp("android:onlinePlugin", {}));
-  const files: CardFile[] = [
+  const makeFiles = async (): Promise<CardFile[]> => [
     ...(await netplayMenuFix(game.sdPath, folder, log)),
     ...(await roomStageFix(game.sdPath, folder, log)),
     ...(await netplayStageSwitchFix(game.sdPath, folder, card.build.id, log)),
@@ -114,7 +111,7 @@ async function readyCard(
       outputDir: plusFamilySdCardFolder(appPaths().data, card.build.id),
       plugin,
       sdPath: pluginPath,
-      files,
+      files: await makeFiles(),
       log,
       inUse: false,
     });
@@ -125,40 +122,18 @@ async function readyCard(
     );
     return result.image;
   }
-  // In place: written once, and again when the plugin, the fixes or the card changed (an update makes the card
-  // again from its list, plugin and all gone: its record no longer matches).
-  const recordFile = `${games().folder(game.id)}/online-plugin.json`;
-  const want = {
-    plugin: plugin.sha256,
-    files: files.map((f) => ({ sdPath: f.sdPath, sha256: sha256(f.data) })),
-  };
-  const now = await stat(game.sdPath);
-  const record = await readFile(recordFile, "utf8")
-    .then((t) => JSON.parse(t) as InPlaceRecord)
-    .catch(() => null);
-  if (
-    record &&
-    record.size === now.size &&
-    record.mtimeMs === now.mtimeMs &&
-    JSON.stringify({ plugin: record.plugin, files: record.files }) ===
-      JSON.stringify(want)
-  ) {
-    return game.sdPath;
-  }
-  await patchImage(game.sdPath, plugin.data, pluginPath, { log });
-  for (const f of files) {
-    await patchImage(game.sdPath, f.data, f.sdPath, { log });
-  }
-  const after = await stat(game.sdPath);
-  await writeFile(
-    recordFile,
-    JSON.stringify({ ...want, size: after.size, mtimeMs: after.mtimeMs })
-  );
-  log(
-    `Online plugin ${plugin.sha256.slice(0, 12)} and ${files.length} fixes on ${
-      game.sdPath
-    } (${card.build.id})`
-  );
+  // In place, as the desktop: the card's own files are kept beside it, so a room can play it as it came.
+  const version = (globalThis as any).window?.electron?.bootstrap?.appVersion;
+  await readyCardInPlace({
+    image: game.sdPath,
+    key: `${card.build.id}|${version ?? "android"}`,
+    pluginPath,
+    plugin: plugin.data,
+    makeFiles,
+    inUse: gameRunning(),
+    log,
+  });
+  log(`Online plugin ${plugin.sha256.slice(0, 12)} on ${game.sdPath} (${card.build.id})`);
   return game.sdPath;
 }
 
