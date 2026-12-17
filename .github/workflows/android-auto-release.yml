@@ -204,6 +204,13 @@ jobs:
           else
             echo "- launcher: type-checked (tsconfig.android.json)" >> "$REPORT"
           fi
+          # The tests read what the desktop's page build leaves (.erb/scripts/check-build-exists.ts): its translation
+          # files and renderer.js. The desktop page itself can't be built here (its rank badges need a secret), so the
+          # translations are made, renderer.js is a marker, and the badges are fetch_badges.sh's blank placeholders
+          # (CI unset: in CI it refuses to make them, so a release never ships them; this checkout is never released).
+          (cd .. && env -u CI bash tools/rank-badges/fetch_badges.sh > /dev/null)
+          npm run i18n:convert > /dev/null
+          touch release/app/dist/renderer/renderer.js
           if ! npx vitest run --reporter=dot > "$RUNNER_TEMP/vitest.txt" 2>&1; then
             {
               echo "- **launcher: tests failed:**"
