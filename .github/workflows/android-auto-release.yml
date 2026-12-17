@@ -130,7 +130,7 @@ jobs:
       # from upstream is a person's to look at, not the robot's to build and release.
       - name: Check the desktop's merge leaves the Android app's own files alone
         id: guard
-        if: steps.update.outputs.code == '0'
+        if: steps.plan.outputs.go == 'true' && steps.update.outputs.code == '0'
         env:
           UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
           REPORT: ${{ runner.temp }}/report.md
