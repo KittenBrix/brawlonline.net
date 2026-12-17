@@ -1,6 +1,12 @@
-# Each Brawl Online desktop release made into an Android release by itself (docs/android-hooks-updater.md), up to a
-# prerelease that phones don't take yet; a person promotes it (android-promote.yml) after trying it on a phone, or, with the
-# repository variable ANDROID_AUTO_RELEASE on, android.yml promotes it once it has built and passed its start test.
+# Each Brawl Online desktop release made into an Android release by itself (docs/android-hooks-updater.md): built as
+# a prerelease, then released to every phone by android.yml (Android promote) once it has built and passed its emulator
+# start test, so phones keep up with the desktop. The repository variable ANDROID_AUTO_RELEASE set to "off" stops at
+# the prerelease (a person promotes it after trying it on a phone).
+#
+# Safeguards before anything is built: the desktop's own release commit only (release-commit.sh, from client.yml's
+# run of that version); a desktop change to the Android app's own build, release or bridge files stops it for a person
+# (they run with the release key); the launcher's Android type check and its tests must pass; the build must install
+# over the newest release on the emulator (same signing key, a higher versionCode) and start twice without a crash.
 #
 # Twice an hour (and on Run workflow), when the desktop feed (updates/launcher/latest.yml) is ahead of the newest
 # android-v* release and no prerelease of that version is waiting:
@@ -114,10 +120,38 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" = 0 ] || echo "- **stopped: needs a person** (update.sh exit $code)" >> "$REPORT"
 
+      # The desktop's merge must leave the Android app's own files alone: the build and release workflows and scripts
+      # (they run with the release key and the game's code), the app's bridge to the page and the lock. A change there
+      # from upstream is a person's to look at, not the robot's to build and release.
+      - name: Check the desktop's merge leaves the Android app's own files alone
+        id: guard
+        if: steps.update.outputs.code == '0'
+        env:
+          UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          base=$(git merge-base origin/main "$UPSTREAM_SHA")
+          touched=$(git diff --name-only "$base" "$UPSTREAM_SHA" -- \
+            '.github/workflows/android*' '.github/auto-update/' '.github/scripts/android*' '.github/android-changelog/' \
+            android.lock 'launcher/src/android/' 'launcher/.erb/configs/webpack.config.android.ts' \
+            'launcher/tsconfig.android.json' | head -40)
+          if [ -n "$touched" ]; then
+            {
+              echo "- **stopped: the desktop's release changes the Android app's own files** (a person checks them):"
+              echo '```'
+              echo "$touched"
+              echo '```'
+            } >> "$REPORT"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "- the desktop's merge leaves the Android app's own files alone" >> "$REPORT"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
       # The Android changes devs queued for this release, and the release's changelog (.github/auto-update/queue.sh).
       # Whatever goes wrong here leaves the queue out: the desktop update still goes out.
       - name: Merge the queued Android changes, write the changelog
-        if: steps.update.outputs.code == '0'
+        if: steps.guard.outputs.ok == 'true'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
           QUEUE: ${{ steps.plan.outputs.queue }}
@@ -136,34 +170,48 @@ jobs:
           fi
 
       - uses: actions/setup-node@v4
-        if: steps.update.outputs.code == '0'
+        if: steps.guard.outputs.ok == 'true'
         with:
           node-version: '24'
 
-      - name: Type-check the launcher (renderer and Android code)
+      - name: Type-check and test the launcher (the Android bundle as it is built)
         id: types
-        if: steps.update.outputs.code == '0'
+        if: steps.guard.outputs.ok == 'true'
         working-directory: launcher
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
           REPORT: ${{ runner.temp }}/report.md
         run: |
           npm ci --no-audit --no-fund --ignore-scripts > /dev/null
-          # The renderer and the Android code (the rest needs the desktop app's native modules).
-          errors=$(npx tsc -p tsconfig.typecheck.json --noEmit --pretty false 2>&1 | grep -E "^src/(renderer|android)/.*error TS" || true)
+          ok=true
+          # The page and the phone's backend as webpack.config.android.ts bundles them (ANDROID.md): an upstream API the
+          # Android code implements changed (an endpoint's type, a setting) shows here, before the 35-minute build.
+          errors=$(npx tsc -p tsconfig.android.json --noEmit --pretty false 2>&1 | grep -E "error TS" || true)
           if [ -n "$errors" ]; then
             {
-              echo "- **launcher: type errors in the renderer or the Android code** (an upstream API they use changed):"
+              echo "- **launcher: type errors in the Android bundle** (an upstream API it uses changed):"
               echo '```'
               echo "$errors" | head -40
               echo '```'
             } >> "$REPORT"
             echo "$errors"
-            echo "ok=false" >> "$GITHUB_OUTPUT"
+            ok=false
           else
-            echo "- launcher: type-checked (renderer, android)" >> "$REPORT"
-            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "- launcher: type-checked (tsconfig.android.json)" >> "$REPORT"
           fi
+          if ! npx vitest run --reporter=dot > "$RUNNER_TEMP/vitest.txt" 2>&1; then
+            {
+              echo "- **launcher: tests failed:**"
+              echo '```'
+              grep -E "FAIL|Tests " "$RUNNER_TEMP/vitest.txt" | head -30
+              echo '```'
+            } >> "$REPORT"
+            tail -60 "$RUNNER_TEMP/vitest.txt"
+            ok=false
+          else
+            echo "- launcher: $(grep -E "^ +Tests " "$RUNNER_TEMP/vitest.txt" | tr -s ' ' | head -1)" >> "$REPORT"
+          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
 
       - name: Push EmissaryRecomp's merge
         if: steps.types.outputs.ok == 'true' && steps.update.outputs.emissary_merged == 'true'
@@ -188,9 +236,9 @@ jobs:
             -f build=0 -f publish=true -f prerelease=true
           {
             echo "- pushed auto/android-$DESKTOP ($(git rev-parse --short HEAD)); android.yml started on it: build,"
-            echo "  emulator test over the newest release, then the prerelease android-v$DESKTOP."
-            echo "- then: install the prerelease's APK on a phone, play a match, and run **Android promote**"
-            echo "  (android-promote.yml) to release it to every phone and move main."
+            echo "  emulator test over the newest release, the prerelease android-v$DESKTOP, then Android promote"
+            echo "  releases it to every phone and moves main (unless ANDROID_AUTO_RELEASE is off: then run"
+            echo "  **Android promote** after trying it on a phone)."
           } >> "$REPORT"
 
       - name: Report

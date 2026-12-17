@@ -559,10 +559,11 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Brawl Online $VERSION_NAME (Android)" \
             "${pre[@]}" --notes-file notes.md *.apk *.zip manifest-android.json SHA256SUMS
       # A desktop release's Android build (android-auto-release.yml pushes auto/android-<version>) goes to every phone
-      # once it has built and passed the emulator start test, when the repository variable ANDROID_AUTO_RELEASE is on.
-      # Devs fix bugs after; a fix is the next build. Off (the default): it stays a prerelease for Android promote.
+      # once it has built and passed the emulator start test, so phones keep up with the desktop (matchmaking plays
+      # only the desktop's newest release). Devs fix bugs after; a fix is the next build. The repository variable
+      # ANDROID_AUTO_RELEASE set to "off" stops it: robot builds then stay prereleases for Android promote.
       - name: Release a robot build to every phone
-        if: vars.ANDROID_AUTO_RELEASE == 'on' && github.ref_type == 'branch' && startsWith(github.ref_name, 'auto/android-') && inputs.prerelease
+        if: vars.ANDROID_AUTO_RELEASE != 'off' && github.ref_type == 'branch' && startsWith(github.ref_name, 'auto/android-') && inputs.prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.check.outputs.tag }}
