@@ -72,11 +72,12 @@ describe("the supported builds", () => {
     // Retired releases last: a card whose codes two entries share is the current release's build.
     expect(PLUS_FAMILY_BUILDS.map((b) => b.id)).toEqual([
       "pex-1.8",
-      "cobalt-1.35",
+      "cobalt-1.35.2",
       "rex-0.5",
       "rplus",
       "vbrawl-v4",
       "combo-1.2.1",
+      "cobalt-1.35",
       "cobalt-1.34",
       "rex-raturdays-1.2.0",
     ]);

@@ -9,5 +9,5 @@ const PHONE = "(max-width: 759px)";
  */
 export function usePhoneLayout(): boolean {
   const narrow = useMediaQuery(PHONE);
-  return window.electron?.bootstrap?.isAndroid === true && narrow;
+  return window.launcher?.bootstrap?.isAndroid === true && narrow;
 }

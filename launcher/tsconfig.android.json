@@ -1,0 +1,56 @@
+{
+  "//": "The Android app's typecheck (npm run typecheck:android): the page's modules as webpack.config.android.ts bundles them, with the phone's ipc.ts and Tauri bridge in place of the desktop's.",
+  "extends": "./tsconfig.typecheck.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": [
+        "renderer/*"
+      ],
+      "@common/*": [
+        "common/*"
+      ],
+      "@dolphin/*": [
+        "dolphin/*"
+      ],
+      "@replays/*": [
+        "replays/*"
+      ],
+      "@settings/*": [
+        "settings/*"
+      ],
+      "@database/*": [
+        "database/*"
+      ],
+      "@accounts/*": [
+        "accounts/*"
+      ],
+      "@brawl_assets/*": [
+        "brawl_assets/*"
+      ],
+      "@game_assets/*": [
+        "game_assets/*"
+      ],
+      "@social/*": [
+        "social/*"
+      ],
+      "@spectate/*": [
+        "spectate/*"
+      ],
+      "utils/ipc": [
+        "android/ipc.ts"
+      ],
+      "tauri/bridge/host": [
+        "android/tauri/host.ts"
+      ],
+      "tauri/bridge/files": [
+        "android/tauri/files.ts"
+      ],
+      "tauri/bridge/shell": [
+        "android/tauri/shell.ts"
+      ],
+      "tauri/bridge/expose": [
+        "android/tauri/expose.ts"
+      ]
+    }
+  }
+}

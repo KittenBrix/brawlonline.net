@@ -11,6 +11,13 @@ The desktop launcher is Electron: a React renderer that reaches the main process
 payload)` answered with `{ result, payloadHash }`, and main-to-renderer events through `ipcRenderer.on(name, ...)`.
 About 180 endpoints in all (accounts 50, dolphin 30, mods 22, common 19, social 17, replays 14, the rest small).
 
+> Since desktop 0.2.50 the desktop's backend is Rust (Tauri, `launcher/src-tauri`): the page calls it by the same
+> channel names through `window.launcher` (`main/preload.ts`, `src/tauri/bridge`). The phone keeps the TypeScript
+> backend it had (the 0.2.49 modules under `src/`, the ones the Android bundle imports), and
+> `webpack.config.android.ts` puts `src/android/tauri/*` in place of the bridge and `src/android/ipc.ts` in place of
+> `utils/ipc` (both sides in the page). `npm run typecheck:android` checks the bundle as it is built. New desktop
+> endpoints the phone has no handler for show in bug reports' launcher-unhandled.txt.
+
 On Android:
 
 - **Renderer**: the same React UI, bundled for the web (a webpack config of its own, `.erb/configs/

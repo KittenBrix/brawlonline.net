@@ -64,7 +64,7 @@ import { ReplayVersionNote } from "./replay_version_note";
 import { useWindowedRows } from "./windowed_rows";
 
 // Android: the ticked rows' order is the video's (a number on each).
-const ANDROID = window.electron?.bootstrap?.isAndroid === true;
+const ANDROID = window.launcher?.bootstrap?.isAndroid === true;
 const TICK_NUMBER: React.CSSProperties = {
   minWidth: 18,
   height: 18,

@@ -114,7 +114,7 @@ function setupPinchZoom() {
     const started = pinch.zoom;
     pinch = null;
     if (zoom !== started) {
-      void window.electron.settings.updateSettings([{ key: "interfaceZoom", value: zoom }]);
+      void window.launcher.settings.updateSettings([{ key: "interfaceZoom", value: zoom }]);
     }
   };
   document.addEventListener("touchend", end, { passive: true });

@@ -23,7 +23,7 @@ import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useGlobalUnread } from "@/lib/social/global_chat_seen";
 import { useFriendUids } from "@/lib/social/use_friends";
 import { useSocial } from "@/lib/social/use_social";
-import { useTwitchStream } from "@/lib/twitch/use_twitch";
+import { useTwitchStreams } from "@/lib/twitch/use_twitch";
 import { type PanelTab, OnlinePlayers, TAB_KEY } from "@/pages/home/overview/online_players/online_players";
 
 import styles from "./players_rail.module.css";
@@ -156,13 +156,16 @@ const FoldedRail = ({
   const openTab = useSocial((s) => s.openTab);
   const friendUids = useFriendUids();
   const friendsOnline = useMemo(() => online.filter((p) => friendUids.has(p.uid)), [online, friendUids]);
+  // Read once here for every picture (each read it on its own before).
+  const streams = useTwitchStreams();
+  const streaming = useMemo(() => new Set(streams.map((s) => s.uid)), [streams]);
   const unread = Object.values(conversations).reduce((n, c) => n + c.unread, 0);
   const chatUnread = useGlobalUnread();
   // The Android app held sideways: no open button (Friends opens the rail), the friends a scrolling
   // list with their names under their pictures, and the Mods button at the bottom (the games list over the page).
-  const android = window.electron?.bootstrap?.isAndroid === true;
+  const android = window.launcher?.bootstrap?.isAndroid === true;
   const friends = friendsOnline.map((p) => (
-    <FriendPicture key={p.uid} player={p} named={android} onClick={() => openTab(p.uid, true)} />
+    <FriendPicture key={p.uid} player={p} live={streaming.has(p.uid)} named={android} onClick={() => openTab(p.uid, true)} />
   ));
   return (
     <aside className={clsx(styles.folded, android && styles.foldedAndroid)} data-testid="players-rail-folded">
@@ -292,19 +295,20 @@ const PhoneButtons = ({ onOpenFriends, onOpenChat }: { onOpenFriends: () => void
   );
 };
 
+/** `live`: live on Twitch, the logo over the picture's top-right corner (no room for it beside a name here). */
 const FriendPicture = ({
   player,
+  live,
   onClick,
   named = false,
 }: {
   player: SocialPlayer;
+  live: boolean;
   onClick: () => void;
   /** The name under the picture (the Android app held sideways). */
   named?: boolean;
 }) => {
   const url = useMainPictureUrl(player.main, player.mainIcon);
-  // Live on Twitch: the logo over the picture's top-right corner (no room for it beside a name here).
-  const live = useTwitchStream(player.uid) != null;
   return (
     <Tooltip title={player.displayName} placement="left">
       <button

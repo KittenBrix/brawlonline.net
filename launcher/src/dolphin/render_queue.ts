@@ -337,10 +337,21 @@ export class RenderQueue {
         await this.closeDolphin();
         return false;
       }
+      const status = await dolphin.readStatus();
+      // Its status first: a render that ended is done even with its Dolphin closed since (on a phone the launcher
+      // can be stopped behind Dolphin until the player leaves it, and the app closes a render's Dolphin once it
+      // ends: bug report #756).
+      if (status?.commandId === commandId && status.state === "ended") {
+        return true;
+      }
       if (!dolphin.isOpen()) {
+        // It may have ended and closed since its status was read just now.
+        const last = await dolphin.readStatus();
+        if (last?.commandId === commandId && last.state === "ended") {
+          return true;
+        }
         throw new Error("Dolphin closed while rendering.");
       }
-      const status = await dolphin.readStatus();
       const text = JSON.stringify(status);
       if (text !== lastText) {
         lastText = text;

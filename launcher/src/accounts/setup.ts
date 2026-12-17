@@ -44,6 +44,7 @@ import {
   ipc_accountsRequestPasswordReset,
   ipc_accountsResendVerification,
   ipc_accountsRooms,
+  ipc_accountsModRoom,
   ipc_accountsRuleset,
   ipc_accountsSearchStatus,
   ipc_accountsServiceUrls,
@@ -129,6 +130,7 @@ export default function setupAccountsIpc() {
     async ({ uid, code, name }) => await manager.adminRenameRoom(uid, code, name),
   );
   ipc_accountsRuleset.main!.handle(async ({ code }) => await manager.ruleset(code));
+  ipc_accountsModRoom.main!.handle(async ({ uid, code }) => await manager.modRoom(uid, code));
   ipc_accountsLatestChangelog.main!.handle(async () => await manager.latestChangelog());
   ipc_accountsChangelogs.main!.handle(
     async ({ limit, before, after, emissary }) => await manager.changelogs({ limit, before, after, emissary }),
@@ -151,5 +153,5 @@ export default function setupAccountsIpc() {
   ipc_accountsSetRememberedRuleset.main!.handle(async ({ uid, code }) => await manager.setRememberedRuleset(uid, code));
   ipc_accountsServiceUrls.main!.handle(async () => urls);
 
-  return { accountsManager: manager, serviceUrls: urls };
+  return { accountsManager: manager, serviceUrls: urls, accountsClient: client };
 }

@@ -256,7 +256,7 @@ export const ModsView = (props: ModsViewProps) => {
   // The Mods list without them: each in its own list.
   const modItems = useMemo(() => items.filter((i) => !i.build?.id.startsWith("phone:")), [items]);
   // (In the Android app held sideways too: its games sidebar's head switches between the two.)
-  const android = window.electron?.bootstrap?.isAndroid === true;
+  const android = window.launcher?.bootstrap?.isAndroid === true;
   const offlineShown = useOfflineGamesShown() && android && offlineItems.length > 0;
   useEffect(() => setOfflineGameCount(android ? offlineItems.length : 0), [android, offlineItems.length]);
   useEffect(() => {
@@ -937,7 +937,7 @@ const PublicRoomsBlock = ({
     if (!root || !checkRoomCards) {
       return;
     }
-    // The sizes: each game whose card is not the room's, asked once (the main process compares
+    // The sizes: each game whose card is not the room's, asked once (the app compares
     // them with the room card's listing, as the SD card question at a join does).
     const need = match.choices.filter(
       (b) => b.sdPath && b.parts?.sdCard !== root && checks[cardCheckKey(root, b)] === undefined,

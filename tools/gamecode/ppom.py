@@ -390,8 +390,9 @@ def read_build(c: HarnessClient, b: Block) -> dict | None:
 H_LAYOUT_OFF = 0x1C
 LAYOUT_GROUPS = (("sssLine", 1, 0, 5), ("cardPlates", 2, 5, 3), ("cssBar", 4, 8, 14), ("cssButtons", 8, 22, 28),
                  ("sssCards", 16, 50, 5), ("cssText", 32, 55, 5), ("hazards", 64, 60, 1), ("sssHint", 128, 61, 3),
-                 ("autoLCancel", 256, 64, 1), ("cardRects", 512, 65, 12), ("mkClause", 1024, 77, 1))
-LAYOUT_VALUES = 78
+                 ("autoLCancel", 256, 64, 1), ("cardRects", 512, 65, 12), ("mkClause", 1024, 77, 1),
+                 ("finalSmashGuard", 2048, 78, 1))
+LAYOUT_VALUES = 79
 LAYOUT_MIN_VALUES = 50   # (a plugin before sssCards; each group after it is there when the LAYOUT is big enough)
 
 
@@ -692,6 +693,7 @@ RF_IN, RF_PUBLIC, RF_TEAMS = 1, 2, 4
 RF_WATCH = 8           # 2026-10-19: SESSION holds a room game this player watches
 RF_TEAM_COLORS = 0x10  # 2026-10-21: with RF_TEAMS, every player in their team's costume
 RF_TWOS = 0x20         # 2026-11-02: the room is a 2v2 party (docs/design/2v2.md)
+RF_FRIENDS = 0x40      # 2026-11-14: without RF_PUBLIC friends only; with it (2026-12-17) invite only
 RF_RANDOM_TEAMS = 0x80  # 2026-11-30: with RF_TEAMS, RANDOM (mm deals the teams; with RF_TEAM_COLORS in their costumes)
 RS_SEARCHING = 3       # (SESSION roomStatus) the party searches for a 2v2 match
 MODE_TWOS, QUEUE_TWOS = 5, 4   # the 2v2 queue; QUEUE_TWOS = LOCAL directNumber from the launcher

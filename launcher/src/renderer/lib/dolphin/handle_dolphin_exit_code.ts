@@ -1,4 +1,4 @@
-const { isLinux, isWindows, isAndroid } = window.electron.bootstrap;
+const { isLinux, isWindows, isAndroid } = window.launcher.bootstrap;
 
 import { HandleDolphinExitCodeMessages as Messages } from "./handle_dolphin_exit_code.messages";
 

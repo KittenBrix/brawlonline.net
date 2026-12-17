@@ -25,7 +25,14 @@ import { ipc_getGameStageIcons } from "../game_assets/ipc";
 import { ipc_sendBugReport } from "../main/ipc";
 import setupSocialIpc from "../social/setup";
 import setupSpectateIpc from "../spectate/setup";
+import {
+  ipc_multiviewDragEnd,
+  ipc_multiviewDragStart,
+  ipc_multiviewGetState,
+  ipc_multiviewOpen,
+} from "../spectate/ipc";
 import { callApp, unhandledEndpoints } from "./electron_shim";
+import { setupGamesTable } from "./games_table";
 import {
   appPaths,
   gameManager,
@@ -34,7 +41,18 @@ import {
   settingsManager,
 } from "./game";
 
-const { accountsManager, serviceUrls } = setupAccountsIpc();
+const { accountsManager, serviceUrls, accountsClient } = setupAccountsIpc();
+
+// The games table the desktop's Rust app gives since 0.2.57 (games_table.ts).
+setupGamesTable(() => accountsClient.gamesTable(), appPaths().data);
+
+// Multiview (the desktop's window of several spectated games): not on a phone, its button hidden (spectate.tsx).
+ipc_multiviewGetState.main!.handle(async () => ({ state: { open: false } }));
+ipc_multiviewOpen.main!.handle(async () => {
+  throw new Error("Multiview is on the desktop only.");
+});
+ipc_multiviewDragStart.main!.handle(async () => ({ open: false }));
+ipc_multiviewDragEnd.main!.handle(async () => ({ cell: null }));
 
 // Friends, chat and invites (social/setup.ts): the social stream through the app's fetch; the files the game's
 // in-game chat shares (identity, hidden players) in its Online folder.

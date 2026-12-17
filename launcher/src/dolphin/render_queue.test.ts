@@ -38,6 +38,8 @@ describe("renderProgress", () => {
 /** A render Dolphin that plays each request through: loading, seeking, playing, then writes its file. */
 class FakeDolphin implements RenderDolphin {
   open = false;
+  /** Closed by the time the launcher reads that it ended (the app closed it, or the player: bug report #756). */
+  closeAtEnd = false;
   closed = 0;
   requests: ReplayCommunication[] = [];
   private status: ReplayPlaybackStatus | null = null;
@@ -81,13 +83,15 @@ class FakeDolphin implements RenderDolphin {
       if (next.state === "ended") {
         const output = this.requests[this.requests.length - 1].output!;
         await writeFile(output, "mp4");
+        if (this.closeAtEnd) this.open = false;
       }
       this.status = next;
     }
     return this.status;
   }
   isOpen() {
-    return this.open;
+    // Closed once its render ended, before the launcher read so.
+    return this.open && !(this.closeAtEnd && this.steps[0]?.state === "ended");
   }
   async close() {
     this.open = false;
@@ -97,10 +101,12 @@ class FakeDolphin implements RenderDolphin {
 
 describe("RenderQueue", () => {
   let folder: string;
+  let dolphinsMade: (d: FakeDolphin) => void = () => undefined;
   beforeEach(async () => {
     folder = await mkdtemp(path.join(os.tmpdir(), "render-queue-"));
   });
   afterEach(async () => {
+    dolphinsMade = () => undefined;
     await rm(folder, { recursive: true, force: true });
   });
 
@@ -115,6 +121,7 @@ describe("RenderQueue", () => {
     const queue = new RenderQueue({
       launch: async (key) => {
         const d = new FakeDolphin(key, fail?.(key));
+        dolphinsMade(d);
         dolphins.push(d);
         return d;
       },
@@ -166,6 +173,16 @@ describe("RenderQueue", () => {
     ]);
     expect(dolphins[1].requests[0]).toMatchObject({ mode: "render", height: 720, queue: [item(700), item(900)] });
     expect(dolphins.every((d) => !d.open)).toBe(true);
+  });
+
+  it("takes a render that ended as done when its Dolphin was closed before the launcher looked (bug report #756)", async () => {
+    const { queue, finished } = setup();
+    const wait = finished();
+    dolphinsMade = (d) => (d.closeAtEnd = true);
+    queue.add([job("a vs b", true, [null, [item(100)]])]);
+    await wait;
+    expect(queue.jobs().map((j) => j.state)).toEqual(["done"]);
+    expect(await readdir(folder)).toEqual(["a vs b.mp4"]);
   });
 
   it("reports progress, then an error, and deletes the failed file", async () => {

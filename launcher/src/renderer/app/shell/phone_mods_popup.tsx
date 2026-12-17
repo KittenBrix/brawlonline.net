@@ -12,7 +12,7 @@ import { useGamesListOpen } from "./rail_slot";
 
 export const PhoneModsPopup = () => {
   // (Held sideways too: the rail's Mods button.)
-  const android = window.electron?.bootstrap?.isAndroid === true;
+  const android = window.launcher?.bootstrap?.isAndroid === true;
   const open = useGamesListOpen();
   const onGames = useMatch("/main/other-games/*") != null;
   if (!android || !open || onGames) {

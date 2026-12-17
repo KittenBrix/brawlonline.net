@@ -16,7 +16,7 @@ export function phoneVersionLabel(name: unknown, fallback: string): string {
 let asked: Promise<string> | null = null;
 
 export function useShownVersion(): string {
-  const android = window.electron?.bootstrap?.isAndroid === true;
+  const android = window.launcher?.bootstrap?.isAndroid === true;
   const [label, setLabel] = useState(`v${__VERSION__}`);
   useEffect(() => {
     const callApp = (window as any).__androidLauncher?.callApp as

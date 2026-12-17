@@ -257,6 +257,11 @@ export class AccountsHttpClient {
     return res.name;
   }
 
+  /** mm's games table (`GET /v1/games`), as the server sent it: common/games_table.ts checks it (Android). */
+  gamesTable(): Promise<unknown> {
+    return this._request("GET", "/v1/games", {});
+  }
+
   /** The Other Games room with this exact code, private ones too (which game it needs). */
   modRoom(token: string, code: string): Promise<PublicModRoom> {
     return this._request("GET", `/v1/mod-rooms/${encodeURIComponent(code)}`, { token });

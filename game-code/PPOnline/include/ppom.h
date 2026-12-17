@@ -290,7 +290,8 @@ namespace PPOM {
                             // in the teams' costumes (2026-10-21; Dolphin before it: any arg on),
                             // 3 RANDOM (2026-11-30: the rainbow one, mm deals the teams), 4 RANDOM
                             // in the teams' costumes (2026-12-01)
-        ROOM_PUBLIC = 6,    // host: arg = 1 public / 0 private / 2 friends only (2026-11-14)
+        ROOM_PUBLIC = 6,    // host: arg = 1 public / 0 private / 2 friends only (2026-11-14) /
+                            // 3 invite only (2026-12-17, docs/design/rooms.md §1.5)
         ROOM_TEAM = 7,      // arg = this player's colour (TEAM_RED..TEAM_GREEN)
         ROOM_RULES = 8,     // v6, host: RoomRulesRequest (the room's rules as the host edited them)
         ROOM_SET = 9,       // v6, host: arg = 1 resume / 0 restart the room's paused set
@@ -356,7 +357,8 @@ namespace PPOM {
     // RF_TWOS (2026-11-02, docs/design/2v2.md): the room is the player's 2v2 party (two slots, no
     // settings); RS_SEARCHING: everyone in it is ready and it searches the 2v2 queue.
     // RF_FRIENDS (2026-11-14, docs/design/friends.md): without RF_PUBLIC, friends only (listed in
-    // the launcher to the friends of the room's players).
+    // the launcher to the friends of the room's players). With RF_PUBLIC (2026-12-17, rooms.md
+    // §1.5): invite only, never listed, joinable only through a launcher invite (no code shown).
     // RF_RANDOM_TEAMS (2026-11-30): with RF_TEAMS, RANDOM: P+'s random teams, the teams dealt by mm
     // (when the host picks it and after each game); as its rainbow team battle, or with
     // RF_TEAM_COLORS (2026-12-01) in the teams' costumes.
@@ -998,10 +1000,11 @@ namespace PPOM {
     // (layoutSize), and an older core, which knows 0xD0 bytes, writes the first four groups.
     // cssText (2026-12-08) after it, likewise: a core from before it leaves P+'s there; hazards
     // (2026-12-08) after that, sssHint (2026-12-09) after those, autoLCancel (2026-12-10),
-    // cardRects (2026-12-12), then mkClause (2026-12-13) last.
+    // cardRects (2026-12-12), mkClause (2026-12-13), then finalSmashGuard (2026-12-17) last.
     enum { LAYOUT_SSS_LINE = 1, LAYOUT_CARD_PLATES = 2, LAYOUT_CSS_BAR = 4, LAYOUT_CSS_BUTTONS = 8,
            LAYOUT_SSS_CARDS = 16, LAYOUT_CSS_TEXT = 32, LAYOUT_HAZARDS = 64, LAYOUT_SSS_HINT = 128,
-           LAYOUT_AUTO_L_CANCEL = 256, LAYOUT_CARD_RECTS = 512, LAYOUT_MK_CLAUSE = 1024 };
+           LAYOUT_AUTO_L_CANCEL = 256, LAYOUT_CARD_RECTS = 512, LAYOUT_MK_CLAUSE = 1024,
+           LAYOUT_FINAL_SMASH_GUARD = 2048 };
     struct Layout {
         u32 seq;
         u32 set;                  // LAYOUT_* bits
@@ -1016,7 +1019,8 @@ namespace PPOM {
         f32 autoLCancel[1];       // +0x108
         f32 cardRects[3][4];      // +0x10C
         f32 mkClause[1];          // +0x13C
-    };                            // 0x140
+        f32 finalSmashGuard[1];   // +0x140
+    };                            // 0x144
 
     // Offsets are from the header's own address.
     struct Header {

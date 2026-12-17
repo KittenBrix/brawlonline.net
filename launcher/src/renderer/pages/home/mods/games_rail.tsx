@@ -241,7 +241,7 @@ export const GamesRail = (props: GamesRailProps) => {
     </Menu>
   );
   // Adding a game or a mod folder is not on a phone yet (the app answers that it isn't).
-  const canAdd = !window.electron?.bootstrap?.isAndroid;
+  const canAdd = !window.launcher?.bootstrap?.isAndroid;
   return (
     <aside
       className={clsx(

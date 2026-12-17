@@ -184,7 +184,7 @@ function watchLastOnlineDelay(): void {
       const read = await readGameStatus(appPaths().online);
       const delay = read.kind === "fresh" ? onlineDelayOf(read.status) : null;
       if (delay !== null && delay !== settings().lastOnlineInputDelay) {
-        await window.electron.settings.updateSettings([{ key: "lastOnlineInputDelay", value: delay }]);
+        await window.launcher.settings.updateSettings([{ key: "lastOnlineInputDelay", value: delay }]);
       }
     })()
       .catch((err) => console.warn("[android] could not read the online game's delay", err))

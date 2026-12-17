@@ -59,7 +59,7 @@ import styles from "./sidebar.module.css";
 import { LauncherUpdateRing, SetupRing } from "./update_ring";
 import { WindowDragStrip } from "./window_drag_strip";
 
-const isMac = window.electron.bootstrap.isMac;
+const isMac = window.launcher.bootstrap.isMac;
 
 /**
  * Open, or folded to its icons; remembered on this computer. `auto` (until the player picks) folds it in a page
@@ -110,7 +110,7 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   // The Android app held sideways: always open, without the fold button.
   const phone = usePhoneLayout();
   const shownVersion = useShownVersion();
-  const sideways = window.electron?.bootstrap?.isAndroid === true && !phone;
+  const sideways = window.launcher?.bootstrap?.isAndroid === true && !phone;
   const folded = !sideways && (choice === "folded" || (choice === "auto" && narrow));
   // Folded, the tools are a column: their names show beside them, not over the next one.
   const toolTip = folded ? "right" : undefined;
@@ -128,7 +128,7 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
     >
       <div ref={fit.topRef} className={styles.top} data-cut={fit.cut ? "" : undefined}>
         <div ref={fit.innerRef} className={styles.group}>
-          <div className={styles.logoRow}>
+          <div className={styles.logoRow} data-window-drag={isMac ? "" : undefined}>
             {/* The launcher's version under the logo, at its right (the window's corner holds the chat); on a phone, the
                 app's own release (use_shown_version.ts). */}
             <div className={styles.logoStack}>
@@ -160,7 +160,7 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
           </nav>
         </div>
       </div>
-      <div className={styles.spacer} />
+      <div className={styles.spacer} data-window-drag={isMac ? "" : undefined} />
       <div ref={fit.bottomRef} className={styles.group}>
         {/* The fold arrows: at the bottom, over the search and the player's card (Sarah's board). */}
         {!sideways && (
@@ -306,7 +306,7 @@ const Tools = ({ placement, openSettings }: { placement?: "right"; openSettings:
       </IconButton>
     </Tooltip>,
     // On a phone (Android) the bell opens the notifications menu (its switch turns the sounds too).
-    window.electron?.bootstrap?.isAndroid ? (
+    window.launcher?.bootstrap?.isAndroid ? (
       <NotificationsBell key="sounds" placement={placement} />
     ) : (
       <SoundsToggle key="sounds" placement={placement} />

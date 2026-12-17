@@ -59,6 +59,7 @@ export const defaultAppSettings: AppSettings = {
     lastOnlineInputDelay: null,
     matchOfflineSplit: false,
     enableMusic: true,
+    backgroundAudio: false,
     disableChat: false,
     quickChat: [...DEFAULT_QUICK_CHAT],
     potatoMode: false,

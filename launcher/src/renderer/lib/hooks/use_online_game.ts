@@ -6,9 +6,14 @@ import { create } from "zustand";
 /**
  * The game the whole client is switched to (Settings `onlineGame`, the logo's menu;
  * docs/design/pplus-mods.md §8), as a store of its own that [`OnlineGameSync`] keeps equal to the
- * setting (the settings store reads the main process as it loads, which a page's tests have not).
+ * setting (the settings store reads the app as it loads, which a page's tests have not).
  */
-export const useOnlineGameStore = create<{ id: string }>(() => ({ id: PPLUS_ONLINE_GAME }));
+export const useOnlineGameStore = create<{ id: string; tables?: number }>(() => ({ id: PPLUS_ONLINE_GAME }));
+
+/** A new games table is in place (games_table.ts): what `useOnlineGame` gives is read again. */
+export function gamesTableChanged() {
+  useOnlineGameStore.setState((s) => ({ tables: (s.tables ?? 0) + 1 }));
+}
 
 /**
  * `game` (Project+ for an unknown id), `ranked` the `game` the Ranked endpoints take (none for
@@ -20,9 +25,11 @@ export function useOnlineGame(): {
   setGame: (id: string) => Promise<void>;
 } {
   const id = useOnlineGameStore((s) => s.id);
+  // (a new games table: the same id may be another game now)
+  useOnlineGameStore((s) => s.tables);
   const setGame = useCallback(async (next: string) => {
     useOnlineGameStore.setState({ id: next });
-    await window.electron.settings.updateSettings([{ key: "onlineGame", value: next }]);
+    await window.launcher.settings.updateSettings([{ key: "onlineGame", value: next }]);
   }, []);
   return { game: onlineGame(id), ranked: rankedGameParam(id), setGame };
 }

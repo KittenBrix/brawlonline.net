@@ -25,6 +25,13 @@ const configuration = mergeWithCustomize({
   resolve: {
     alias: {
       electron$: android("electron_shim.ts"),
+      // The desktop's Tauri bridge (0.2.50 on) and its ipc.ts, whose other side is the Rust app: here the page's
+      // own backend modules (main.ts) and the app answer, as before (android/tauri/*, android/ipc.ts).
+      "tauri/bridge/host$": android("tauri/host.ts"),
+      "tauri/bridge/files$": android("tauri/files.ts"),
+      "tauri/bridge/shell$": android("tauri/shell.ts"),
+      "tauri/bridge/expose$": android("tauri/expose.ts"),
+      "utils/ipc$": android("ipc.ts"),
       "electron-log$": android("modules/electron_log.ts"),
       "electron-log/renderer$": android("modules/electron_log.ts"),
       "electron-log/main$": android("modules/electron_log.ts"),
@@ -45,6 +52,10 @@ const configuration = mergeWithCustomize({
     }),
     // The makers' archives' reader (Node's streams): a stand-in that says they are not read on a phone.
     new webpack.NormalModuleReplacementPlugin(/brawlback[\\/]remote_zip$/, android("modules/remote_zip.ts")),
+    // Project+ builds' fingerprints: kept by the desktop's Rust app since 0.2.50, read from there.
+    new webpack.NormalModuleReplacementPlugin(/[\\/]pplus_build_fingerprints\.json$/, (resource: any) => {
+      resource.request = path.join(webpackPaths.rootPath, "src-tauri/crates/dolphin_install/data/pplus_build_fingerprints.json");
+    }),
     new webpack.ProvidePlugin({ Buffer: ["buffer", "Buffer"] }),
     new webpack.DefinePlugin({
       "process.type": JSON.stringify("renderer"),

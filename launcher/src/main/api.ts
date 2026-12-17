@@ -1,7 +1,9 @@
 import type { BugReportSent } from "@accounts/types";
 import { AccountsError } from "@accounts/types";
 import type { BrawlLink } from "@common/brawl_link";
-import { ipcRenderer } from "electron";
+import type { GamesTable } from "@common/games_table";
+import { ipc_gamesTableChanged, ipc_gamesTableGet } from "@common/games_table_ipc";
+import { send } from "tauri/bridge/host";
 
 import {
   ipc_brawlLinkEvent,
@@ -23,10 +25,11 @@ import {
   ipc_showOpenDialog,
   ipc_takeBrawlLinks,
 } from "./ipc";
+import type { OpenDialogOptions } from "./types";
 
 export default {
   onDragStart(filePaths: string[]) {
-    ipcRenderer.send("onDragStart", filePaths);
+    send("onDragStart", filePaths);
   },
   async checkValidIso(path: string) {
     const { result } = await ipc_checkValidIso.renderer!.trigger({ path });
@@ -63,7 +66,7 @@ export default {
     const { result } = await ipc_clearTempFolder.renderer!.trigger({});
     return result;
   },
-  async showOpenDialog(options: Electron.OpenDialogOptions) {
+  async showOpenDialog(options: OpenDialogOptions) {
     const { result } = await ipc_showOpenDialog.renderer!.trigger(options);
     return result;
   },
@@ -118,6 +121,18 @@ export default {
   onAppUpdateFailed(handle: () => void) {
     const { destroy } = ipc_launcherUpdateFailedEvent.renderer!.handle(async () => {
       handle();
+    });
+    return destroy;
+  },
+  /** mm's games table the app plays from (its start waits a few seconds for the server's): `ppo_accounts::games_table`. */
+  async getGamesTable(): Promise<GamesTable> {
+    const { result } = await ipc_gamesTableGet.renderer!.trigger({});
+    return result;
+  },
+  /** The app put a new games table in place (the server's changed). */
+  onGamesTableChange(handle: (table: GamesTable) => void) {
+    const { destroy } = ipc_gamesTableChanged.renderer!.handle(async (table) => {
+      handle(table);
     });
     return destroy;
   },

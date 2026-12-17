@@ -39,10 +39,11 @@ import {
 import { useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
 import { usePlay, usePlayDialogs } from "@/lib/dolphin/use_play";
 import { cancelGameDownload, installGame, refreshGames, removeGame, useGames, watchGames } from "@/lib/games/use_games";
-import { useAccount, useIsAdmin } from "@/lib/hooks/use_account";
+import { settledAccount, useAccount, useIsAdmin } from "@/lib/hooks/use_account";
 import { useLoginModal } from "@/lib/hooks/use_login_modal";
 import { useSettings } from "@/lib/hooks/use_settings";
 import { useToasts } from "@/lib/hooks/use_toasts";
+import { useHandOff } from "@/lib/social/use_hand_off";
 import { useRoomList } from "@/lib/social/use_room_list";
 import { useRoomName } from "@/lib/social/use_room_name";
 import { ADDONS_SETTINGS_PATH, BRAWLBACK_FLASH_STATE } from "@/pages/settings/addons_settings/paths";
@@ -73,7 +74,7 @@ export type OtherGamesLocationState = {
 /** How long a list stays shown while polls fail (as Home > Overview). */
 const STALE_AFTER_MS = 15_000;
 
-// The main process's message, without Electron's "Error invoking remote method '…': Error: ".
+// The app's message, without the "Error invoking remote method '…': Error: " of a failed call.
 const errorText = (err: unknown) => withoutIpcPrefix(err instanceof Error ? err.message : String(err));
 
 type MissingGame = Pick<
@@ -96,13 +97,14 @@ function missingText(missing: MissingGame): string {
     : Messages.discDiffersGame(missing.discLabel);
 }
 
-/** Home > Other Games: the games, mods and the room, from the main process's ModsManager. */
+/** Home > Other Games: the games, mods and the room, from the app's ModsManager. */
 export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listOnly?: boolean }) {
   const { modsService, backendService } = useServices();
   const currentUser = useAccount((store) => store.user);
-  const userData = useAccount((store) => store.userData);
   const { setActivateOnlineOpen } = usePlayDialogs();
   const play = usePlay();
+  // A P+ room's code typed here is handed to the game as Home's room code box hands it.
+  const handOff = useHandOff();
   const { showError, showSuccess } = useToasts();
   const isoPath = useSettings((store) => store.settings.isoPath);
   const [state, setState] = useState<ModsState | null>(null);
@@ -134,7 +136,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
   // A room whose game the player does not have (a code typed in, or a public room), or has with
   // a part that differs (`closest`: a code typed in; the public rooms' list shows that itself).
   const [missing, setMissing] = useState<MissingGame | null>(null);
-  // A room whose SD card differs from the player's: asked before Dolphin starts (sd_listing.ts).
+  // A room whose SD card differs from the player's: asked before Dolphin starts (dolphin_mods' sd_listing.rs).
   const [sdAsk, setSdAsk] = useState<{
     buildId: string;
     code: string;
@@ -254,13 +256,14 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
       openLogin();
       return false;
     }
+    const { userData } = await settledAccount();
     if (!userData?.playKey) {
       setActivateOnlineOpen(true);
       return false;
     }
     await backendService.assertPlayKey(userData.playKey);
     return true;
-  }, [currentUser, userData, openLogin, setActivateOnlineOpen, backendService]);
+  }, [currentUser, openLogin, setActivateOnlineOpen, backendService]);
 
   const start = useCallback(
     async (build: ModBuild, run: () => Promise<void>) => {
@@ -325,7 +328,11 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
         return;
       }
       const result = await modsService.joinByCode({ uid, code });
-      if (result.outcome === "no-game") {
+      if (result.outcome === "pplus-room") {
+        // A P+ room's code (bug report #767: a player typed their opponents' P+ room codes here): joined as Home's
+        // room code box joins it.
+        await handOff(result.code);
+      } else if (result.outcome === "no-game") {
         // A catalog game the player does not have, or has a release behind: its download, then the join, as the room
         // list's Join does.
         // The catalog as main has it now (an invite's join runs as the page opens, maybe before it was read).
@@ -412,7 +419,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
   /**
    * "Play offline" (the games sidebar's right click): the game alone, nothing online, so no
    * login. Project+ is the Play offline of the sidebar's Play (P+'s own card and save); any other game plays on its
-   * rooms' save (mods_manager.ts playOffline), what is here as it is, a catalog game not here downloaded first.
+   * rooms' save (dolphin_mods' mods_manager `play_offline`), what is here as it is, a catalog game not here downloaded first.
    */
   const playOffline = async (item: GameItem) => {
     if (starting) {
@@ -525,7 +532,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
   const openGameFolder = (item: GameItem) => {
     const file = item.build?.sdPath ?? item.build?.launcherPath ?? item.build?.discPath;
     if (file) {
-      window.electron.shell.showItemInFolder(file);
+      window.launcher.shell.showItemInFolder(file);
     }
   };
 
@@ -579,7 +586,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
   };
 
   const onAddFolder = async () => {
-    const result = await window.electron.common.showOpenDialog({ properties: ["openDirectory"] });
+    const result = await window.launcher.common.showOpenDialog({ properties: ["openDirectory"] });
     const folder = result.canceled ? null : result.filePaths[0];
     if (!folder) {
       return;
@@ -686,7 +693,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
     const filter = editingGameCube
       ? { name: Messages.gcSaveFileFilter(), extensions: ["gci", "raw", "gcp"] }
       : { name: Messages.saveFileFilter(), extensions: ["bin"] };
-    const result = await window.electron.common.showOpenDialog(
+    const result = await window.launcher.common.showOpenDialog(
       from === "file" ? { properties: ["openFile"], filters: [filter] } : { properties: ["openDirectory"] },
     );
     const source = result.canceled ? null : result.filePaths[0];
@@ -715,7 +722,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
       });
   };
 
-  // Each change is kept at once; the main process's checked codes come back.
+  // Each change is kept at once; the app's checked codes come back.
   const changeCodes = (next: ModBuildCodes) => {
     const id = codesFor;
     if (!id) {
@@ -769,7 +776,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
         onRefreshControllers={() => void modsService.refreshControllers().catch(() => undefined)}
         onDismissError={() => void modsService.dismissError().catch(() => undefined)}
         onAddBuild={() => {
-          if (window.electron?.bootstrap?.isAndroid) {
+          if (window.launcher?.bootstrap?.isAndroid) {
             // A phone: Android's file picker, then the disc's header (android/other_games.ts). The game added (or
             // already there) is said, and the list opens on the added games, where a tap plays it: without that, an
             // added game sat behind the list's Games switch and players thought Add game did nothing.

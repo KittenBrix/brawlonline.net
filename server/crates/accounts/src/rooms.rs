@@ -25,6 +25,8 @@ use crate::AppState;
 
 /// How long one snapshot from mm is served.
 pub const CACHE_FOR: Duration = Duration::from_secs(1);
+/// How long mm's games table is served before it is read again (it changes only with an mm deploy).
+pub const GAMES_CACHE_FOR: Duration = Duration::from_secs(60);
 /// mm answers from memory; anything slower means it is not there.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -36,6 +38,8 @@ pub struct MmStatusSource {
     /// For live streams: no overall timeout (they last as long as the game).
     live_http: reqwest::Client,
     cache: Mutex<Option<(Instant, MmStatus)>>,
+    /// mm's games table ([`MmStatusSource::games`]): when it was read, and the last good copy.
+    games: Mutex<Option<(Instant, String)>>,
     /// The latest snapshot with the players' flags filled in ([`MmStatusSource::get_with_flags`]),
     /// by its `updated_at`: one profiles query per snapshot, not per launcher.
     flagged: Mutex<Option<(String, MmStatus)>>,
@@ -46,7 +50,14 @@ impl MmStatusSource {
         let http = reqwest::Client::builder().timeout(FETCH_TIMEOUT).build().expect("reqwest client builds");
         let live_http =
             reqwest::Client::builder().connect_timeout(FETCH_TIMEOUT).build().expect("reqwest client builds");
-        MmStatusSource { url: url.to_string(), http, live_http, cache: Mutex::new(None), flagged: Mutex::new(None) }
+        MmStatusSource {
+            url: url.to_string(),
+            http,
+            live_http,
+            cache: Mutex::new(None),
+            games: Mutex::new(None),
+            flagged: Mutex::new(None),
+        }
     }
 
     /// Opens mm's stream of a live game from game `game` (1-based) chunk `chunk` on. The caller
@@ -64,6 +75,53 @@ impl MmStatusSource {
         }
         // Only the answer's headers are timed: the body lasts as long as the game.
         Ok(tokio::time::timeout(FETCH_TIMEOUT, self.live_http.get(url).send()).await??)
+    }
+
+    /// Tells mm that `uid` accepted a launcher invite to the P+ room `code` (`POST /room-invite`
+    /// on its status listener): they may join it while it is invite only (`docs/design/rooms.md`
+    /// §1.5).
+    pub async fn allow_invited(&self, code: &str, uid: uuid::Uuid) -> anyhow::Result<()> {
+        let base = self.url.strip_suffix("/status").unwrap_or(&self.url);
+        self.http
+            .post(format!("{base}/room-invite"))
+            .json(&serde_json::json!({"code": code, "uid": uid}))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
+    /// mm's games table (`GET /games` beside `/status`, its file as mm read it), read again after
+    /// [`GAMES_CACHE_FOR`]. When mm does not answer, the last copy it gave is served: the table
+    /// changes only with an mm deploy.
+    pub async fn games(&self) -> anyhow::Result<String> {
+        let mut games = self.games.lock().await;
+        if let Some((at, json)) = games.as_ref() {
+            if at.elapsed() < GAMES_CACHE_FOR {
+                return Ok(json.clone());
+            }
+        }
+        let base = self.url.strip_suffix("/status").unwrap_or(&self.url);
+        let fetched = async {
+            let text = self.http.get(format!("{base}/games")).send().await?.error_for_status()?.text().await?;
+            // Only a JSON object with a `games` list is passed on.
+            let value: serde_json::Value = serde_json::from_str(&text)?;
+            anyhow::ensure!(value.get("games").is_some_and(|g| g.is_array()), "mm's /games has no games list");
+            anyhow::Ok(text)
+        }
+        .await;
+        match (fetched, games.as_mut()) {
+            (Ok(text), _) => {
+                *games = Some((Instant::now(), text.clone()));
+                Ok(text)
+            }
+            (Err(e), Some((at, json))) => {
+                tracing::warn!("mm's games table: {e:#}; serving the last copy");
+                *at = Instant::now();
+                Ok(json.clone())
+            }
+            (Err(e), None) => Err(e),
+        }
     }
 
     pub async fn get(&self) -> anyhow::Result<MmStatus> {
@@ -269,8 +327,10 @@ pub async fn feed(state: &AppState) -> anyhow::Result<()> {
 
 /// `GET /v1/mod-rooms/{code}`: the Brawl Mods room with this exact code, private ones too
 /// (`{code, build: {hash, name}, hostName, players, open}`), so a launcher joining by code starts
-/// the room's game; 404 `unknown_room`. Session auth, the same limit as `GET /v1/rooms`. Only a
-/// player who has the code learns the room's game.
+/// the room's game; 404 `unknown_room`, or 404 `pplus_room` when the code is a P+ room's (bug report #767:
+/// P+ room codes typed in Other Games' room code box were "Room not found."; a launcher that knows the
+/// error joins it as a P+ room, an older one shows the same message as before). Session auth, the same
+/// limit as `GET /v1/rooms`. Only a player who has the code learns the room's game.
 pub async fn mod_room(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -291,12 +351,20 @@ pub async fn mod_room(
             "The matchmaking server is not answering. Try again later.",
         )
     })?;
+    if is_pplus_room(&status, &code) {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "pplus_room", "Room not found."));
+    }
     status
         .mod_room_index
         .into_iter()
         .find(|r| r.code == code)
         .map(Json)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown_room", "Room not found."))
+}
+
+/// A live P+ room has this code (private ones too: mm's member lists; a 2v2 party is no room).
+fn is_pplus_room(s: &MmStatus, code: &str) -> bool {
+    s.members.iter().any(|m| !m.twos && m.code == code) || s.rooms.iter().any(|r| r.code == code)
 }
 
 /// The room `uid` is in, from mm's internal member lists.
@@ -368,4 +436,28 @@ pub async fn set_room_name(
         slur_filter::recheck_room_name(&state, user.uid, req.kind, n.clone());
     }
     Ok(Json(RoomNameView { kind: req.kind, name }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bug report #767: a P+ room's code (private too) is told apart from a code no room has; a 2v2
+    /// party's code is no P+ room.
+    #[test]
+    fn a_pplus_rooms_code_is_known_as_one() {
+        let member = |code: &str, twos: bool| {
+            serde_json::json!({"uid": "u", "code": code, "players": 1, "openSlots": 2, "mode": "1v1",
+                "status": "waiting", "joinable": true, "twos": twos})
+        };
+        let status: MmStatus = serde_json::from_value(serde_json::json!({
+            "online": 3, "updatedAt": "2026-12-16T23:56:00Z",
+            "rooms": [],
+            "members": [member("ZCCS", false), member("TWQS", true)],
+        }))
+        .unwrap();
+        assert!(is_pplus_room(&status, "ZCCS"));
+        assert!(!is_pplus_room(&status, "TWQS"));
+        assert!(!is_pplus_room(&status, "JDJN"));
+    }
 }

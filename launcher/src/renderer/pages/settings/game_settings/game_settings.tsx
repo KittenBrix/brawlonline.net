@@ -8,12 +8,13 @@ import Help from "@mui/icons-material/Help";
 import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
 import PhoneAndroidOutlinedIcon from "@mui/icons-material/PhoneAndroidOutlined";
 import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
+import VolumeUpOutlinedIcon from "@mui/icons-material/VolumeUpOutlined";
 import CircularProgress from "@mui/material/CircularProgress";
 import React from "react";
 
 import { useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
 import { useIsoVerification, useIsoVerificationFraction } from "@/lib/hooks/use_iso_verification";
-import { useEnableMusic, useIsoPath, useMatchMobile, usePotatoMode } from "@/lib/hooks/use_settings";
+import { useBackgroundAudio, useEnableMusic, useIsoPath, useMatchMobile, usePotatoMode } from "@/lib/hooks/use_settings";
 
 import { DISC_IMAGE_EXTENSIONS } from "../../quick_start/steps/iso_selection_step/iso_file";
 import { SettingsCreateMessages } from "../create.messages";
@@ -65,6 +66,7 @@ export const GameGroup = React.memo(() => {
   const [isoPath, setIsoPath] = useIsoPath();
   const verifyFraction = useIsoVerificationFraction(verifying ? isoPath : null);
   const [enableMusic, setEnableMusic] = useEnableMusic();
+  const [backgroundAudio, setBackgroundAudio] = useBackgroundAudio();
   const [potatoMode, setPotatoMode] = usePotatoMode();
   const [matchMobile, setMatchMobile] = useMatchMobile();
   const netplayDolphinOpen = useDolphinStore((store) => store.netplayOpened);
@@ -121,6 +123,17 @@ export const GameGroup = React.memo(() => {
         disabled={netplayDolphinOpen}
         tooltip={closeDolphin}
       />
+      {/* A window out of focus: the desktop's; a phone's game in the background is paused. */}
+      {!window.launcher?.bootstrap?.isAndroid && (
+        <SettingToggle
+          value={backgroundAudio}
+          onChange={(checked) => void setBackgroundAudio(checked)}
+          icon={<VolumeUpOutlinedIcon />}
+          label={Messages.backgroundAudio()}
+          disabled={netplayDolphinOpen}
+          tooltip={closeDolphin}
+        />
+      )}
       <SettingToggle
         value={potatoMode}
         onChange={(checked) => void setPotatoMode(checked)}
@@ -131,7 +144,7 @@ export const GameGroup = React.memo(() => {
         tooltip={closeDolphin}
       />
       <InputDisplaySetting />
-      {window.electron?.bootstrap?.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
+      {window.launcher?.bootstrap?.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
       {/* Changes a running game's next search too (matchmaking-settings.json). */}
       <SettingToggle
         value={matchMobile}

@@ -132,7 +132,8 @@ GameBuild::Layout ParseLayout(const picojson::object& o)
                          Group{"sssHint", L::SSS_HINT, L::SSS_HINT_AT, 3, 1},
                          Group{"autoLCancel", L::AUTO_L_CANCEL, L::AUTO_L_CANCEL_AT, 1, 1},
                          Group{"cardRects", L::CARD_RECTS, L::CARD_RECTS_AT, 12, 3},
-                         Group{"mkClause", L::MK_CLAUSE, L::MK_CLAUSE_AT, 1, 1}})
+                         Group{"mkClause", L::MK_CLAUSE, L::MK_CLAUSE_AT, 1, 1},
+                         Group{"finalSmashGuard", L::FINAL_SMASH_GUARD, L::FINAL_SMASH_GUARD_AT, 1, 1}})
   {
     std::array<float, 28> values{};
     const picojson::value* group = Find(l, g.key);
@@ -478,7 +479,8 @@ std::optional<View> ParseView(const picojson::object& o, std::string* why)
     return std::nullopt;
   }
   v.is_public = *is_public;
-  v.friends = !*is_public && Bool(o, "friends").value_or(false);
+  v.invite = !*is_public && Bool(o, "invite").value_or(false);
+  v.friends = !*is_public && !v.invite && Bool(o, "friends").value_or(false);
   v.teams = *teams;
   // Absent from servers before 2026-10-21: the rainbow team battle.
   v.team_colors = *teams && Bool(o, "teamColors").value_or(false);
@@ -966,7 +968,9 @@ std::optional<std::string> RequestJson(const Request& r)
   case Op::Public:
     o["type"] = picojson::value("room-public");
     o["public"] = picojson::value(r.flag);
-    if (!r.flag && r.friends)
+    if (!r.flag && r.invite)
+      o["invite"] = picojson::value(true);
+    else if (!r.flag && r.friends)
       o["friends"] = picojson::value(true);
     break;
   case Op::Team:

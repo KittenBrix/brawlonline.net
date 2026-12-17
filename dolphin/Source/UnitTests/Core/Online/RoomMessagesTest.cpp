@@ -262,6 +262,31 @@ TEST(RoomMessages, FriendsOnlyRooms)
   EXPECT_EQ(RequestJson(r), R"({"friends":true,"public":false,"type":"room-public"})");
 }
 
+TEST(RoomMessages, InviteOnlyRooms)
+{
+  // Invite only (docs/design/rooms.md §1.5): `invite` only without `public`, winning over `friends`,
+  // and false when an older server says nothing.
+  EXPECT_FALSE(Parse(STATE).view->invite);
+  const Message invite = Parse(Replace(STATE, R"("public": true,)", R"("public": false, "invite": true,)"));
+  ASSERT_EQ(invite.kind, Message::Kind::RoomState) << invite.why;
+  EXPECT_FALSE(invite.view->is_public);
+  EXPECT_TRUE(invite.view->invite);
+  EXPECT_FALSE(invite.view->friends);
+  const Message both =
+      Parse(Replace(STATE, R"("public": true,)", R"("public": false, "friends": true, "invite": true,)"));
+  EXPECT_TRUE(both.view->invite);
+  EXPECT_FALSE(both.view->friends);
+  EXPECT_FALSE(Parse(Replace(STATE, R"("public": true,)", R"("public": true, "invite": true,)")).view->invite);
+  Request r;
+  r.op = Op::Public;
+  r.invite = true;
+  EXPECT_EQ(RequestJson(r), R"({"invite":true,"public":false,"type":"room-public"})");
+  r.friends = true;
+  EXPECT_EQ(RequestJson(r), R"({"invite":true,"public":false,"type":"room-public"})");
+  r.flag = true;
+  EXPECT_EQ(RequestJson(r), R"({"public":true,"type":"room-public"})");
+}
+
 TEST(RoomMessages, PickedStocks)
 {
   // Stock control: a ready player's picked stock count (1-99), missing or null when none.
@@ -631,6 +656,11 @@ TEST(RoomMessages, OtherMessages)
   EXPECT_FLOAT_EQ(m.layout.values[L::CARD_RECTS_AT + 4], -5.0f);
   EXPECT_FLOAT_EQ(m.layout.values[L::CARD_RECTS_AT + 11], 8.0f);
   EXPECT_EQ(Parse(R"({"type": "hello-resp", "layout": {"cardRects": [-8, 6.5, -9.5, 8.5]}})").layout.set, 0u);
+  // Combo Mode's Final Smash guard (2026-12-17): one number.
+  m = Parse(R"({"type": "hello-resp", "layout": {"finalSmashGuard": [1]}})");
+  EXPECT_EQ(m.layout.set, L::FINAL_SMASH_GUARD);
+  EXPECT_FLOAT_EQ(m.layout.values[L::FINAL_SMASH_GUARD_AT], 1.0f);
+  EXPECT_EQ(Parse(R"({"type": "hello-resp", "layout": {"finalSmashGuard": true}})").layout.set, 0u);
   m = Parse(R"({"type": "hello-resp", "error": "Update to 0.2.1 to play online.", "latestVersion": "0.2.1"})");
   EXPECT_EQ(m.error, "Update to 0.2.1 to play online.");
   EXPECT_EQ(m.latest_version, "0.2.1");

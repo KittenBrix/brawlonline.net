@@ -219,7 +219,13 @@ function renders(): RenderQueue {
         return {
           play: async (comm) => {
             renderOwnsPlayback = true;
+            const starting = !playback.isOpen();
             await playback.launch(comm, true);
+            // The app starts Dolphin's screen and returns: it counts as open once its process is up (a few seconds),
+            // and render_queue.ts gives up on a Dolphin that isn't (bug report #756).
+            for (let i = 0; starting && i < 200 && !playback.isOpen(); i++) {
+              await new Promise((resolve) => setTimeout(resolve, 100));
+            }
           },
           readStatus: () => playback.status(),
           isOpen: () => playback.isOpen(),
@@ -282,7 +288,7 @@ ipc_getRenderJobs.main!.handle(async () => ({ jobs: renders().jobs() }));
 const CLIP_STATUS_MS = 1500;
 const manualClips = new ManualClips({
   clips: () => settings().manualClips ?? [],
-  save: (clips) => window.electron.settings.updateSettings([{ key: "manualClips", value: clips }]),
+  save: (clips) => window.launcher.settings.updateSettings([{ key: "manualClips", value: clips }]),
   spectateDir: () => `${appPaths().data}/User/Spectate`,
   roomWatchDir: () => `${appPaths().online}/${ROOM_WATCH_FOLDER}`,
   replayDir: () => settings().rootSlpPath || appPaths().replays,
