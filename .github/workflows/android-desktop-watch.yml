@@ -34,11 +34,14 @@ jobs:
         run: |
           end=$(( $(date +%s) + 330 * 60 ))
           started=""
+          started_at=0
           seen="-"
           while [ "$(date +%s)" -lt "$end" ]; do
             v=$(curl -fsSL --retry 3 "$FEED" 2>/dev/null | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1 || true)
             [ "$v" = "$seen" ] || { echo "$(date -u +%H:%M) desktop feed: ${v:-unread}"; seen=$v; }
-            if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$v" != "$started" ]]; then
+            # A version is started once, and again each hour while it still has no build (a robot run that stopped:
+            # fixed on main since, or a passing failure), rather than only when the next watcher starts.
+            if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && { [ "$v" != "$started" ] || [ $(( $(date +%s) - started_at )) -ge 3600 ]; }; then
               built=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName \
                 -q "[.[] | select(.tagName == \"android-v$v\" or (.tagName | startswith(\"android-v$v-\")))] | length")
               # gh api prints a 404's error body on stdout: only its exit status says whether the branch is there.
@@ -51,6 +54,7 @@ jobs:
                 gh workflow run android-auto-release.yml --repo "$GITHUB_REPOSITORY" --ref main
                 echo "- $(date -u +%H:%M) desktop $v: robot started" >> "$GITHUB_STEP_SUMMARY"
                 started=$v
+                started_at=$(date +%s)
               fi
             fi
             sleep 300
