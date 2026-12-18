@@ -4,8 +4,8 @@
 #
 # It checks the prerelease has its APK and SHA256SUMS, makes it a release (the app's updater then takes it: phones
 # download it on Wi-Fi and ask to install), and moves main to the commit it was built from when that only adds to main
-# (auto/android-<version> from android-auto-release.yml). When main moved on meanwhile, it opens a pull request of
-# that branch into main instead.
+# (auto/android-<version> from android-auto-release.yml). When main moved on meanwhile, it merges that commit into
+# main when it merges cleanly, and opens a pull request of the branch otherwise.
 name: Android promote
 
 on:
@@ -74,7 +74,12 @@ jobs:
           elif git merge-base --is-ancestor HEAD "$sha"; then
             git push -q origin "$sha:refs/heads/main"
             echo "- main moved to ${sha::9}" >> "$GITHUB_STEP_SUMMARY"
+          elif git -c user.name="github-actions[bot]" -c user.email="41898+github-actions[bot]@users.noreply.github.com" \
+              merge --no-edit -q "$sha" -m "Merge $TAG's commit into main (automatic)" && git push -q origin HEAD:main; then
+            # main moved on (an Android change pushed while the release built): merged when that merges cleanly.
+            echo "- main moved on since ${sha::9}: merged it ($(git rev-parse --short HEAD))" >> "$GITHUB_STEP_SUMMARY"
           else
+            git merge --abort 2>/dev/null || true
             version=${TAG#android-v}; version=${version%%-*}
             branch="auto/android-$version"
             url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
@@ -91,4 +96,31 @@ jobs:
           else
             git push -q origin "$sha:refs/heads/${version}x"
             echo "- ${version}x started at ${sha::9}: queue Android changes for the next release there" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # EmissaryRecomp's master is what phones have, as main is: the robot pushes its merge of kalomaze's master to
+      # auto/android-<version> there, and the release's android.lock names it. Moved only forward, with
+      # EMISSARY_PUSH_TOKEN (without it, or when master moved on, it is left and the summary says so).
+      - name: EmissaryRecomp's master moves to the release's commit
+        env:
+          TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN }}
+          TARGET: ${{ steps.pick.outputs.target }}
+        run: |
+          git fetch -q origin "$TARGET"
+          repo=$(git show FETCH_HEAD:android.lock | jq -er .emissary.repo)
+          commit=$(git show FETCH_HEAD:android.lock | jq -er .emissary.commit)
+          if [ -z "$TOKEN" ]; then
+            echo "- no EMISSARY_PUSH_TOKEN: $repo master left as it is (the release has ${commit::9})" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          url="https://x-access-token:${TOKEN}@github.com/$repo.git"
+          git init -q "$RUNNER_TEMP/emissary" && cd "$RUNNER_TEMP/emissary"
+          git fetch -q --filter=blob:none "$url" "+refs/heads/master:refs/remotes/e/master" "$commit"
+          if git merge-base --is-ancestor "$commit" e/master; then
+            echo "- $repo master already has ${commit::9}" >> "$GITHUB_STEP_SUMMARY"
+          elif git merge-base --is-ancestor e/master "$commit"; then
+            git push -q "$url" "$commit:refs/heads/master"
+            echo "- $repo master moved to ${commit::9}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- $repo master moved on since ${commit::9}: left as it is (merge auto/android-* there by hand)" >> "$GITHUB_STEP_SUMMARY"
           fi
