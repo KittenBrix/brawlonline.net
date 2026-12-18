@@ -27,6 +27,8 @@ declare global {
       resolve(callId: number, resultJson: string): void;
       reject(callId: number, message: string): void;
       emit(name: string, payloadJson: string): void;
+      /** HTTP bodies' pieces, several at once: [id, base64] for a piece, [id, null, 1] its end, [id, null, 0, error]. */
+      streams(batch: [number, string | null, number?, string?][]): void;
     };
   }
 }
@@ -73,6 +75,13 @@ window.__androidBridge = {
     }
     pending.delete(callId);
     call.reject(new Error(message));
+  },
+  streams(batch) {
+    for (const [id, chunk, end, error] of batch) {
+      onStreamEvent(
+        chunk !== null ? { id, chunk } : error !== undefined ? { id, error } : end ? { id, end: true } : { id },
+      );
+    }
   },
   emit(name, payloadJson) {
     const set = listeners.get(name);
@@ -121,8 +130,16 @@ function noteUnhandled(message: string) {
   if (count === 1) console.warn(`[android] missing endpoint: ${name}`);
 }
 
+// Calls that start or close a game: game.ts forgets its kept gameRunning answer before and after each.
+const GAME_START_STOP =
+  /^(android:(play|closeGame|configureControllers|saveVideo)|launchNetplayDolphin|configureDolphin)/;
+function gameStateChanged(name: string) {
+  if (GAME_START_STOP.test(name)) (globalThis as any).__androidGameStateChanged?.();
+}
+
 /** The app's whole answer ({ result, payloadHash }) to an endpoint, or its error. */
 function appCall(name: string, payload: unknown): Promise<any> {
+  gameStateChanged(name);
   const callId = nextCallId++;
   return new Promise<any>((resolve, reject) => {
     const deadline = callDeadline(name);
@@ -138,10 +155,12 @@ function appCall(name: string, payload: unknown): Promise<any> {
     pending.set(callId, {
       resolve: (v) => {
         clearTimeout(timer);
+        gameStateChanged(name);
         resolve(v);
       },
       reject: (e) => {
         clearTimeout(timer);
+        gameStateChanged(name);
         noteUnhandled(e.message);
         reject(e);
       },
@@ -285,11 +304,14 @@ function streamDone(id: number) {
   streamsDone.add(id);
   if (streamsDone.size > 256) streamsDone.delete(streamsDone.values().next().value as number);
 }
-ipcRenderer.on("__androidStream", (_event: unknown, e: StreamEvent) => {
+function onStreamEvent(e: StreamEvent) {
   const sink = streamSinks.get(e.id);
   if (sink) sink(e);
   else if (!streamsDone.has(e.id)) streamEarly.set(e.id, [...(streamEarly.get(e.id) || []), e]);
-});
+}
+// The app sends the pieces through window.__androidBridge.streams (LauncherBridge.streamChunk); an `__androidStream`
+// event is the same thing one at a time.
+ipcRenderer.on("__androidStream", (_event: unknown, e: StreamEvent) => onStreamEvent(e));
 
 /** How many answers have stream events waiting for the page (electron_shim.test.ts). */
 export function streamBacklog(): number {

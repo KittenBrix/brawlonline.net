@@ -151,4 +151,30 @@ describe("fetch through the app", () => {
     expect(await (await res).text()).toBe("ab");
     expect(shim.streamBacklog()).toBe(0);
   });
+
+  it("takes several streams' pieces in one batch, in order", async () => {
+    const a = await open("https://accounts.brawlonline.net/a", undefined, 41);
+    const b = await open("https://accounts.brawlonline.net/b", undefined, 42);
+    bridge().streams([
+      [41, btoa("he")],
+      [42, btoa("wo")],
+      [41, btoa("llo")],
+      [41, null, 1],
+      [42, null, 0, "reset"],
+    ]);
+    expect(await a.res.text()).toBe("hello");
+    await expect(b.res.text()).rejects.toThrow("network error: reset");
+  });
+
+  it("holds batched pieces that come before the answer", async () => {
+    const res = window.fetch("https://accounts.brawlonline.net/early-batch");
+    await flush();
+    const call = lastCall("android:httpStream");
+    bridge().streams([
+      [43, btoa("x")],
+      [43, null, 1],
+    ]);
+    answer(call.callId, { id: 43, status: 200, headers: {} });
+    expect(await (await res).text()).toBe("x");
+  });
 });

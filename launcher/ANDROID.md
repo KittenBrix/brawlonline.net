@@ -27,7 +27,9 @@ On Android:
   `on` / `send` / `sendSync`, `contextBridge.exposeInMainWorld`, `shell` and `webUtils`, forwarding to the app's
   `AndroidLauncherBridge` (a `@JavascriptInterface`): `invoke(callId, name, payloadJson)`, answered by
   `window.__androidBridge.resolve(callId, resultJson)` or `reject`; events by `window.__androidBridge.emit(name,
-  payloadJson)`. Node modules the preload imports (`fs-extra`, `path`, `crypto`, `electron-log`) get browser stand-ins.
+  payloadJson)`; HTTP bodies come in batches through `window.__androidBridge.streams([[id, base64], ...])`, and
+  `fs.promises`' binary reads and large writes go through the asynchronous `android:fsAsync` instead of `sendSync`, so
+  the page isn't held while the app reads or writes. Node modules the preload imports (`fs-extra`, `path`, `crypto`, `electron-log`) get browser stand-ins.
 - **Main process on Android** (Java, in the EmissaryRecomp app): a dispatcher keyed by endpoint name. An endpoint
   with no handler answers an error and is logged, so the ones a screen needs are found by using it.
 - **Accounts**: the accounts server sends no CORS headers, so every request goes through Java (the desktop's are the

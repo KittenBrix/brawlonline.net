@@ -20,9 +20,24 @@ export function appPaths(): Paths {
   return JSON.parse(window.AndroidLauncherBridge!.sendSync("android:paths", "null"));
 }
 
+// The answer is kept for a second: several timers ask while a game runs (game_settings, rooms, highlights, Project
+// Punch), and each ask is a synchronous call into the app that holds up the page while the app asks Android. Starting
+// or closing a game (electron_shim.ts appCall) and the app's game events forget it, so no answer outlives a change.
+const RUNNING_TTL_MS = 1000;
+let running: { value: boolean; at: number } | null = null;
+export function forgetGameRunning(): void {
+  running = null;
+}
+(globalThis as any).__androidGameStateChanged = forgetGameRunning;
+ipcRenderer.on("dolphin_dolphinEvent", forgetGameRunning);
+
 /** Whether the app's game (Dolphin or EmissaryRecomp) is running. */
 export function gameRunning(): boolean {
-  return JSON.parse(window.AndroidLauncherBridge!.sendSync("android:gameRunning", "null")) === true;
+  const now = Date.now();
+  if (running && now - running.at < RUNNING_TTL_MS && now >= running.at) return running.value;
+  const value = JSON.parse(window.AndroidLauncherBridge!.sendSync("android:gameRunning", "null")) === true;
+  running = { value, at: now };
+  return value;
 }
 
 let commPath: string | null = null;

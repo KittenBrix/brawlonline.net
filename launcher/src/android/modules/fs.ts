@@ -170,10 +170,50 @@ export function openSync(path: string, flags = "r"): number {
   return fsCall("open", { path, flags }).data as number;
 }
 
+// fs.promises' reads of binary files and writes of large data go to the app asynchronously (android:fsAsync): the app
+// reads or writes on its own thread, and the page goes on meanwhile, where android:fs (sendSync) holds up the page's
+// thread for the whole file and its base64 (a 16 MB zip held it for seconds). Small writes and text reads stay
+// synchronous (one call, no wait for an answer). The app runs these one at a time in order, and while any is under
+// way the next ones queue behind it too, so the promise calls' reads and writes keep their order.
+const ASYNC_FROM_BYTES = 64 * 1024;
+let asyncUnderWay = 0;
+function large(data: unknown): boolean {
+  if (typeof data === "string") return data.length >= ASYNC_FROM_BYTES * 4;
+  if (data instanceof Uint8Array || data instanceof ArrayBuffer) return data.byteLength >= ASYNC_FROM_BYTES;
+  return false;
+}
+async function fsCallAsync(op: string, args: Record<string, unknown>): Promise<FsAnswer> {
+  asyncUnderWay++;
+  try {
+    const answer: FsAnswer = (await appCall("android:fsAsync", { op, ...args })) || { ok: false, error: "no answer" };
+    if (!answer.ok) {
+      const err: any = new Error(`${answer.code || "EIO"}: ${answer.error || `${op} failed`}`);
+      err.code = answer.code;
+      throw err;
+    }
+    return answer;
+  } finally {
+    asyncUnderWay--;
+  }
+}
+async function readFileAsync(path: string, options?: unknown): Promise<any> {
+  const enc = encodingOf(options);
+  if (enc && !asyncUnderWay) return readFileSync(path, options);
+  const answer = await fsCallAsync("read", { path, binary: !enc });
+  return enc ? (answer.data ?? "") : Buffer.from(answer.data ?? "", "base64");
+}
+async function writeAsync(op: "write" | "append", path: string, data: unknown): Promise<void> {
+  if (!asyncUnderWay && !large(data)) {
+    fsCall(op, { path, ...payload(data) });
+    return;
+  }
+  await fsCallAsync(op, { path, ...payload(data) });
+}
+
 export const promises = {
-  readFile: async (path: string, options?: unknown) => readFileSync(path, options),
-  writeFile: async (path: string, data: unknown, options?: unknown) => writeFileSync(path, data, options),
-  appendFile: async (path: string, data: unknown, options?: unknown) => appendFileSync(path, data, options),
+  readFile: (path: string, options?: unknown) => readFileAsync(path, options),
+  writeFile: (path: string, data: unknown, _options?: unknown) => writeAsync("write", path, data),
+  appendFile: (path: string, data: unknown, _options?: unknown) => writeAsync("append", path, data),
   mkdir: async (path: string, options?: unknown) => mkdirSync(path, options),
   rename: async (from: string, to: string) => renameSync(from, to),
   unlink: async (path: string) => unlinkSync(path),
