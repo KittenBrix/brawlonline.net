@@ -314,6 +314,10 @@ struct PeerView
   // timeout (logged once until one does; bug report #731).
   bool kept_by_datagrams = false;
   double rtt_ms = -1;
+  // How much its round trip swings: the smoothed distance of each pong from rtt_ms (as TCP's
+  // RTTVAR), and the pongs it is made of (MIN_SWING_SAMPLES before it counts: SwingFrames).
+  double rtt_dev_ms = -1;
+  u32 rtt_dev_samples = 0;
   // Its pongs, of which those held up together do not count toward rtt_ms (bug report #295).
   PeerData::PongFilter pongs;
   // Its first round trips as measured (ms), for Ranked's ping check before the set
@@ -4524,6 +4528,12 @@ void NetThread()
             // Pongs held up together by a stopped machine are left out (PeerData::PongFilter).
             if (const auto rtt = p.pongs.Add((now_us - sent_us) / 1000.0, now_us / 1000.0))
             {
+              if (p.rtt_ms >= 0)
+              {
+                const double dev = std::abs(*rtt - p.rtt_ms);
+                p.rtt_dev_ms = p.rtt_dev_ms < 0 ? dev : 0.75 * p.rtt_dev_ms + 0.25 * dev;
+                ++p.rtt_dev_samples;
+              }
               p.rtt_ms = p.rtt_ms < 0 ? *rtt : 0.8 * p.rtt_ms + 0.2 * *rtt;
               if (p.rtt_samples < PING_CHECK_SAMPLES)
                 p.first_rtts[p.rtt_samples] = static_cast<float>(*rtt);
@@ -4784,12 +4794,44 @@ int MobileDataFrames()
   return v && v[0] == '1' ? 1 : 0;
 }
 
+// The swing of the round trip to the player whose link swings most (rtt_dev_ms), in ms; -1 while
+// no player's has MIN_SWING_SAMPLES pongs behind it.
+constexpr u32 MIN_SWING_SAMPLES = 8;
+double OwnSwing()
+{
+  double swing = -1;
+  ForEachPeer([&](int, const PeerView& p) {
+    if (!p.left && p.rtt_dev_samples >= MIN_SWING_SAMPLES)
+      swing = std::max(swing, p.rtt_dev_ms);
+  });
+  return swing;
+}
+
+// The delay follows the swings (Android: BRAWL_ONLINE_SWING_DELAY=1, which the app sets; a
+// desktop keeps its delay as before). A profile picks its delay from the round trip plus twice
+// its swing (capped at 100 ms of swing), as TCP times out on RTT + 4 RTTVAR: a steady link,
+// mobile data or not, plays as its round trip says, and one that jumps gets the frames its jumps
+// need. While the swing is not known yet (MIN_SWING_SAMPLES), the mobile data frame instead.
+bool SwingDelay()
+{
+  const char* v = std::getenv("BRAWL_ONLINE_SWING_DELAY");
+  return v && v[0] == '1';
+}
+
+double SwingRoundTrip(double rtt_ms, double swing_ms)
+{
+  return rtt_ms < 0 || swing_ms < 0 ? rtt_ms : rtt_ms + 2 * std::min(swing_ms, 100.0);
+}
+
 int SettingInputDelay(double rtt_ms)
 {
   if (s.net_opts.delay)
     return std::clamp(*s.net_opts.delay, 0, MAX_INPUT_DELAY);
-  return std::clamp(ProfileInputDelay(OwnDelayLevel(), GameRoundTrip(rtt_ms)) +
-                        EngineProfileFrames() + MobileDataFrames(),
+  const double swing = SwingDelay() ? OwnSwing() : -1;
+  const double rtt = swing >= 0 ? SwingRoundTrip(rtt_ms, swing) : rtt_ms;
+  const int extra = swing >= 0 ? 0 : MobileDataFrames();
+  return std::clamp(ProfileInputDelay(OwnDelayLevel(), GameRoundTrip(rtt)) +
+                        EngineProfileFrames() + extra,
                     0, MAX_INPUT_DELAY);
 }
 
@@ -5033,8 +5075,15 @@ bool CreateGekko(bool stress, int num_players)
     std::string how = s.net_opts.delay ? "set" :
                       engine_frames    ? fmt::format("auto, {:+} for this engine", engine_frames) :
                                          "auto";
-    if (!s.net_opts.delay && MobileDataFrames())
-      how += fmt::format(", {:+} for mobile data", MobileDataFrames());
+    if (!s.net_opts.delay)
+    {
+      const double swing = SwingDelay() ? OwnSwing() : -1;
+      if (swing >= 0)
+        how += fmt::format(", round trip swings {:.0f} ms: picked at {:.0f} ms", swing,
+                           SwingRoundTrip(rtt, swing));
+      else if (MobileDataFrames())
+        how += fmt::format(", {:+} for mobile data", MobileDataFrames());
+    }
     INFO_LOG_FMT(BRAWLBACK,
                  "gprb: input delay {} ({}, round trip {:.0f} ms, in game {:.0f} ms), controller "
                  "{}, profile {}{}",
