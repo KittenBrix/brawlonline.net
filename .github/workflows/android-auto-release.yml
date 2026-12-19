@@ -81,10 +81,12 @@ jobs:
           queue=${released#android-v}; queue=${queue%%-*}
           queue=${queue:+${queue}x}
           echo "desktop $desktop; phones have ${released:-nothing}; prerelease waiting: ${waiting:-none}; queue: ${queue:-none}"
-          # An Android build running (a person's release, or this robot's last one): its release isn't listed yet, so
-          # this run waits for the next one rather than build the same version beside it.
-          building=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android.yml --limit 20 --json status \
-            --jq '[.[] | select(.status != "completed")] | length')
+          # An Android build running that publishes (a person's release, or this robot's last one: started by hand or by
+          # the robot): its release isn't listed yet, so this run waits for the next one rather than build the same
+          # version beside it. android.yml's runs on a push (every change to main, Android promote's too) publish
+          # nothing: they no longer hold the robot back (0.2.62 waited behind one).
+          building=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android.yml --limit 20 --json status,event \
+            --jq '[.[] | select(.status != "completed" and .event == "workflow_dispatch")] | length')
           go=true
           if [ "$FORCE" != true ]; then
             if [ -n "$have" ]; then echo "$have is out: nothing to do."; go=false
