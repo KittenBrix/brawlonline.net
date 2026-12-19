@@ -72,6 +72,16 @@ if [ -n "$merges" ]; then
   bash "$here/rerere-train.sh" $merges 2>/dev/null | tail -1 | sed 's/^/- /' >>"$report"
 fi
 behind=$(git rev-list --count HEAD.."$up")
+# The merge again, each of FILES (the conflicting ones) as the desktop has it.
+ui_fallback() {
+  local up=$1 files=$2 msg=$3 f
+  git "${who[@]}" merge -q --no-ff --no-commit "$up" >/dev/null 2>&1 || true
+  for f in $files; do
+    git checkout -q "$up" -- "$f" || return 1
+  done
+  [ -z "$(git diff --name-only --diff-filter=U)" ] || return 1
+  git "${who[@]}" commit -q -m "$msg (conflicts in the launcher's pages: the desktop's version taken of $files)"
+}
 msg="Merge upstream ($UPSTREAM_REPO ${up::9}, launcher $DESKTOP) into the Android fork (automatic)"
 if [ "$behind" = 0 ]; then
   echo "- Brawl Online: already has $UPSTREAM_REPO ${up::9}" >>"$report"
@@ -87,8 +97,22 @@ else
     git merge --abort || true
     echo "- **Brawl Online: $UPSTREAM_REPO ${up::9} conflicts in:** $files" >>"$report"
     echo "  (once a person resolves them with rerere on, commit .git/rr-cache to $rerere: the next time they're resolved by themselves)" >>"$report"
-    echo "::error::upstream conflicts in: $files"
-    exit 2
+    # Conflicts only in the launcher's pages (the phone layout inside the desktop's UI files, which the desktop
+    # redesigns often): the update still goes out as a prerelease, with the desktop's own version of each of those
+    # files, whole (only its conflicting lines would leave the phone's code there half merged: names it declared
+    # gone). Every other Android change is kept. The type check and tests after this still gate it, phones get it only
+    # once a person promotes it, and the report says which files' phone layout to put back. UI_FALLBACK=0: stop.
+    outside=$(tr ' ' '\n' <<<"$files" | grep -v '^$' | grep -v '^launcher/src/renderer/' || true)
+    if [ "${UI_FALLBACK:-1}" != 0 ] && [ -z "$outside" ] && ui_fallback "$up" "$files" "$msg"; then
+      echo "- **Brawl Online: merged with the desktop's own version of:** $files" >>"$report"
+      echo "  The phone layout there needs a person to put it back (the merge before this one shows how); the build goes on as a prerelease." >>"$report"
+      echo "::warning::conflicts in the launcher's pages, the desktop's side taken (phone layout to put back): $files"
+      echo "ui_fallback=$files" >>"$out"
+    else
+      git merge --abort 2>/dev/null || true
+      echo "::error::upstream conflicts in: $files"
+      exit 2
+    fi
   fi
 fi
 
