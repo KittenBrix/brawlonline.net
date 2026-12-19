@@ -28,6 +28,13 @@ pub struct AppBootstrap {
     pub launcher_update_mode: LauncherUpdateMode,
     /// The launcher's test mode (`ppo_common::test_mode`): previews for screenshots and tests.
     pub test_mode: bool,
+    /// The page's phone and tablet layout (its name from the Android app, the first to have it):
+    /// on iOS. Left out elsewhere.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_android: bool,
+    /// iOS (left out elsewhere): the page's switch for what only iOS does differently.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_ios: bool,
 }
 
 /// macos-release 3.4.0's names by Darwin major version (what os-name 5.1.0 asks).
@@ -175,21 +182,32 @@ pub struct BootstrapEnv<'a> {
 }
 
 pub fn get_app_bootstrap(app: &AppInfo, env: BootstrapEnv, update_state: Option<serde_json::Value>) -> AppBootstrap {
-    let operating_system =
-        OPERATING_SYSTEM.get_or_init(|| operating_system_name(app.platform.node_name(), &os_release())).clone();
+    let operating_system = OPERATING_SYSTEM
+        .get_or_init(|| {
+            // iOS reports the Linux platform to the launcher's code; its system is iOS on Darwin.
+            if cfg!(target_os = "ios") {
+                format!("iOS (Darwin {})", os_release())
+            } else {
+                operating_system_name(app.platform.node_name(), &os_release())
+            }
+        })
+        .clone();
+    let ios = cfg!(target_os = "ios");
 
     AppBootstrap {
         operating_system,
         flags: *env.flags,
         is_development: env.is_development,
         is_mac: app.platform == Platform::Mac,
-        is_linux: app.platform == Platform::Linux,
+        is_linux: app.platform == Platform::Linux && !ios,
         is_windows: app.platform == Platform::Windows,
         arch: ppo_core::node_arch().to_string(),
         locale: app.locale.clone(),
         update_state,
         launcher_update_mode: get_launcher_update_mode(app.platform.node_name()),
         test_mode: env.test_mode,
+        is_android: ios,
+        is_ios: ios,
     }
 }
 
