@@ -87,6 +87,16 @@ void AsyncShaderCompiler::ClearAllWork()
   }
 }
 
+namespace
+{
+std::atomic<bool> s_stop_boot_wait{false};
+}
+
+void AsyncShaderCompiler::StopBootWait(bool stop)
+{
+  s_stop_boot_wait.store(stop);
+}
+
 bool AsyncShaderCompiler::WaitUntilCompletion(
     const std::function<void(size_t, size_t)>& progress_callback)
 {
@@ -102,6 +112,8 @@ bool AsyncShaderCompiler::WaitUntilCompletion(
     std::this_thread::sleep_for(std::chrono::milliseconds(CHECK_INTERVAL));
     if (!HasPendingWork())
       return true;
+    if (s_stop_boot_wait.load())
+      return false;
   }
 
   // Grab the number of pending items. We use this to work out how many are left.
@@ -114,7 +126,8 @@ bool AsyncShaderCompiler::WaitUntilCompletion(
   }
 
   // Update progress while the compiles complete.
-  while (Core::GetState(Core::System::GetInstance()) != Core::State::Stopping)
+  while (Core::GetState(Core::System::GetInstance()) != Core::State::Stopping &&
+         !s_stop_boot_wait.load())
   {
     size_t remaining_items;
     {

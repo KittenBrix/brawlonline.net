@@ -68,6 +68,7 @@
 #include "UICommon/GameFile.h"
 #include "UICommon/UICommon.h"
 
+#include "VideoCommon/AsyncShaderCompiler.h"
 #include "VideoCommon/OnScreenDisplay.h"
 #include "VideoCommon/Present.h"
 #include "VideoCommon/VideoBackendBase.h"
@@ -272,6 +273,8 @@ JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_StopEmulatio
 
 JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_SetIsBooting(JNIEnv*, jclass)
 {
+  // A new boot waits for its shaders again (SurfaceDestroyed stops a boot's wait).
+  VideoCommon::AsyncShaderCompiler::StopBootWait(false);
   s_is_booting.Set();
 }
 
@@ -481,6 +484,11 @@ JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_SurfaceDestr
   {
     // If emulation continues running without a valid surface, we will probably crash,
     // so pause emulation until we get a valid surface again. EmulationFragment handles resuming.
+    // Brawl Online: a boot waiting for its shaders stops waiting (the rest compile in the
+    // background), so this wait is the boot's own, not the shaders' 13-15 s on a Mali phone: the
+    // main thread stuck here over 5 s was the "isn't responding" box of bug 832.
+    if (s_is_booting.IsSet())
+      VideoCommon::AsyncShaderCompiler::StopBootWait(true);
     while (s_is_booting.IsSet())
     {
       // Need to wait for boot to finish before we can pause
@@ -651,6 +659,8 @@ static void Run(JNIEnv* env, std::unique_ptr<BootParameters>&& boot, bool riivol
   }
 
   s_is_booting.Clear();
+  // A later shader wait (a graphics setting changed in game: ShaderCache::Reload) waits again.
+  VideoCommon::AsyncShaderCompiler::StopBootWait(false);
   s_need_nonblocking_alert_msg = false;
   surface_guard.unlock();
 
