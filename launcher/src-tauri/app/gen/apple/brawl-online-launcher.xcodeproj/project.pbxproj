@@ -9,28 +9,47 @@
 /* Begin PBXBuildFile section */
 		001CEB37A1760680F613C005 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 64778241EE89B7BF47C32BA4 /* assets */; };
 		160CAB9EC1020E01859F4BDD /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = DFB4C914F314AC2DB99DD814 /* libapp.a */; };
+		1D0C854E3D7272F1C648323D /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 56E9DCE80A773D678EEFA27E /* libz.tbd */; };
+		3F98CC33AD7B9801323F27FC /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2D948F76EFA61ABCB7A346F7 /* CoreVideo.framework */; };
 		46A009980DE6C0EB7B209D72 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D282FE2A2E735728250C33BC /* Security.framework */; };
+		616CFBB7221CAA5CF4C9FFA5 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C40E9D2C5088F7E4C78E8D4F /* CoreMedia.framework */; };
+		691681D2D94D2BC55E2B93E3 /* libiconv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 74A06F59F34D135DF2954544 /* libiconv.tbd */; };
+		6966A035B0348CAED766971A /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A063636D7577923227680493 /* AVFoundation.framework */; };
+		6C492D0E03626EEF0CC835FC /* TouchControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9560A1AA29D39D380B8D2485 /* TouchControls.swift */; };
+		6F2F00E43160F29772572004 /* CoreBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0884007FF149B2EEAA64C1D7 /* CoreBluetooth.framework */; };
 		6F3E1585E4A06CFE8B7C8807 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E6B2E9E54F648DBB8F6E31C6 /* Metal.framework */; };
+		6F61033861F32BF1395C0C25 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B63D4D9FBDC349F11B504A3 /* AudioToolbox.framework */; };
+		709426E325DC653695DE24E3 /* EmissaryGlue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C8CBDB1BBF9FF75799F593B /* EmissaryGlue.swift */; };
+		8824E98B1D8F5F04A59DED9A /* EmissaryBridgeSimulator.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */; };
+		9549A98DA23B9D7F2948BD44 /* GameController.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 76F351501F2F29CD83343E75 /* GameController.framework */; };
+		9F1ED2C19FED2EB26F616D2D /* CoreHaptics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 68CA2C289F44E79799344B57 /* CoreHaptics.framework */; };
 		A749C2C35A9E46740BD96085 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 134D0E2358F65E9072051E4A /* QuartzCore.framework */; };
 		B5BE5B57B9D4463570F29BA0 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 555F19885597953495D87515 /* MetalKit.framework */; };
 		BE4A99E50D9BF233A77F51FB /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BF8C0763A8EAB0CDA28FAB32 /* UIKit.framework */; };
+		C232CF921BF0CA9686F7EE2E /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = CC45E0913CA88161983F6131 /* libc++.tbd */; };
+		C7D854E2C52359BD462C4FF6 /* CoreMotion.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 781741E3E8A558A07D5BF070 /* CoreMotion.framework */; };
 		CA9C6C59067A76A868DCB9F5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DB4A152826A445958948F0E2 /* Assets.xcassets */; };
 		CD820B2E0A449AF998EDE84E /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 915C5C092EB47BBB2E8D679E /* CoreGraphics.framework */; };
 		D19B7494DAD581FF6D12EB69 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 364F62844776FE899E0F7EB9 /* LaunchScreen.storyboard */; };
 		DC7C2EA8C07CA327916AD592 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 354BB3C7EC8057A3681B5674 /* WebKit.framework */; };
+		F8871B7A2DA06C1964A57015 /* libbz2.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 170A7EA0227325641B43EF36 /* libbz2.tbd */; };
 		FA388D453489189970E81986 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 52007327000144E84A41A387 /* main.mm */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		000B6BFDE78F29647B5FAF01 /* install_modules.rs */ = {isa = PBXFileReference; path = install_modules.rs; sourceTree = "<group>"; };
 		05D34CD1CE63E3ED488D9296 /* dropped_files.rs */ = {isa = PBXFileReference; path = dropped_files.rs; sourceTree = "<group>"; };
+		0884007FF149B2EEAA64C1D7 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
 		0EC390F57DD8CB611336010E /* notification.rs */ = {isa = PBXFileReference; path = notification.rs; sourceTree = "<group>"; };
 		134D0E2358F65E9072051E4A /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		170A7EA0227325641B43EF36 /* libbz2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libbz2.tbd; path = usr/lib/libbz2.tbd; sourceTree = SDKROOT; };
 		1A501429C67B052EB95CF126 /* drag.rs */ = {isa = PBXFileReference; path = drag.rs; sourceTree = "<group>"; };
+		1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = EmissaryBridgeSimulator.c; sourceTree = "<group>"; };
 		2001D01B98A9F79E2C3CFC37 /* window_drag.rs */ = {isa = PBXFileReference; path = window_drag.rs; sourceTree = "<group>"; };
 		2416361A076990DD3B5913E3 /* webview.rs */ = {isa = PBXFileReference; path = webview.rs; sourceTree = "<group>"; };
 		25BFEBE8CB4EF7B6C4D3A4A5 /* webview_windows.rs */ = {isa = PBXFileReference; path = webview_windows.rs; sourceTree = "<group>"; };
 		281E5C2B8FF2F1906B5130FB /* dialog.rs */ = {isa = PBXFileReference; path = dialog.rs; sourceTree = "<group>"; };
+		2D948F76EFA61ABCB7A346F7 /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
 		2FBE968F1EFB5C6850845A24 /* host.rs */ = {isa = PBXFileReference; path = host.rs; sourceTree = "<group>"; };
 		31F84AD00EAADAFB871A2796 /* menu.rs */ = {isa = PBXFileReference; path = menu.rs; sourceTree = "<group>"; };
 		32333C628BAF526CE7BEF1E3 /* multiview_window.rs */ = {isa = PBXFileReference; path = multiview_window.rs; sourceTree = "<group>"; };
@@ -44,14 +63,23 @@
 		518BD4CA9E0EE05E2E6B3EB0 /* env.rs */ = {isa = PBXFileReference; path = env.rs; sourceTree = "<group>"; };
 		52007327000144E84A41A387 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		555F19885597953495D87515 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		56E9DCE80A773D678EEFA27E /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		58B040AB40CDBFF808483C17 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		5B63D4D9FBDC349F11B504A3 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
 		5B9D86DC77D63D041E4ACF85 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		5BCFB92DA461CAD205577777 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		5C8CBDB1BBF9FF75799F593B /* EmissaryGlue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmissaryGlue.swift; sourceTree = "<group>"; };
 		5DA388126C937873AA28A8BF /* ready.rs */ = {isa = PBXFileReference; path = ready.rs; sourceTree = "<group>"; };
 		5E919C183D1BCED9785FE3D3 /* system.rs */ = {isa = PBXFileReference; path = system.rs; sourceTree = "<group>"; };
 		64778241EE89B7BF47C32BA4 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		6517C89E8817195F21F2B69D /* Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Bridging-Header.h"; sourceTree = "<group>"; };
+		68CA2C289F44E79799344B57 /* CoreHaptics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreHaptics.framework; path = System/Library/Frameworks/CoreHaptics.framework; sourceTree = SDKROOT; };
 		6B9E794DE15BC1F95ECAE347 /* system.rs */ = {isa = PBXFileReference; path = system.rs; sourceTree = "<group>"; };
+		6D1AB2096188D9BC19F1E5B4 /* emissary.rs */ = {isa = PBXFileReference; path = emissary.rs; sourceTree = "<group>"; };
 		6EA3A76804B97B37133917ED /* message_box.rs */ = {isa = PBXFileReference; path = message_box.rs; sourceTree = "<group>"; };
+		74A06F59F34D135DF2954544 /* libiconv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libiconv.tbd; path = usr/lib/libiconv.tbd; sourceTree = SDKROOT; };
+		76F351501F2F29CD83343E75 /* GameController.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameController.framework; path = System/Library/Frameworks/GameController.framework; sourceTree = SDKROOT; };
+		781741E3E8A558A07D5BF070 /* CoreMotion.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMotion.framework; path = System/Library/Frameworks/CoreMotion.framework; sourceTree = SDKROOT; };
 		7A8BC4D283B7DC50A663D158 /* links.rs */ = {isa = PBXFileReference; path = links.rs; sourceTree = "<group>"; };
 		7EF3BD82A84CA4B31B94D4BA /* dialogs.rs */ = {isa = PBXFileReference; path = dialogs.rs; sourceTree = "<group>"; };
 		84A1EDA79C8237F3D806C2FB /* browser_windows.rs */ = {isa = PBXFileReference; path = browser_windows.rs; sourceTree = "<group>"; };
@@ -61,15 +89,20 @@
 		915C5C092EB47BBB2E8D679E /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		923F4D49B886547FB59F986C /* brawl-online-launcher_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "brawl-online-launcher_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		93856CFB1B8BE76943FE0238 /* multiview_window.rs */ = {isa = PBXFileReference; path = multiview_window.rs; sourceTree = "<group>"; };
+		9560A1AA29D39D380B8D2485 /* TouchControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchControls.swift; sourceTree = "<group>"; };
 		9631E1F081EAD1F36F6C0C31 /* protocols.rs */ = {isa = PBXFileReference; path = protocols.rs; sourceTree = "<group>"; };
 		9B5842078719133F333F73C2 /* shutdown.rs */ = {isa = PBXFileReference; path = shutdown.rs; sourceTree = "<group>"; };
+		A063636D7577923227680493 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		A4FC6495D2795DB9F9CDF394 /* interface_zoom.rs */ = {isa = PBXFileReference; path = interface_zoom.rs; sourceTree = "<group>"; };
 		AF268C784437556334AA8F23 /* shell_ops.rs */ = {isa = PBXFileReference; path = shell_ops.rs; sourceTree = "<group>"; };
 		B155B070C13B53795B01ADEA /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		BEDB287F4BFFAACEE172922F /* shell.rs */ = {isa = PBXFileReference; path = shell.rs; sourceTree = "<group>"; };
 		BF8C0763A8EAB0CDA28FAB32 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		C37054E69F4DFB6B1835286F /* art.rs */ = {isa = PBXFileReference; path = art.rs; sourceTree = "<group>"; };
+		C40E9D2C5088F7E4C78E8D4F /* CoreMedia.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMedia.framework; path = System/Library/Frameworks/CoreMedia.framework; sourceTree = SDKROOT; };
+		C597C2C5EE86DCB6014921CE /* viewport.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = viewport.js; sourceTree = "<group>"; };
 		C955F110CC0ECB96C686974A /* try_services.rs */ = {isa = PBXFileReference; path = try_services.rs; sourceTree = "<group>"; };
+		CC45E0913CA88161983F6131 /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
 		D13664E1EC6A04CF42C897BB /* adapters.rs */ = {isa = PBXFileReference; path = adapters.rs; sourceTree = "<group>"; };
 		D282FE2A2E735728250C33BC /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		D45FACE8ADF0732613847F29 /* life.rs */ = {isa = PBXFileReference; path = life.rs; sourceTree = "<group>"; };
@@ -87,6 +120,7 @@
 		EC0F3218C0961E9D789F39D2 /* legacy_storage.rs */ = {isa = PBXFileReference; path = legacy_storage.rs; sourceTree = "<group>"; };
 		ECD274348BF42D9053D700FF /* system.rs */ = {isa = PBXFileReference; path = system.rs; sourceTree = "<group>"; };
 		EF4937516AC5B2C23F2E7366 /* dolphin_host.rs */ = {isa = PBXFileReference; path = dolphin_host.rs; sourceTree = "<group>"; };
+		F6B72FCD3F59670FA56F69B1 /* EmissaryBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EmissaryBridge.h; sourceTree = "<group>"; };
 		FC589097A7D2F4088ED3812E /* brawl-online-launcher_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "brawl-online-launcher_iOS.entitlements"; sourceTree = "<group>"; };
 		FD5B22369A94FA71407EF459 /* desktop.rs */ = {isa = PBXFileReference; path = desktop.rs; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -104,6 +138,18 @@
 				46A009980DE6C0EB7B209D72 /* Security.framework in Frameworks */,
 				BE4A99E50D9BF233A77F51FB /* UIKit.framework in Frameworks */,
 				DC7C2EA8C07CA327916AD592 /* WebKit.framework in Frameworks */,
+				6966A035B0348CAED766971A /* AVFoundation.framework in Frameworks */,
+				616CFBB7221CAA5CF4C9FFA5 /* CoreMedia.framework in Frameworks */,
+				6F61033861F32BF1395C0C25 /* AudioToolbox.framework in Frameworks */,
+				9549A98DA23B9D7F2948BD44 /* GameController.framework in Frameworks */,
+				6F2F00E43160F29772572004 /* CoreBluetooth.framework in Frameworks */,
+				C7D854E2C52359BD462C4FF6 /* CoreMotion.framework in Frameworks */,
+				3F98CC33AD7B9801323F27FC /* CoreVideo.framework in Frameworks */,
+				9F1ED2C19FED2EB26F616D2D /* CoreHaptics.framework in Frameworks */,
+				1D0C854E3D7272F1C648323D /* libz.tbd in Frameworks */,
+				F8871B7A2DA06C1964A57015 /* libbz2.tbd in Frameworks */,
+				691681D2D94D2BC55E2B93E3 /* libiconv.tbd in Frameworks */,
+				C232CF921BF0CA9686F7EE2E /* libc++.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -155,7 +201,12 @@
 		70E5521BCFB21243AD9863F1 /* brawl-online-launcher */ = {
 			isa = PBXGroup;
 			children = (
+				6517C89E8817195F21F2B69D /* Bridging-Header.h */,
+				F6B72FCD3F59670FA56F69B1 /* EmissaryBridge.h */,
+				1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */,
+				5C8CBDB1BBF9FF75799F593B /* EmissaryGlue.swift */,
 				52007327000144E84A41A387 /* main.mm */,
+				9560A1AA29D39D380B8D2485 /* TouchControls.swift */,
 				9D474587E8498F18932AACCB /* bindings */,
 			);
 			path = "brawl-online-launcher";
@@ -164,8 +215,20 @@
 		8EEF6C639E53DF050E2C740B /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
+				5B63D4D9FBDC349F11B504A3 /* AudioToolbox.framework */,
+				A063636D7577923227680493 /* AVFoundation.framework */,
+				0884007FF149B2EEAA64C1D7 /* CoreBluetooth.framework */,
 				915C5C092EB47BBB2E8D679E /* CoreGraphics.framework */,
+				68CA2C289F44E79799344B57 /* CoreHaptics.framework */,
+				C40E9D2C5088F7E4C78E8D4F /* CoreMedia.framework */,
+				781741E3E8A558A07D5BF070 /* CoreMotion.framework */,
+				2D948F76EFA61ABCB7A346F7 /* CoreVideo.framework */,
+				76F351501F2F29CD83343E75 /* GameController.framework */,
 				DFB4C914F314AC2DB99DD814 /* libapp.a */,
+				170A7EA0227325641B43EF36 /* libbz2.tbd */,
+				CC45E0913CA88161983F6131 /* libc++.tbd */,
+				74A06F59F34D135DF2954544 /* libiconv.tbd */,
+				56E9DCE80A773D678EEFA27E /* libz.tbd */,
 				E6B2E9E54F648DBB8F6E31C6 /* Metal.framework */,
 				555F19885597953495D87515 /* MetalKit.framework */,
 				134D0E2358F65E9072051E4A /* QuartzCore.framework */,
@@ -239,7 +302,9 @@
 			isa = PBXGroup;
 			children = (
 				84A1EDA79C8237F3D806C2FB /* browser_windows.rs */,
+				6D1AB2096188D9BC19F1E5B4 /* emissary.rs */,
 				93856CFB1B8BE76943FE0238 /* multiview_window.rs */,
+				C597C2C5EE86DCB6014921CE /* viewport.js */,
 			);
 			path = mobile;
 			sourceTree = "<group>";
@@ -280,14 +345,14 @@
 			path = ../../src;
 			sourceTree = "<group>";
 		};
-		"TEMP_BBB3E5A7-1824-44B9-A93D-E19FD0D9F839" /* x86_64 */ = {
+		"TEMP_78EC5683-7405-4067-9EE1-2B048F134741" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = x86_64;
 			sourceTree = "<group>";
 		};
-		"TEMP_CD9E5D77-66E4-4CFA-A802-0DDEEAF40070" /* arm64 */ = {
+		"TEMP_8D4B8BB2-F8E9-4F3A-A2BF-A95D5BCC3F53" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -407,6 +472,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8824E98B1D8F5F04A59DED9A /* EmissaryBridgeSimulator.c in Sources */,
+				709426E325DC653695DE24E3 /* EmissaryGlue.swift in Sources */,
+				6C492D0E03626EEF0CC835FC /* TouchControls.swift in Sources */,
 				FA388D453489189970E81986 /* main.mm in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -439,6 +507,7 @@
 					x86_64,
 				);
 				CODE_SIGN_ENTITLEMENTS = "brawl-online-launcher_iOS/brawl-online-launcher_iOS.entitlements";
+				EMISSARY_LIB = "$(SRCROOT)/Externals/emissary/libEmissaryRecomp.a";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -448,8 +517,24 @@
 				INFOPLIST_FILE = "brawl-online-launcher_iOS/Info.plist";
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-Wl,-U,___executable_start",
+					"-Wl,-U,___llvm_profile_write_file",
+					"-Wl,-U,_func_8002E44C_eabi",
+					"-Wl,-U,_func_8002EB88_eabi",
+					"-Wl,-U,_func_801A81D4_eabi",
+					"-Wl,-U,_func_801D7AE4_eabi",
+					"-Wl,-U,_func_80282CD4_eabi",
+					"-Wl,-U,_func_80283524_eabi",
+					"-Wl,-U,_func_80285A6C_eabi",
+					"-Wl,-U,_func_803F6150_eabi",
+					"-Wl,-force_load,$(EMISSARY_LIB)",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = net.brawlonline.launcher;
 				PRODUCT_NAME = "Brawl Online";
+				SWIFT_OBJC_BRIDGING_HEADER = "Sources/brawl-online-launcher/Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = "arm64  x86_64";
 			};
@@ -464,6 +549,7 @@
 					x86_64,
 				);
 				CODE_SIGN_ENTITLEMENTS = "brawl-online-launcher_iOS/brawl-online-launcher_iOS.entitlements";
+				EMISSARY_LIB = "$(SRCROOT)/Externals/emissary/libEmissaryRecomp.a";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -473,8 +559,24 @@
 				INFOPLIST_FILE = "brawl-online-launcher_iOS/Info.plist";
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-Wl,-U,___executable_start",
+					"-Wl,-U,___llvm_profile_write_file",
+					"-Wl,-U,_func_8002E44C_eabi",
+					"-Wl,-U,_func_8002EB88_eabi",
+					"-Wl,-U,_func_801A81D4_eabi",
+					"-Wl,-U,_func_801D7AE4_eabi",
+					"-Wl,-U,_func_80282CD4_eabi",
+					"-Wl,-U,_func_80283524_eabi",
+					"-Wl,-U,_func_80285A6C_eabi",
+					"-Wl,-U,_func_803F6150_eabi",
+					"-Wl,-force_load,$(EMISSARY_LIB)",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = net.brawlonline.launcher;
 				PRODUCT_NAME = "Brawl Online";
+				SWIFT_OBJC_BRIDGING_HEADER = "Sources/brawl-online-launcher/Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = "arm64  x86_64";
 			};

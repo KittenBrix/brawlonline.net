@@ -27,6 +27,9 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 mod menu;
+#[cfg(target_os = "ios")]
+#[path = "mobile/emissary.rs"]
+mod ios_emissary;
 #[cfg_attr(mobile, path = "mobile/multiview_window.rs")]
 mod multiview_window;
 mod protocols;
@@ -73,6 +76,11 @@ pub fn quit(app: &AppHandle, host: &Arc<host::Host>) {
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
 pub fn mobile_run() {
+    #[cfg(target_os = "ios")]
+    {
+        ios_emissary::set_up_process();
+        ios_emissary::register();
+    }
     main();
 }
 

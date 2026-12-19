@@ -439,7 +439,17 @@ pub fn install(registry: &mut Registry, events: Events, s: &Arc<HostServices>, f
         },
     );
     // The Dolphin manager reaches EmissaryRecomp through it.
+    #[cfg(not(target_os = "ios"))]
     dolphin.set_emissary(Arc::new(move || emissary.emissary()));
+    // iOS: the engine built into the app, installed in each netplay folder's emissary-recomp.
+    #[cfg(target_os = "ios")]
+    crate::ios_emissary::prepare(&emissary.emissary());
+    #[cfg(target_os = "ios")]
+    dolphin.set_emissary(Arc::new(move || {
+        let em = emissary.emissary();
+        crate::ios_emissary::prepare(&em);
+        em
+    }));
     // Brawlback.
     let brawlback = ppo_brawlback::setup::setup(
         registry,

@@ -11,9 +11,10 @@ pub type OnExit = Box<dyn FnOnce(i64) + Send>;
 pub trait InAppEngine: Send + Sync {
     /// This is the engine's program: the path a DolphinInstance would spawn.
     fn handles(&self, executable_path: &str) -> bool;
-    /// Starts it with the environment and arguments a spawned program would have; `on_exit` is
-    /// told when it ends. An Err is why it couldn't start (one runs already, say).
-    fn start(&self, env: &[(String, String)], args: &[String], on_exit: OnExit) -> Result<(), String>;
+    /// Starts it as `executable_path` would be, with the environment and arguments a spawned
+    /// program would have; `on_exit` is told when it ends. An Err is why it couldn't start (one
+    /// runs already, say).
+    fn start(&self, executable_path: &str, env: &[(String, String)], args: &[String], on_exit: OnExit) -> Result<(), String>;
     /// Ends it (the launcher closing the game); its exit follows. false: nothing ran.
     fn stop(&self) -> bool;
 }

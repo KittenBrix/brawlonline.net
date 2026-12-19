@@ -75,6 +75,30 @@ targets:
         LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
         ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+        # The Swift glue (Sources/brawl-online-launcher: EmissaryGlue.swift, TouchControls.swift) over
+        # EmissaryRecomp's C entry point.
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/brawl-online-launcher/Bridging-Header.h
+        # EmissaryRecomp, built into the app on a device (emissaryrecomp's
+        # wiicompiled/ios/App/EmissaryBridge/README.md says how libEmissaryRecomp.a is made; it is
+        # copied to Externals/emissary, not committed). The simulator has none
+        # (EmissaryBridgeSimulator.c stands in). -force_load: its registration objects are only
+        # reached by their static initializers. -U: symbols the recompiled code names but never
+        # calls on iOS.
+        EMISSARY_LIB: $(SRCROOT)/Externals/emissary/libEmissaryRecomp.a
+        OTHER_LDFLAGS[sdk=iphoneos*]:
+          - $(inherited)
+          - -Wl,-U,___executable_start
+          - -Wl,-U,___llvm_profile_write_file
+          - -Wl,-U,_func_8002E44C_eabi
+          - -Wl,-U,_func_8002EB88_eabi
+          - -Wl,-U,_func_801A81D4_eabi
+          - -Wl,-U,_func_801D7AE4_eabi
+          - -Wl,-U,_func_80282CD4_eabi
+          - -Wl,-U,_func_80283524_eabi
+          - -Wl,-U,_func_80285A6C_eabi
+          - -Wl,-U,_func_803F6150_eabi
+          - -Wl,-force_load,$(EMISSARY_LIB)
       groups: [app]
     dependencies:
       - framework: libapp.a
@@ -86,6 +110,20 @@ targets:
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: WebKit.framework
+      # What libEmissaryRecomp.a's SDL3 and engine link against (a libtool merge carries no
+      # CMake link interface).
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: AudioToolbox.framework
+      - sdk: GameController.framework
+      - sdk: CoreBluetooth.framework
+      - sdk: CoreMotion.framework
+      - sdk: CoreVideo.framework
+      - sdk: CoreHaptics.framework
+      - sdk: libz.tbd
+      - sdk: libbz2.tbd
+      - sdk: libiconv.tbd
+      - sdk: libc++.tbd
     preBuildScripts:
       - script: '"${SRCROOT}/scripts/build-rust.sh"'
         name: Build Rust Code

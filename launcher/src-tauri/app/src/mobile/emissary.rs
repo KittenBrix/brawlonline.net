@@ -1,0 +1,224 @@
+//! iOS: EmissaryRecomp is built into the app (an app can't start another program), so Play starts
+//! it in this process (ppo_dolphin::in_app) rather than spawning it. The rest of the launcher sees an
+//! ordinary install: `<emissary-recomp>/current.json` names this app's version, whose program is an
+//! empty `WiiCompiled` marker; starting that marker starts the engine (gen/apple's
+//! EmissaryGlue.swift, over EmissaryBridge.h). There is no Dolphin either: PPO_DOLPHIN_PATH names a
+//! marker, so Play gets past the netplay Dolphin's checks and on to EmissaryRecomp.
+
+use ppo_core::Scope;
+use ppo_dolphin::in_app::{InAppEngine, OnExit};
+use ppo_emissary::emissary::{EmissaryRecomp, Probed};
+use std::collections::HashSet;
+use std::ffi::{c_char, c_void, CString};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+const LOG: Scope = Scope::new("emissary/ios");
+
+/// The program's name in a version folder: Linux's, the platform this launcher reports on iOS.
+const PROGRAM: &str = "WiiCompiled";
+
+/// The engine's own data folder: RuntimePlatform::ApplicationDataDirectory("WiiCompiled"). Its
+/// portable root is decided once per process (the app's bundle, which has none), so each start
+/// points this at the UserData of the portable root the launcher prepared for it.
+const ENGINE_DATA: &str = "Library/Application Support/WiiCompiled";
+
+extern "C" {
+    /// EmissaryGlue.swift: starts the engine in `scene` (with the touch controls when `touch`);
+    /// false when it can't (one runs, or the simulator, which has no engine).
+    fn ppo_ios_engine_start(scene: *mut c_void, touch: bool, on_exit: extern "C" fn(i32)) -> bool;
+    /// Ends the game; false when none runs.
+    fn ppo_ios_engine_stop() -> bool;
+    /// `WiiCompiled --probe-disc <image>`'s exit code (0: the engine reads the image in place).
+    fn ppo_ios_engine_probe_disc(image: *const c_char) -> i32;
+}
+
+static ON_EXIT: Mutex<Option<OnExit>> = Mutex::new(None);
+/// The variables the last start set: a start sets its own and unsets the rest (one process).
+static SET_VARS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+extern "C" fn engine_exited(code: i32) {
+    if let Some(on_exit) = ON_EXIT.lock().unwrap().take() {
+        on_exit(i64::from(code));
+    }
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
+
+/// Before the launcher starts: the Dolphin marker the netplay set-up finds in place of a Dolphin.
+pub fn set_up_process() {
+    let marker = home().join("Library/Application Support/no-dolphin-on-ios");
+    if let Some(dir) = marker.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if !marker.exists() {
+        let _ = std::fs::write(&marker, b"");
+    }
+    std::env::set_var("PPO_DOLPHIN_PATH", &marker);
+}
+
+/// The app's version, which the built-in engine's install is named by.
+fn version() -> String {
+    format!("{}-ios", env!("CARGO_PKG_VERSION"))
+}
+
+/// `em`'s install of the built-in engine, made once per folder (the netplay folder can move).
+pub fn prepare(em: &EmissaryRecomp) {
+    static DONE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let root = em.root().to_owned();
+    if !DONE.get_or_init(Default::default).lock().unwrap().insert(root.clone()) {
+        return;
+    }
+    if let Err(err) = write_install(Path::new(&root)) {
+        LOG.error(format!("EmissaryRecomp: the built-in engine's install in {root} could not be written: {err}"));
+    }
+    em.set_probe(Arc::new(|_program: String, image: String, _signal| {
+        Box::pin(async move {
+            let code = tokio::task::spawn_blocking(move || {
+                let image = CString::new(image).unwrap_or_default();
+                // SAFETY: a NUL-terminated path, read during the call.
+                unsafe { ppo_ios_engine_probe_disc(image.as_ptr()) }
+            })
+            .await
+            .unwrap_or(-1);
+            Probed { code: Some(code), line: format!("disc-probe: {}", if code == 0 { "reads it" } else { "can't read it" }) }
+        })
+    }));
+}
+
+fn write_install(root: &Path) -> std::io::Result<()> {
+    let version = version();
+    let program_dir = root.join("versions").join(&version);
+    std::fs::create_dir_all(&program_dir)?;
+    let program = program_dir.join(PROGRAM);
+    if !program.exists() {
+        std::fs::write(&program, b"")?;
+    }
+    let current = root.join("current.json");
+    let fresh = std::fs::read(&current)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|c| c.get("version").and_then(|v| v.as_str()) == Some(version.as_str()));
+    if !fresh {
+        // What the engine plays: the features of the release it is built from.
+        let record = serde_json::json!({
+            "version": version,
+            "program": PROGRAM,
+            "installedAt": "",
+            "programBytes": 0,
+            "features": {
+                "readOnlyCard": true, "core": true, "playback": true, "discImages": true, "plusFamily": true,
+                "gameSwitch": false, "snapshotMaker": false, "saveContent": false, "switchSnapshots": false,
+                "multiview": false,
+            },
+        });
+        std::fs::write(&current, serde_json::to_vec_pretty(&record)?)?;
+        let _ = std::fs::remove_file(root.join("staged.json"));
+    }
+    Ok(())
+}
+
+/// The portable root above `exe` (its `portable.txt`), as the engine looks for it.
+fn portable_root(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors().skip(1).take(5).find(|dir| dir.join("portable.txt").is_file()).map(Path::to_path_buf)
+}
+
+/// The engine's data folder becomes a link to `user_data`. One the app had of its own before (the
+/// launcher before Tauri) is kept aside, once.
+fn point_engine_data(user_data: &Path) -> std::io::Result<()> {
+    let link = home().join(ENGINE_DATA);
+    if let Some(parent) = link.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::symlink_metadata(&link) {
+        Ok(meta) if meta.file_type().is_symlink() => std::fs::remove_file(&link)?,
+        Ok(_) => {
+            let aside = link.with_file_name("WiiCompiled (before Tauri)");
+            if !aside.exists() {
+                std::fs::rename(&link, &aside)?;
+            } else {
+                std::fs::remove_dir_all(&link)?;
+            }
+        }
+        Err(_) => {}
+    }
+    std::os::unix::fs::symlink(user_data, &link)
+}
+
+/// The variables of this start, in the process (the engine reads them) and in its launch.env.
+fn apply_env(user_data: &Path, env: &[(String, String)]) -> std::io::Result<()> {
+    let mut set = SET_VARS.lock().unwrap();
+    for name in set.drain(..) {
+        std::env::remove_var(name);
+    }
+    let mut lines = String::new();
+    for (name, value) in env {
+        std::env::set_var(name, value);
+        set.push(name.clone());
+        lines.push_str(&format!("{name}={value}\n"));
+    }
+    std::fs::write(user_data.join("launch.env"), lines)
+}
+
+struct Engine;
+
+impl InAppEngine for Engine {
+    fn handles(&self, executable_path: &str) -> bool {
+        let path = Path::new(executable_path);
+        path.file_name().is_some_and(|n| n == PROGRAM) && executable_path.contains(ppo_emissary::emissary::EMISSARY_FOLDER)
+    }
+
+    fn start(&self, executable_path: &str, env: &[(String, String)], _args: &[String], on_exit: OnExit) -> Result<(), String> {
+        let root = portable_root(Path::new(executable_path)).ok_or_else(|| format!("no portable root above {executable_path}"))?;
+        let user_data = root.join("UserData");
+        std::fs::create_dir_all(&user_data).map_err(|e| format!("{}: {e}", user_data.display()))?;
+        point_engine_data(&user_data).map_err(|e| format!("the engine's data folder: {e}"))?;
+        apply_env(&user_data, env).map_err(|e| format!("launch.env: {e}"))?;
+        // No touch controls in a replay or a spectated game, as on Android: nothing is played.
+        let touch = !env.iter().any(|(name, _)| name == "BRAWL_ONLINE_REPLAY_COMM");
+        *ON_EXIT.lock().unwrap() = Some(on_exit);
+
+        let Some((app, _)) = crate::window::app() else {
+            return Err("the launcher has no window yet".into());
+        };
+        let window = crate::window::main_window(app).ok_or("the launcher has no window")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        window
+            .with_webview(move |webview| {
+                use objc2::msg_send;
+                use objc2::runtime::AnyObject;
+                let view = webview.inner() as *mut AnyObject;
+                // SAFETY: the page's WKWebView, on the main thread (with_webview's).
+                let scene: *mut AnyObject = unsafe {
+                    let window: *mut AnyObject = if view.is_null() { std::ptr::null_mut() } else { msg_send![view, window] };
+                    if window.is_null() { std::ptr::null_mut() } else { msg_send![window, windowScene] }
+                };
+                // SAFETY: a UIWindowScene (or null, which the glue refuses), on the main thread.
+                let started = !scene.is_null() && unsafe { ppo_ios_engine_start(scene.cast(), touch, engine_exited) };
+                let _ = tx.send(started);
+            })
+            .map_err(|e| e.to_string())?;
+        let started = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap_or(false);
+        if !started {
+            ON_EXIT.lock().unwrap().take();
+            return Err(if cfg!(target_abi = "sim") || cfg!(target_arch = "x86_64") {
+                "EmissaryRecomp runs on an iPhone or iPad, not in the simulator.".into()
+            } else {
+                "EmissaryRecomp could not start: a game is already running.".into()
+            });
+        }
+        Ok(())
+    }
+
+    fn stop(&self) -> bool {
+        // SAFETY: no arguments; the glue hops to the engine's own calls.
+        unsafe { ppo_ios_engine_stop() }
+    }
+}
+
+/// The engine, for the Dolphin manager's starts.
+pub fn register() {
+    ppo_dolphin::in_app::register(Arc::new(Engine));
+}

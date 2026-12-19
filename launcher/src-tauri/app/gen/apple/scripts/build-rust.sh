@@ -8,6 +8,11 @@ if [ -f "$SRCROOT/.tauri/cli-options-server.json" ]; then
     --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration "${CONFIGURATION:?}" ${ARCHS:?}
 fi
 export PATH="$HOME/.cargo/bin:$PATH"
+# An iOS app is always an installed one, as a release launcher is: production services, its own
+# "Brawl Online" folder, no test mode. PPO_IOS_DEVELOPMENT=1 builds it as a run from the checkout.
+if [ "${PPO_IOS_DEVELOPMENT:-}" != 1 ]; then
+  export PPO_PACKAGED=1 NODE_ENV=production
+fi
 WORKSPACE="$SRCROOT/../../.."
 PROFILE=debug; FLAG=
 if [ "$CONFIGURATION" = release ]; then PROFILE=release; FLAG=--release; fi

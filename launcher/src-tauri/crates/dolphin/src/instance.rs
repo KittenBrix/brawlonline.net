@@ -346,7 +346,7 @@ impl DolphinInstance {
                 this.emit_close(Some(code), None);
             }
         });
-        if let Err(message) = engine.start(&env, params, on_exit) {
+        if let Err(message) = engine.start(&self.0.executable_path, &env, params, on_exit) {
             let mut state = self.0.process.lock().unwrap();
             state.running = None;
             state.started = false;
