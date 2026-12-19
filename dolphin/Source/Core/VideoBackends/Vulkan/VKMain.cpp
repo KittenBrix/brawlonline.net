@@ -233,8 +233,15 @@ bool VideoBackend::Initialize(const WindowSystemInfo& wsi)
   auto perf_query = std::make_unique<PerfQuery>();
   auto bounding_box = std::make_unique<VKBoundingBox>();
 
-  return InitializeShared(std::move(gfx), std::move(vertex_manager), std::move(perf_query),
-                          std::move(bounding_box));
+  if (!InitializeShared(std::move(gfx), std::move(vertex_manager), std::move(perf_query),
+                        std::move(bounding_box)))
+  {
+    return false;
+  }
+  // Brawl Online: the pipelines the boot compiled, kept now rather than at a shutdown an Android
+  // game may never reach (ObjectCache::SavePipelineCacheIfChanged).
+  g_object_cache->SavePipelineCacheIfChanged();
+  return true;
 }
 
 void VideoBackend::Shutdown()

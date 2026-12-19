@@ -58,6 +58,13 @@ public:
   // Returns false if interrupted.
   bool WaitUntilCompletion(const std::function<void(size_t, size_t)>& progress_callback);
 
+  // Brawl Online (Android): the screen went away while a boot waited for its shaders (the
+  // player pressed Home during "Compiling shaders"). Android's main thread waits for the boot
+  // before it lets the surface go (MainAndroid.cpp SurfaceDestroyed), and a wait over 5 s is an
+  // "isn't responding" box (bug 832's boot took 13-15 s): the boot's wait stops, and the shaders
+  // still queued keep compiling in the background. Cleared as each boot starts (SetIsBooting).
+  static void StopBootWait(bool stop);
+
   // Needed because of calling virtual methods in shutdown procedure.
   bool StartWorkerThreads(u32 num_worker_threads);
   bool ResizeWorkerThreads(u32 num_worker_threads);

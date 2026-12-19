@@ -91,10 +91,16 @@
             android:theme="@style/Theme.Dolphin.Main"
             android:label="@string/cheats"/>
 
+        <!-- Brawl Online: opened in the turn of the screen beneath it ("behind": the app's DolphinPlayActivity turns
+             first), not upright first. Opened upright, it turned itself in onCreate and Android recreated it at once;
+             the recreated screen's surfaceDestroyed waits for the boot (MainAndroid.cpp), 13-15 s with Compile
+             Shaders Before Starting on a Mali phone: "not responding" at every start (bug 832). onCreate still sets
+             the Screen Orientation setting's turn. -->
         <activity
             android:name=".activities.EmulationActivity"
             android:exported="false"
             android:theme="@style/Theme.Dolphin.Main"
+            android:screenOrientation="behind"
             android:preferMinimalPostProcessing="true"/>
 
         <activity

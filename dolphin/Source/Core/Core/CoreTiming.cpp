@@ -36,8 +36,107 @@
 #include "VideoCommon/VideoConfig.h"
 #include "VideoCommon/VideoEvents.h"
 
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
+
 namespace CoreTiming
 {
+#ifdef __ANDROID__
+namespace
+{
+// Brawl Online (Android): Android's performance hints (ADPF, APerformanceHint, Android 13+). Each
+// frame the CPU thread tells Android how long its work took against a target, so the phone sets
+// its CPU clocks for the frames ahead from the game's own timing instead of guessing from load
+// averages: fewer slow frames, rollback re-runs done sooner. Looked up at run time (the app runs
+// on Android 11 too); without it nothing changes.
+class FrameHint
+{
+public:
+  // The frame's work is done: from the last wait's end to now.
+  void WorkEnded(TimePoint now)
+  {
+    if (m_work_start != TimePoint{})
+      m_pending += now - m_work_start;
+    m_work_start = {};
+  }
+
+  // The frame's wait ended. A wait of no real length (a pass that did not sleep) adds its work to
+  // the next frame's instead of reporting a frame cut in two.
+  void WaitEnded(TimePoint wait_start, TimePoint now)
+  {
+    m_work_start = now;
+    if (now - wait_start < std::chrono::microseconds(500))
+      return;
+    const s64 ns = std::chrono::duration_cast<std::chrono::nanoseconds>(m_pending).count();
+    m_pending = {};
+    if (ns <= 0 || ns > 1'000'000'000)
+      return;
+    if (APerformanceHintSession* session = Session())
+      m_report(session, ns);
+  }
+
+private:
+  struct APerformanceHintManager;
+  struct APerformanceHintSession;
+  using GetManager = APerformanceHintManager* (*)();
+  using CreateSession = APerformanceHintSession* (*)(APerformanceHintManager*, const int32_t*,
+                                                     size_t, int64_t);
+  using Report = int (*)(APerformanceHintSession*, int64_t);
+  using Close = void (*)(APerformanceHintSession*);
+
+  // The session of the calling thread: a new boot's CPU thread gets its own.
+  APerformanceHintSession* Session()
+  {
+    if (!m_looked_up)
+    {
+      m_looked_up = true;
+      if (void* lib = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL))
+      {
+        m_get_manager = reinterpret_cast<GetManager>(dlsym(lib, "APerformanceHint_getManager"));
+        m_create = reinterpret_cast<CreateSession>(dlsym(lib, "APerformanceHint_createSession"));
+        m_report = reinterpret_cast<Report>(dlsym(lib, "APerformanceHint_reportActualWorkDuration"));
+        m_close = reinterpret_cast<Close>(dlsym(lib, "APerformanceHint_closeSession"));
+      }
+      if (!m_get_manager || !m_create || !m_report || !m_close)
+        INFO_LOG_FMT(COMMON, "Android performance hints: not on this Android");
+    }
+    if (!m_get_manager || !m_create || !m_report || !m_close)
+      return nullptr;
+    const int32_t tid = static_cast<int32_t>(gettid());
+    if (m_session && m_tid == tid)
+      return m_session;
+    if (m_session)
+      m_close(m_session);
+    m_session = nullptr;
+    m_tid = tid;
+    if (APerformanceHintManager* manager = m_get_manager())
+    {
+      // Half a frame of Brawl (1001/60 ms): the clocks then leave the other half free for a
+      // rollback's re-run frames, which come all at once (8-12 ms each on a phone), rather than
+      // dropping to just fit an ordinary frame and making the first frame of a rollback late.
+      m_session = m_create(manager, &tid, 1, 8'341'667);
+      INFO_LOG_FMT(COMMON, "Android performance hints: {}", m_session ? "on" : "refused");
+    }
+    return m_session;
+  }
+
+  TimePoint m_work_start{};
+  Clock::duration m_pending{};
+  bool m_looked_up = false;
+  GetManager m_get_manager = nullptr;
+  CreateSession m_create = nullptr;
+  Report m_report = nullptr;
+  Close m_close = nullptr;
+  APerformanceHintSession* m_session = nullptr;
+  int32_t m_tid = 0;
+};
+
+FrameHint s_frame_hint;  // the CPU thread's alone
+}  // namespace
+#endif
+
 static constexpr int MAX_SLICE_LENGTH = 20000;
 
 static void EmptyTimedCallback(Core::System& system, u64 userdata, s64 cyclesLate)
@@ -782,7 +881,13 @@ bool CoreTimingManager::PaceLoopTop()
     m_loop_top_due = time;
     return true;
   }
+#ifdef __ANDROID__
+  s_frame_hint.WorkEnded(time);
+#endif
   m_loop_top_due = ThrottleSleep(ticks, time, m_paced_sleep_lead && PresentPacingActive());
+#ifdef __ANDROID__
+  s_frame_hint.WaitEnded(time, Clock::now());
+#endif
   Rollback::PresentStats::FrameEndTrace(
       'Z', static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - time)
                                 .count()));
