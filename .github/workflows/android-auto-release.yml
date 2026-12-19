@@ -240,14 +240,25 @@ jobs:
         if: steps.types.outputs.ok == 'true'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
+          UI_FALLBACK: ${{ steps.update.outputs.ui_fallback }}
           REPORT: ${{ runner.temp }}/report.md
         run: |
           rm -rf emissary
-          git push -q -f origin "HEAD:refs/heads/auto/android-$DESKTOP"
-          gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "auto/android-$DESKTOP" \
+          # Merged with the desktop's own version of some pages (update.sh's fallback): their phone layout is missing,
+          # so this build stays a prerelease for a person (android.yml releases only auto/android-* builds by itself).
+          branch="auto/android-$DESKTOP"
+          if [ -n "$UI_FALLBACK" ]; then
+            branch="review/android-$DESKTOP"
+            {
+              echo "- **pushed as $branch: it stays a prerelease** (the phone layout of $UI_FALLBACK to put back,"
+              echo "  then **Android promote**)"
+            } >> "$REPORT"
+          fi
+          git push -q -f origin "HEAD:refs/heads/$branch"
+          gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" \
             -f build=0 -f publish=true -f prerelease=true
           {
-            echo "- pushed auto/android-$DESKTOP ($(git rev-parse --short HEAD)); android.yml started on it: build,"
+            echo "- pushed $branch ($(git rev-parse --short HEAD)); android.yml started on it: build,"
             echo "  emulator test over the newest release, the prerelease android-v$DESKTOP, then Android promote"
             echo "  releases it to every phone and moves main (unless ANDROID_AUTO_RELEASE is off: then run"
             echo "  **Android promote** after trying it on a phone)."
