@@ -557,6 +557,7 @@ bool ObjectCache::LoadPipelineCache()
   if (disk_cache.OpenAndRead(m_pipeline_cache_filename, read_callback) != 1)
     disk_data.clear();
 
+  m_saved_pipeline_cache_size = 0;
   if (!disk_data.empty() && !ValidatePipelineCache(disk_data.data(), disk_data.size()))
   {
     // Don't use this data. In fact, we should delete it to prevent it from being used next time.
@@ -575,7 +576,10 @@ bool ObjectCache::LoadPipelineCache()
   VkResult res =
       vkCreatePipelineCache(g_vulkan_context->GetDevice(), &info, nullptr, &m_pipeline_cache);
   if (res == VK_SUCCESS)
+  {
+    m_saved_pipeline_cache_size = disk_data.size();
     return true;
+  }
 
   // Failed to create pipeline cache, try with it empty.
   LOG_VULKAN_ERROR(res, "vkCreatePipelineCache failed, trying empty cache: ");
@@ -672,17 +676,36 @@ void ObjectCache::SavePipelineCache()
     return;
   }
 
-  // Delete the old cache and re-create.
-  File::Delete(m_pipeline_cache_filename);
-
   // We write a single key of 1, with the entire pipeline cache data.
   // Not ideal, but our disk cache class does not support just writing a single blob
   // of data without specifying a key.
+  // Brawl Online: written beside the old file, then put in its place, so an app killed while it
+  // writes keeps the old cache rather than half a file.
+  const std::string temp_filename = m_pipeline_cache_filename + ".tmp";
+  File::Delete(temp_filename);
   Common::LinearDiskCache<u32, u8> disk_cache;
   PipelineCacheReadIgnoreCallback callback;
-  disk_cache.OpenAndRead(m_pipeline_cache_filename, callback);
+  disk_cache.OpenAndRead(temp_filename, callback);
   disk_cache.Append(1, data.data(), static_cast<u32>(data.size()));
   disk_cache.Close();
+  if (File::Rename(temp_filename, m_pipeline_cache_filename))
+    m_saved_pipeline_cache_size = data.size();
+}
+
+void ObjectCache::SavePipelineCacheIfChanged()
+{
+  if (!g_ActiveConfig.bShaderCache || m_pipeline_cache == VK_NULL_HANDLE)
+    return;
+  size_t data_size = 0;
+  if (vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size,
+                             nullptr) != VK_SUCCESS ||
+      data_size == m_saved_pipeline_cache_size)
+  {
+    return;
+  }
+  INFO_LOG_FMT(VIDEO, "Saving the pipeline cache after boot ({} -> {} bytes)",
+               m_saved_pipeline_cache_size, data_size);
+  SavePipelineCache();
 }
 
 void ObjectCache::ReloadPipelineCache()

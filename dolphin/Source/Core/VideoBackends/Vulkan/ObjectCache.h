@@ -72,6 +72,13 @@ public:
   // Saves the pipeline cache to disk. Call when shutting down.
   void SavePipelineCache();
 
+  // Brawl Online: saves the pipeline cache if the driver's has grown since it was loaded or last
+  // saved. Called once the boot's shaders are compiled (VideoBackend::Initialize): the cache was
+  // saved only at shutdown, and an Android game that is swiped away or killed never shuts down,
+  // so each start compiled every pipeline in the driver again (13-15 s with Compile Shaders
+  // Before Starting on a Mali phone, bug 832).
+  void SavePipelineCacheIfChanged();
+
   // Reload pipeline cache. Call when host config changes.
   void ReloadPipelineCache();
 
@@ -86,6 +93,8 @@ private:
   bool CreatePipelineCache();
   bool LoadPipelineCache();
   bool ValidatePipelineCache(const u8* data, size_t data_length);
+  // The size of the driver's cache data as last loaded or saved (0: none).
+  size_t m_saved_pipeline_cache_size = 0;
   void DestroyPipelineCache();
 
   std::array<VkDescriptorSetLayout, NUM_DESCRIPTOR_SET_LAYOUTS> m_descriptor_set_layouts = {};
