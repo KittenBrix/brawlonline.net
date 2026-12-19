@@ -233,6 +233,13 @@ struct PeerView
   bool via6 = false;
   Clock::time_point rx4{}, rx6{}, path_note_at{}, good4_since{};
   bool hears4 = false, hears6 = false;
+  // How steadily its path notes come over each path (every PATH_NOTE_EVERY from it): the smoothed
+  // distance of each gap between two from PATH_NOTE_EVERY, in ms, and the gaps it is made of. A
+  // path whose packets bunch up and spread out has a large one (SteadyPath, UpdatePaths).
+  Clock::time_point note4_at{}, note6_at{};
+  Clock::time_point path_switched_at{};  // its last switch (UpdatePaths)
+  double note4_dev_ms = -1, note6_dev_ms = -1;
+  u32 note4_gaps = 0, note6_gaps = 0;
   u32 path_switches = 0;
   // It left the session (a "leave" message, silence, or GekkoNet dropped it). In a match of 3-4
   // players the others play on (it is gone from the agreed frame on); otherwise the session ends.
@@ -4147,6 +4154,44 @@ constexpr auto PATH_QUIET = std::chrono::milliseconds(1000);
 constexpr auto PATH_BACK = std::chrono::milliseconds(3000);
 constexpr auto PATH_BACK_MAX = std::chrono::seconds(60);
 
+// The steadier path (Android: BRAWL_ONLINE_STEADY_PATH=1, which the app sets; a desktop picks as
+// before). Both paths working, IPv6 is taken over IPv4 when the peer's notes come over IPv4 less
+// steadily by STEADY_MARGIN_MS (a carrier NAT or a congested IPv4 route bunching packets up: each
+// bunch is a rollback), and IPv4 again once that margin falls under STEADY_KEEP_MS; PATH_BACK's
+// backoff still holds a switch back. The notes' gaps measure the peer-to-us direction, which
+// shares its route with ours on most links; no new message, so a peer of any build is the same.
+constexpr double STEADY_MARGIN_MS = 15;
+constexpr double STEADY_KEEP_MS = 5;
+constexpr u32 STEADY_MIN_GAPS = 20;  // 5 s of notes on each path
+
+bool SteadyPath()
+{
+  static const bool on = [] {
+    const char* v = std::getenv("BRAWL_ONLINE_STEADY_PATH");
+    return v && v[0] == '1';
+  }();
+  return on;
+}
+
+// A path note came over a path at `now`: its gap from the last one, against PATH_NOTE_EVERY.
+void NoteGap(Clock::time_point& last, double& dev_ms, u32& gaps, Clock::time_point now)
+{
+  if (last != Clock::time_point{})
+  {
+    const double gap_ms = std::chrono::duration<double, std::milli>(now - last).count();
+    // A gap of over a second is the path or the peer stopping, not a swing.
+    if (gap_ms < 1000)
+    {
+      const double dev = std::abs(gap_ms - std::chrono::duration<double, std::milli>(
+                                               PATH_NOTE_EVERY)
+                                               .count());
+      dev_ms = dev_ms < 0 ? dev : 0.875 * dev_ms + 0.125 * dev;
+      ++gaps;
+    }
+  }
+  last = now;
+}
+
 // Under s.mutex.
 void UpdatePaths(Clock::time_point now)
 {
@@ -4164,18 +4209,38 @@ void UpdatePaths(Clock::time_point now)
       p.good4_since = now;
     const auto back = std::min<Clock::duration>(
         PATH_BACK * (1u << std::min<u32>(p.path_switches / 2, 5)), PATH_BACK_MAX);
-    if (!p.via6 && !good4 && good6)
+    // IPv6 for its steadiness (SteadyPath): both work, and IPv4's notes swing more by the margin
+    // (less to stay on IPv6 than to move to it).
+    const bool prefer6 = SteadyPath() && good4 && good6 && p.note4_gaps >= STEADY_MIN_GAPS &&
+                         p.note6_gaps >= STEADY_MIN_GAPS &&
+                         p.note4_dev_ms > p.note6_dev_ms +
+                                              (p.via6 ? STEADY_KEEP_MS : STEADY_MARGIN_MS);
+    const bool may_switch = now - p.path_switched_at >= back;
+    if (!p.via6 && good4 && prefer6 && may_switch)
     {
       p.via6 = true;
       ++p.path_switches;
+      p.path_switched_at = now;
+      INFO_LOG_FMT(BRAWLBACK,
+                   "gprb: IPv4 to P{} swings more than IPv6 ({:.0f} ms against {:.0f} ms); its "
+                   "packets go over IPv6",
+                   slot + 1, p.note4_dev_ms, p.note6_dev_ms);
+    }
+    else if (!p.via6 && !good4 && good6)
+    {
+      p.via6 = true;
+      ++p.path_switches;
+      p.path_switched_at = now;
       WARN_LOG_FMT(BRAWLBACK, "gprb: IPv4 to P{} ({}) went quiet; its packets go over IPv6 ({})",
                    slot + 1, p.ip ? EndpointText(*p.ip, p.port) : std::string("?"),
                    EndpointText(*p.ip6, p.port6));
     }
-    else if (p.via6 && good4 && now - p.good4_since >= back)
+    else if (p.via6 && good4 && !prefer6 && now - p.good4_since >= back &&
+             (!SteadyPath() || may_switch))
     {
       p.via6 = false;
       ++p.path_switches;
+      p.path_switched_at = now;
       INFO_LOG_FMT(BRAWLBACK, "gprb: IPv4 to P{} ({}) works both ways again; its packets go over "
                               "IPv4",
                    slot + 1, p.ip ? EndpointText(*p.ip, p.port) : std::string("?"));
@@ -4510,6 +4575,8 @@ void NetThread()
           p.path_note_at = Clock::now();
           p.hears4 = (buf[1] & 1) != 0;
           p.hears6 = (buf[1] & 2) != 0;
+          NoteGap(six ? p.note6_at : p.note4_at, six ? p.note6_dev_ms : p.note4_dev_ms,
+                  six ? p.note6_gaps : p.note4_gaps, p.path_note_at);
         }
         else if (buf[0] == 'Q' && received == 9 && known)
         {
