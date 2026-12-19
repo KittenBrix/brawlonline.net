@@ -13,6 +13,7 @@ import {
   ipc_findReplaysForMatches,
   ipc_getAllFilePaths,
   ipc_initializeFolderTree,
+  ipc_listGames,
   ipc_replayVersionCounts,
   ipc_searchGames,
   ipc_searchPlayers,
@@ -267,6 +268,14 @@ ipc_searchGames.main!.handle(async (options) => {
   const inFolder = await search({ ...options, filters: [] });
   const gameBuilds = [...new Set(inFolder.map((e) => e.header?.meta.gameBuild ?? null))];
   return { files: page.map((e) => e.result), continuation: next, totalCount: all.length, gameBuilds };
+});
+
+// Matches & Replays' lookups (a set's games by match id, one player's games): the kept replays the filters keep, newest
+// first, at most `limit` (1 to 2000), as the desktop's list_games (database_replay_provider.rs) answers from its index.
+ipc_listGames.main!.handle(async ({ filters, limit }) => {
+  const all = await search({ filters, orderBy: { field: "startTime", direction: "desc" } });
+  const most = Math.min(2000, Math.max(1, Math.floor(Number(limit) || 0)));
+  return all.slice(0, most).map((e) => e.result);
 });
 
 ipc_getAllFilePaths.main!.handle(async (options) => (await search(options)).map((e) => e.result.fullPath));

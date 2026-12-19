@@ -22,7 +22,7 @@ import {
   writeRoomRequest,
 } from "../dolphin/room_handoff";
 import { ipc_getGameStageIcons } from "../game_assets/ipc";
-import { ipc_sendBugReport } from "../main/ipc";
+import { ipc_listSystemFonts, ipc_sendBugReport } from "../main/ipc";
 import setupSocialIpc from "../social/setup";
 import setupSpectateIpc from "../spectate/setup";
 import {
@@ -196,6 +196,9 @@ ipc_closeNetplayForSwitch.main!.handle(async () => {
 // A mod's stage icons (game_assets' GameStageIcons, from its card): none until mods are on Android, so the stage
 // pickers show the names, as the desktop does when a card cannot be read.
 ipc_getGameStageIcons.main!.handle(async () => ({ stages: null }));
+// The theme picker's Pick Your Own list: a WebView cannot read the phone's installed fonts by name, so none (the picker
+// shows an empty list, as on a desktop where reading them failed; font_picker.tsx).
+ipc_listSystemFonts.main!.handle(async () => ({ families: [] }));
 
 // The Replays tab (replays.ts).
 import "./replays";

@@ -286,7 +286,7 @@ const DesktopSettingsPage = React.memo(function DesktopSettingsPage({ entries }:
   const isAside = (item: SettingsEntry) => isSettingsAction(item) || item.aside === true;
 
   return (
-    <div className={clsx(styles.window, isMac && styles.mac)}>
+    <div className={clsx(styles.window, isMac && styles.mac, "ppoPageEnter")}>
       <nav className={styles.side} id="settings-view">
         <label className={styles.search}>
           <SearchRoundedIcon />

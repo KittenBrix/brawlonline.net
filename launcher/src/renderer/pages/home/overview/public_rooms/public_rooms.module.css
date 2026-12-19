@@ -629,6 +629,48 @@
   background-color: var(--line-soft);
 }
 
+/* ---- Depth and motion (docs/design/depth-and-motion.md): the rooms are a card over the backdrop, heading and list,
+   and a row lights up under the pointer. ---- */
+.block {
+  border-color: transparent;
+  background-color: var(--card);
+  box-shadow: var(--card-shadow);
+}
+
+.body {
+  border-top: 1px solid var(--line-soft);
+}
+
+.list {
+  padding: 6px;
+}
+
+.row {
+  transition:
+    background-color var(--dur-hover) var(--ease-standard),
+    transform var(--dur-press) var(--ease-standard);
+}
+
+.row:hover,
+.row.hover {
+  background-color: var(--tile-hover);
+}
+
+.row:active,
+.row.pressed {
+  transform: scale(0.99);
+}
+
+.row.own,
+.row.own:hover,
+.row.own:active {
+  background-color: var(--tile);
+}
+
+.list > li.separator {
+  background-color: rgb(255 255 255 / 6%);
+}
+
 /* A phone's width (the Android app at its 200 % default, upright): the title, the code box and Create room no longer
    fit on one line and drew over each other. The row under the title takes its own line, the code box at its start
    and Create room at its end. */

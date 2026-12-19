@@ -87,6 +87,7 @@ export const defaultAppSettings: AppSettings = {
     notificationVolume: 15,
     interfaceZoom: 100,
     themeColor: null,
+    launcherFont: "game",
     discordActivity: true,
     discordShowPlayers: true,
     discordButtons: false,

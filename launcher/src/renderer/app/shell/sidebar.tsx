@@ -17,7 +17,7 @@ import { clsx } from "clsx";
 import log from "electron-log";
 import debounce from "lodash/debounce";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useMatch, useResolvedPath } from "react-router-dom";
+import { Link, useLocation, useMatch, useResolvedPath } from "react-router-dom";
 
 import { ActivateOnlineDialog } from "@/app/header/activate_online_dialog";
 import { BugReportButton } from "@/app/header/bug_report/bug_report_button";
@@ -54,6 +54,7 @@ import { useServices } from "@/services";
 
 import logo from "./images/logo.png";
 import { QueueBox } from "./queue_box";
+import { type EdgeSizes, clampWidth, ResizeEdge } from "./resize_edge";
 import { ShellMessages as Messages } from "./shell.messages";
 import styles from "./sidebar.module.css";
 import { LauncherUpdateRing, SetupRing } from "./update_ring";
@@ -68,6 +69,9 @@ const isMac = window.launcher.bootstrap.isMac;
 type SidebarChoice = "auto" | "open" | "folded";
 const SIDEBAR_KEY = "SIDEBAR";
 const NARROW = "(max-width: 759px)";
+/** The open width, dragged on its right edge (resize_edge.tsx): the width it had before is the least. */
+const SIDEBAR_WIDTH_KEY = "SIDEBAR_WIDTH";
+const SIDEBAR_SIZES: EdgeSizes = { min: 216, max: 360, folded: 61 };
 
 /** The spacer's least height between the pages and the bottom group (sidebar.module.css .spacer). */
 const SPACER_MIN = 12;
@@ -110,121 +114,147 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   // The Android app held sideways: always open, without the fold button.
   const phone = usePhoneLayout();
   const shownVersion = useShownVersion();
-  const sideways = window.launcher?.bootstrap?.isAndroid === true && !phone;
+  const android = window.launcher?.bootstrap?.isAndroid === true;
+  const sideways = android && !phone;
   const folded = !sideways && (choice === "folded" || (choice === "auto" && narrow));
+  const [storedWidth, setWidth] = useLocalStorage(SIDEBAR_WIDTH_KEY, SIDEBAR_SIZES.min);
+  const width = clampWidth(storedWidth, SIDEBAR_SIZES);
   // Folded, the tools are a column: their names show beside them, not over the next one.
   const toolTip = folded ? "right" : undefined;
   const foldLabel = folded ? Messages.openSidebar() : Messages.foldSidebar();
   // On a phone the folded column is wider, its buttons bigger and spread down its height (sidebar.module.css .phone):
   // it is measured for nothing, the tools always a column.
   const fit = useFoldedFit(folded && !phone);
+  const { navRef, indicatorRef } = useNavIndicator(folded);
 
   return (
-    <aside
-      ref={fit.asideRef}
-      className={clsx(styles.side, folded && styles.folded, folded && phone && styles.phone, isMac && styles.mac)}
-      data-testid="sidebar"
-      data-folded={folded ? "" : undefined}
-    >
-      <div ref={fit.topRef} className={styles.top} data-cut={fit.cut ? "" : undefined}>
-        <div ref={fit.innerRef} className={styles.group}>
-          <div className={styles.logoRow} data-window-drag={isMac ? "" : undefined}>
-            {/* The launcher's version under the logo, at its right (the window's corner holds the chat); on a phone, the
-                app's own release (use_shown_version.ts). */}
-            <div className={styles.logoStack}>
-              <LogoButton folded={folded} />
-              <span className={styles.version} data-testid="sidebar-version">
-                {shownVersion}
-              </span>
+    <>
+      <aside
+        ref={fit.asideRef}
+        className={clsx(styles.side, folded && styles.folded, folded && phone && styles.phone, isMac && styles.mac)}
+        style={folded ? undefined : { width }}
+        data-testid="sidebar"
+        data-folded={folded ? "" : undefined}
+      >
+        <div ref={fit.topRef} className={styles.top} data-cut={fit.cut ? "" : undefined}>
+          <div ref={fit.innerRef} className={styles.group}>
+            <div className={styles.logoRow} data-window-drag={isMac ? "" : undefined}>
+              {/* The launcher's version under the logo, at its right (the window's corner holds the chat); on a phone,
+                  the app's own release (use_shown_version.ts). */}
+              <div className={styles.logoStack}>
+                <LogoButton folded={folded} />
+                <span className={styles.version} data-testid="sidebar-version">
+                  {shownVersion}
+                </span>
+              </div>
             </div>
+            <SetupStatus onClick={() => onPlay()} folded={folded} />
+            <nav ref={navRef} className={styles.nav} data-indicator="">
+              <span ref={indicatorRef} className={styles.indicator} aria-hidden="true" />
+              {items.map((item) => (
+                <NavLink key={item.subpath} item={item} folded={folded} />
+              ))}
+              {tournamentsUrl && (
+                <Tooltip title={folded ? HeaderMessages.tournaments() : ""} placement="right" disableInteractive={true}>
+                  <a
+                    className={clsx(styles.navItem, styles.trophy)}
+                    href={tournamentsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={folded ? HeaderMessages.tournaments() : undefined}
+                  >
+                    <EmojiEventsRoundedIcon className={styles.navIcon} />
+                    {!folded && <span className={styles.navLabel}>{HeaderMessages.tournaments()}</span>}
+                  </a>
+                </Tooltip>
+              )}
+            </nav>
           </div>
-          <SetupStatus onClick={() => onPlay()} folded={folded} />
-          <nav className={styles.nav}>
-            {items.map((item) => (
-              <NavLink key={item.subpath} item={item} folded={folded} />
-            ))}
-            {tournamentsUrl && (
-              <Tooltip title={folded ? HeaderMessages.tournaments() : ""} placement="right" disableInteractive={true}>
-                <a
-                  className={clsx(styles.navItem, styles.trophy)}
-                  href={tournamentsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={folded ? HeaderMessages.tournaments() : undefined}
-                >
-                  <EmojiEventsRoundedIcon className={styles.navIcon} />
-                  {!folded && <span className={styles.navLabel}>{HeaderMessages.tournaments()}</span>}
-                </a>
-              </Tooltip>
-            )}
-          </nav>
         </div>
-      </div>
-      <div className={styles.spacer} data-window-drag={isMac ? "" : undefined} />
-      <div ref={fit.bottomRef} className={styles.group}>
-        {/* The fold arrows: at the bottom, over the search and the player's card (Sarah's board). */}
-        {!sideways && (
-          <div className={styles.foldRow}>
-            {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
-              mouse leave and stayed on the screen with the new label (Sarah's board). */}
-            <Tooltip
-              key={folded ? "folded" : "open"}
-              title={foldLabel}
-              placement={folded ? "right" : "top"}
-              disableInteractive={true}
-            >
-              <IconButton
-                size="small"
-                className={styles.foldButton}
-                aria-label={foldLabel}
-                aria-expanded={!folded}
-                data-testid={folded ? "sidebar-open" : "sidebar-fold"}
-                onClick={() => setChoice(folded ? "open" : "folded")}
+        <div className={styles.spacer} data-window-drag={isMac ? "" : undefined} />
+        <div ref={fit.bottomRef} className={styles.group}>
+          {/* The fold arrows: at the bottom, over the search and the player's card (Sarah's board). */}
+          {!sideways && (
+            <div className={styles.foldRow}>
+              {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
+                mouse leave and stayed on the screen with the new label (Sarah's board). */}
+              <Tooltip
+                key={folded ? "folded" : "open"}
+                title={foldLabel}
+                placement={folded ? "right" : "top"}
+                disableInteractive={true}
               >
-                {folded ? (
-                  <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
-                ) : (
-                  <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
-                )}
+                <IconButton
+                  size="small"
+                  className={styles.foldButton}
+                  aria-label={foldLabel}
+                  aria-expanded={!folded}
+                  data-testid={folded ? "sidebar-open" : "sidebar-fold"}
+                  onClick={() => setChoice(folded ? "open" : "folded")}
+                >
+                  {folded ? (
+                    <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
+                  ) : (
+                    <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
+                  )}
+                </IconButton>
+              </Tooltip>
+            </div>
+          )}
+          <QueueBox folded={folded} />
+          {currentUser ? (
+            <UserMenu user={currentUser} handleError={showError} variant={folded ? "folded" : "sidebar"} />
+          ) : folded ? (
+            <Tooltip title={HeaderMessages.logIn()} placement="right" disableInteractive={true}>
+              <IconButton className={styles.logInIcon} aria-label={HeaderMessages.logIn()} onClick={openLogin}>
+                <LoginRoundedIcon />
               </IconButton>
             </Tooltip>
-          </div>
-        )}
-        <QueueBox folded={folded} />
-        {currentUser ? (
-          <UserMenu user={currentUser} handleError={showError} variant={folded ? "folded" : "sidebar"} />
-        ) : folded ? (
-          <Tooltip title={HeaderMessages.logIn()} placement="right" disableInteractive={true}>
-            <IconButton className={styles.logInIcon} aria-label={HeaderMessages.logIn()} onClick={openLogin}>
-              <LoginRoundedIcon />
-            </IconButton>
-          </Tooltip>
-        ) : (
-          <Button className={styles.logIn} variant="contained" onClick={openLogin}>
-            {HeaderMessages.logIn()}
-          </Button>
-        )}
-        {fit.menu ? (
-          <ToolsMenu openSettings={() => openSettings()} />
-        ) : (
-          <div className={styles.tools}>
-            <Tools placement={toolTip} openSettings={() => openSettings()} />
-          </div>
-        )}
-      </div>
-      <StartGameOfflineDialog
-        open={startGameOpen}
-        onCancel={() => setStartGameOpen(false)}
-        onPlayOffline={() => onPlay(true)}
-      />
-      <ActivateOnlineDialog
-        open={activateOnlineOpen}
-        onClose={() => setActivateOnlineOpen(false)}
-        onSubmit={() => onPlay()}
-      />
-      {/* The strip by the window buttons (sidebar.module.css .mac). */}
-      <WindowDragStrip height={34} />
-    </aside>
+          ) : (
+            <Button className={styles.logIn} variant="contained" onClick={openLogin}>
+              {HeaderMessages.logIn()}
+            </Button>
+          )}
+          {fit.menu ? (
+            <ToolsMenu openSettings={() => openSettings()} />
+          ) : (
+            <div className={styles.tools}>
+              <Tools placement={toolTip} openSettings={() => openSettings()} />
+            </div>
+          )}
+        </div>
+        <StartGameOfflineDialog
+          open={startGameOpen}
+          onCancel={() => setStartGameOpen(false)}
+          onPlayOffline={() => onPlay(true)}
+        />
+        <ActivateOnlineDialog
+          open={activateOnlineOpen}
+          onClose={() => setActivateOnlineOpen(false)}
+          onSubmit={() => onPlay()}
+        />
+        {/* The strip by the window buttons (sidebar.module.css .mac). */}
+        <WindowDragStrip height={34} />
+      </aside>
+      {/* None in the Android app: a finger on the column's edge would drag it instead of scrolling the page beside it. */}
+      {!android && (
+        <ResizeEdge
+          side="left"
+          width={width}
+          folded={folded}
+          sizes={SIDEBAR_SIZES}
+          testId="sidebar-edge"
+          onChange={(next) => {
+            if (next === null) {
+              setChoice("folded");
+            } else {
+              setChoice("open");
+              setWidth(next);
+            }
+          }}
+        />
+      )}
+    </>
   );
 };
 
@@ -539,10 +569,10 @@ const LogoButton = ({ folded }: { folded: boolean }) => {
         className={clsx(styles.logo, folded && styles.logoIcon)}
         onClick={check}
         disabled={checking}
-        aria-label={folded ? PRODUCT_NAME : undefined}
+        aria-label={PRODUCT_NAME}
         data-testid="sidebar-logo"
       >
-        {folded ? <img src={logo} alt="" width={32} height={32} draggable={false} /> : PRODUCT_NAME}
+        {folded ? <img src={logo} alt="" width={32} height={32} draggable={false} /> : <Wordmark />}
       </ButtonBase>
     </Tooltip>
   );
@@ -563,3 +593,47 @@ const SoundsToggle = ({ placement }: { placement?: "right" }) => {
     </Tooltip>
   );
 };
+
+/** The product name as the logo: Brawl's title letters on a slanted box in the theme's colour (sidebar.module.css). */
+const Wordmark = () => (
+  <span className={styles.wordmark} aria-hidden="true">
+    {PRODUCT_NAME}
+  </span>
+);
+
+/**
+ * The current page's highlight is one plate that slides to the page you open (and follows the sidebar folding),
+ * instead of jumping from one row to the next.
+ */
+function useNavIndicator(folded: boolean) {
+  const navRef = useRef<HTMLElement>(null);
+  const indicatorRef = useRef<HTMLSpanElement>(null);
+  const { pathname } = useLocation();
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const plate = indicatorRef.current;
+    if (!nav || !plate) {
+      return;
+    }
+    const place = (animate: boolean) => {
+      const on = nav.querySelector<HTMLElement>("[aria-current=page]");
+      if (!on) {
+        plate.style.opacity = "0";
+        placed.current = false;
+        return;
+      }
+      plate.style.transition = animate && placed.current ? "" : "none";
+      plate.style.opacity = "1";
+      plate.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+      plate.style.width = `${on.offsetWidth}px`;
+      plate.style.height = `${on.offsetHeight}px`;
+      placed.current = true;
+    };
+    place(true);
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(() => place(false)) : null;
+    resize?.observe(nav);
+    return () => resize?.disconnect();
+  }, [pathname, folded]);
+  return { navRef, indicatorRef };
+}

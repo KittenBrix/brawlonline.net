@@ -291,6 +291,12 @@
   text-overflow: ellipsis;
 }
 
+/* Depth (docs/design/depth-and-motion.md): the Play buttons and the rank sit in a card over the backdrop. */
+.panel {
+  background-color: var(--card);
+  box-shadow: var(--card-shadow);
+}
+
 /* A phone's width (the Android app at its 200 % default, upright): Launch went past the window's edge. The title and
    players in game keep the first line; Launch (and EmissaryRecomp's version under it) and Project Punch the next. */
 @media (width <= 640px) {

@@ -35,12 +35,16 @@ import {
   useOfflineGameCount,
   useOfflineGamesShown,
 } from "./rail_slot";
+import { type EdgeSizes, clampWidth, ResizeEdge } from "./resize_edge";
 import { ShellMessages as Messages } from "./shell.messages";
 import { WindowDragStrip } from "./window_drag_strip";
 
 /** The player's choice, remembered on this computer: `auto` folds the rail in a narrow window. */
 type RailChoice = "auto" | "open" | "folded";
 const RAIL_KEY = "PLAYERS_RAIL";
+/** The open width, dragged on its left edge (resize_edge.tsx): the width it had before is the least. */
+const RAIL_WIDTH_KEY = "PLAYERS_RAIL_WIDTH";
+const RAIL_SIZES: EdgeSizes = { min: 272, max: 480, folded: 60 };
 
 /** Narrower than this, the rail folds by itself (until the player opens it). */
 const NARROW = "(max-width: 1149px)";
@@ -59,6 +63,27 @@ export const PlayersRail = React.memo(function PlayersRail() {
   const phone = usePhoneLayout();
   const [phoneOpen, setPhoneOpen] = useState(false);
   const dockSlot = useDockSlot();
+  const [storedWidth, setWidth] = useLocalStorage(RAIL_WIDTH_KEY, RAIL_SIZES.min);
+  const width = clampWidth(storedWidth, RAIL_SIZES);
+  // Before the rail in both its forms, so a drag goes on when the rail folds or opens under it. None in the Android app:
+  // a finger on the folded rail's edge would drag it instead of scrolling the page beside it.
+  const edge = window.launcher?.bootstrap?.isAndroid ? null : (
+    <ResizeEdge
+      side="right"
+      width={width}
+      folded={folded}
+      sizes={RAIL_SIZES}
+      testId="rail-edge"
+      onChange={(next) => {
+        if (next === null) {
+          setChoice("folded");
+        } else {
+          setChoice("open");
+          setWidth(next);
+        }
+      }}
+    />
+  );
   // The global chat under the list (docs/design/global-chat.md), once the social stream is set up.
   const chatOn = useSocial((s) => s.state.status !== "off");
   const open = () => (phone ? setPhoneOpen(true) : setChoice("open"));
@@ -113,31 +138,37 @@ export const PlayersRail = React.memo(function PlayersRail() {
   }
   if (folded) {
     return (
-      <FoldedRail onOpen={() => setChoice("open")} onOpenFriends={() => openOn("friends")} onOpenChat={openChat} />
+      <>
+        {edge}
+        <FoldedRail onOpen={() => setChoice("open")} onOpenFriends={() => openOn("friends")} onOpenChat={openChat} />
+      </>
     );
   }
   return (
-    <aside className={styles.rail} data-testid="players-rail">
-      <OnlinePlayers
-        className={styles.block}
-        trailing={
-          <Tooltip title={Messages.hidePlayers()} placement="top" disableInteractive={true}>
-            <IconButton
-              size="small"
-              className={styles.foldButton}
-              aria-label={Messages.hidePlayers()}
-              data-testid="rail-fold"
-              onClick={() => setChoice("folded")}
-            >
-              <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        }
-      />
-      {chatOn && <GlobalChat />}
-      {/* Over the top of the tabs, above their names; the icons start lower. */}
-      <WindowDragStrip height={12} />
-    </aside>
+    <>
+      {edge}
+      <aside className={styles.rail} style={{ width }} data-testid="players-rail">
+        <OnlinePlayers
+          className={styles.block}
+          trailing={
+            <Tooltip title={Messages.hidePlayers()} placement="top" disableInteractive={true}>
+              <IconButton
+                size="small"
+                className={styles.foldButton}
+                aria-label={Messages.hidePlayers()}
+                data-testid="rail-fold"
+                onClick={() => setChoice("folded")}
+              >
+                <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          }
+        />
+        {chatOn && <GlobalChat />}
+        {/* Over the top of the tabs, above their names; the icons start lower. */}
+        <WindowDragStrip height={12} />
+      </aside>
+    </>
   );
 });
 
@@ -165,7 +196,13 @@ const FoldedRail = ({
   // list with their names under their pictures, and the Mods button at the bottom (the games list over the page).
   const android = window.launcher?.bootstrap?.isAndroid === true;
   const friends = friendsOnline.map((p) => (
-    <FriendPicture key={p.uid} player={p} live={streaming.has(p.uid)} named={android} onClick={() => openTab(p.uid, true)} />
+    <FriendPicture
+      key={p.uid}
+      player={p}
+      live={streaming.has(p.uid)}
+      named={android}
+      onClick={() => openTab(p.uid, true)}
+    />
   ));
   return (
     <aside className={clsx(styles.folded, android && styles.foldedAndroid)} data-testid="players-rail-folded">

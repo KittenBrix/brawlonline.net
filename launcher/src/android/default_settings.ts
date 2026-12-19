@@ -69,6 +69,7 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       // Twice the desktop's size: at 100 % a phone's text is too small to read (viewport.ts).
       interfaceZoom: 200,
       themeColor: null,
+      launcherFont: "game",
       discordActivity: false,
       discordShowPlayers: false,
       discordButtons: false,
