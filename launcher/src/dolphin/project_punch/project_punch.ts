@@ -67,6 +67,8 @@ type Manifest = {
   bootsToTraining: boolean;
   sourceSize: number;
   installedAt: string;
+  /** The desktop's training pack ("tmm", P+ Training Mode Mod, desktop 0.2.63); none on the phone's Project Punch card. */
+  pack?: "tmm";
 };
 
 export class ProjectPunchError extends Error {}
@@ -386,6 +388,8 @@ export class ProjectPunch {
       installed: installed
         ? {
             version: installed.version,
+            // The phone still installs Project Punch: null, as the desktop says of a card an older launcher made.
+            pack: installed.pack ?? null,
             cardBytes,
             pplusRelease: installed.pplusRelease,
             bootsToTraining: installed.bootsToTraining,
