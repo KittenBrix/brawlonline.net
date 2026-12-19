@@ -5,6 +5,7 @@ import { DEFAULT_INPUT_DISPLAY } from "@common/input_display";
 import { DEFAULT_QUICK_CHAT } from "@common/quick_chat";
 
 import type { AppSettings } from "../settings/types";
+import { desktopDefaultSettings } from "./desktop_defaults";
 
 export function androidDefaultSettings(paths: { replays: string; disc?: string }): AppSettings {
   return {
@@ -13,6 +14,8 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       list: [],
     },
     settings: {
+      // The desktop's defaults first, so a setting it adds has one here too (desktop_defaults.ts).
+      ...desktopDefaultSettings,
       // The disc SetupActivity imported (its extracted files): the launcher's "has a disc".
       isoPath: paths.disc || null,
       rootSlpPath: paths.replays,
@@ -75,7 +78,7 @@ export function androidDefaultSettings(paths: { replays: string; disc?: string }
       discordShowPlayers: false,
       discordButtons: false,
     },
-  } as AppSettings;
+  };
 }
 
 /** `stored` (the app's saved changes: root keys, and `settings`) over the defaults. */

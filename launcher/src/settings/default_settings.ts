@@ -7,6 +7,7 @@ import log from "electron-log";
 import fs from "fs";
 import path from "path";
 
+import { desktopDefaultSettings } from "../android/desktop_defaults";
 import type { AppSettings } from "./types";
 
 function getDefaultRootSlpPath(): string {
@@ -37,6 +38,8 @@ export const defaultAppSettings: AppSettings = {
     list: [],
   },
   settings: {
+    // The desktop's defaults first, so a setting it adds has one here too (android/desktop_defaults.ts).
+    ...desktopDefaultSettings,
     isoPath: null,
     rootSlpPath: getDefaultRootSlpPath(),
     enableNetplayReplays: true,
