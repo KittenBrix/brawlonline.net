@@ -162,6 +162,20 @@ fn apply_env(user_data: &Path, env: &[(String, String)]) -> std::io::Result<()> 
     std::fs::write(user_data.join("launch.env"), lines)
 }
 
+/// Every game run writes a log folder (up to ~100 MB each): the newest `keep` stay.
+fn prune_run_logs(logs: &Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(logs) else { return };
+    let mut runs: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+        .collect();
+    runs.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, dir) in runs.into_iter().skip(keep) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 struct Engine;
 
 impl InAppEngine for Engine {
@@ -175,6 +189,7 @@ impl InAppEngine for Engine {
         let user_data = root.join("UserData");
         std::fs::create_dir_all(&user_data).map_err(|e| format!("{}: {e}", user_data.display()))?;
         point_engine_data(&user_data).map_err(|e| format!("the engine's data folder: {e}"))?;
+        prune_run_logs(&user_data.join("Logs"), 5);
         apply_env(&user_data, env).map_err(|e| format!("launch.env: {e}"))?;
         // No touch controls in a replay or a spectated game, as on Android: nothing is played.
         let touch = !env.iter().any(|(name, _)| name == "BRAWL_ONLINE_REPLAY_COMM");
