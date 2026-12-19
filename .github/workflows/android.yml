@@ -464,7 +464,18 @@ jobs:
             sleep 45
             adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -2
             if crashed "$1"; then echo "::error::$1: the app crashed"; fail=1
-            elif ! adb shell pidof "$PKG" >/dev/null; then echo "::error::$1: the app is not running"; fail=1
+            elif ! adb shell pidof "$PKG" >/dev/null; then
+              # The emulator's Google Play services restart soon after boot, and Android kills the app with them (its
+              # WebView uses their font provider): "Killing ...: depends on provider ... in dying proc com.google..."
+              # (0.2.62's first start). That is the emulator, not the app: it is started once more.
+              if grep -qE "Killing [0-9]+:$PKG/.*in dying proc com\.google\.android\.gms" "logcat-$1.txt" && [ "${2:-}" != again ]; then
+                echo "$1: killed with the emulator's Google Play services, not by itself: started again"
+                adb logcat -c
+                start
+                check "$1" again
+                return
+              fi
+              echo "::error::$1: the app is not running"; fail=1
             else echo "$1: running, no crash"; fi
           }
           if [ -f prev.apk ]; then
