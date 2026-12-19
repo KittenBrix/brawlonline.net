@@ -23,6 +23,7 @@
 		8824E98B1D8F5F04A59DED9A /* EmissaryBridgeSimulator.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */; };
 		9549A98DA23B9D7F2948BD44 /* GameController.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 76F351501F2F29CD83343E75 /* GameController.framework */; };
 		9F1ED2C19FED2EB26F616D2D /* CoreHaptics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 68CA2C289F44E79799344B57 /* CoreHaptics.framework */; };
+		A48BE6F7BABA6DE4E2F9463C /* FilePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B423BA1FBCD66D5A6F74E0A0 /* FilePicker.swift */; };
 		A749C2C35A9E46740BD96085 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 134D0E2358F65E9072051E4A /* QuartzCore.framework */; };
 		B5BE5B57B9D4463570F29BA0 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 555F19885597953495D87515 /* MetalKit.framework */; };
 		BE4A99E50D9BF233A77F51FB /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BF8C0763A8EAB0CDA28FAB32 /* UIKit.framework */; };
@@ -96,6 +97,7 @@
 		A4FC6495D2795DB9F9CDF394 /* interface_zoom.rs */ = {isa = PBXFileReference; path = interface_zoom.rs; sourceTree = "<group>"; };
 		AF268C784437556334AA8F23 /* shell_ops.rs */ = {isa = PBXFileReference; path = shell_ops.rs; sourceTree = "<group>"; };
 		B155B070C13B53795B01ADEA /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		B423BA1FBCD66D5A6F74E0A0 /* FilePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePicker.swift; sourceTree = "<group>"; };
 		BEDB287F4BFFAACEE172922F /* shell.rs */ = {isa = PBXFileReference; path = shell.rs; sourceTree = "<group>"; };
 		BF8C0763A8EAB0CDA28FAB32 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		C37054E69F4DFB6B1835286F /* art.rs */ = {isa = PBXFileReference; path = art.rs; sourceTree = "<group>"; };
@@ -205,6 +207,7 @@
 				F6B72FCD3F59670FA56F69B1 /* EmissaryBridge.h */,
 				1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */,
 				5C8CBDB1BBF9FF75799F593B /* EmissaryGlue.swift */,
+				B423BA1FBCD66D5A6F74E0A0 /* FilePicker.swift */,
 				52007327000144E84A41A387 /* main.mm */,
 				9560A1AA29D39D380B8D2485 /* TouchControls.swift */,
 				9D474587E8498F18932AACCB /* bindings */,
@@ -345,18 +348,18 @@
 			path = ../../src;
 			sourceTree = "<group>";
 		};
-		"TEMP_78EC5683-7405-4067-9EE1-2B048F134741" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_8D4B8BB2-F8E9-4F3A-A2BF-A95D5BCC3F53" /* arm64 */ = {
+		"TEMP_D8ABFA00-4527-4704-8BD4-C5C5DF6B14CF" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_E91E5CE8-C059-47B4-9078-6909D51D5281" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -474,6 +477,7 @@
 			files = (
 				8824E98B1D8F5F04A59DED9A /* EmissaryBridgeSimulator.c in Sources */,
 				709426E325DC653695DE24E3 /* EmissaryGlue.swift in Sources */,
+				A48BE6F7BABA6DE4E2F9463C /* FilePicker.swift in Sources */,
 				6C492D0E03626EEF0CC835FC /* TouchControls.swift in Sources */,
 				FA388D453489189970E81986 /* main.mm in Sources */,
 			);
