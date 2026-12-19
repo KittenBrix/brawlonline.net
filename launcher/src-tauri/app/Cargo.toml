@@ -10,6 +10,13 @@ publish.workspace = true
 name = "brawl-online"
 path = "src/main.rs"
 
+# iOS: Tauri's mobile build links the app as a library and starts it through `start_app`
+# (main.rs `mobile_run`). The same file as the program, so the desktop's layout is unchanged.
+[lib]
+name = "brawl_online_launcher_lib"
+path = "src/main.rs"
+crate-type = ["staticlib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2.5", features = [] }
 
@@ -98,7 +105,7 @@ windows = { version = "0.62", features = [
 ] }
 
 # The system's file dialog (src/dialog.rs), where Windows' own is not used.
-[target.'cfg(not(windows))'.dependencies]
+[target.'cfg(not(any(windows, target_os = "ios")))'.dependencies]
 rfd = "0.15"
 
 # The shell's calls on macOS (src/host/shell_ops.rs): NSWorkspace and NSFileManager; and what
@@ -134,6 +141,12 @@ objc2-app-kit = { version = "0.3", features = [
     "NSWorkspace",
     "block2",
 ] }
+
+# iOS: UIKit through the Objective-C runtime (src/host/shell_ops.rs), in the versions tauri's own
+# layers use.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSString", "NSURL"] }
 
 # The window's icon is read from a .png there.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

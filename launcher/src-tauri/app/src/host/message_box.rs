@@ -197,7 +197,13 @@ fn show(plan: &DialogPlan, owner: Option<isize>) -> u32 {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "ios")]
+fn show(plan: &DialogPlan, _owner: Option<isize>) -> u32 {
+    log::warn!("iOS: message box not shown yet: {}", plan.title);
+    plan.cancel_id
+}
+
+#[cfg(not(any(windows, target_os = "ios")))]
 fn show(plan: &DialogPlan, _owner: Option<isize>) -> u32 {
     // Other systems: rfd's dialog has up to three buttons named by a fixed set, so the labels are put
     // on Ok/Cancel in order; the answer is the index of the one pressed.

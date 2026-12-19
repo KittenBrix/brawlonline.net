@@ -278,7 +278,7 @@ fn create_main(app: &AppHandle, host: &Arc<Host>, settings: &crate::host::AppSet
         });
     // The menu bar of Windows and Linux belongs to the window (hidden until Alt); the macOS one is
     // the app's (main.rs).
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(desktop, not(target_os = "macos")))]
     {
         builder = builder.menu(crate::menu::build(app, host)?);
     }
@@ -296,12 +296,12 @@ fn create_main(app: &AppHandle, host: &Arc<Host>, settings: &crate::host::AppSet
     {
         builder = builder.with_environment(crate::webview_windows::environment(host, settings)?);
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     if let Some(icon) = window_icon(host) {
         builder = builder.icon(icon)?;
     }
     let window = builder.build().context("the main window")?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(desktop, not(target_os = "macos")))]
     {
         // Hidden until Alt.
         let _ = window.hide_menu();
@@ -355,7 +355,7 @@ fn create_main(app: &AppHandle, host: &Arc<Host>, settings: &crate::host::AppSet
 /// The window icon on Linux (assets/icon.png; Windows has the .ico's own
 /// sizes, set in webview_windows.rs; macOS uses the bundle's icon). None where the assets aren't
 /// next to the build.
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
 pub fn window_icon(host: &Host) -> Option<tauri::image::Image<'static>> {
     let bytes = std::fs::read(host.env.assets_dir.join("icon.png")).ok()?;
     tauri::image::Image::from_bytes(&bytes).ok()
@@ -644,7 +644,13 @@ pub fn menu_key(key: crate::menu::PageKey) {
 
 fn ready_to_show(window: &WebviewWindow, host: &Host) {
     // (Minimized and shown: a window that was never shown is not in the taskbar until it is.)
+    #[cfg(desktop)]
     let result = if host.env.start_minimized { window.minimize().and_then(|()| window.show()) } else { window.show() };
+    #[cfg(mobile)]
+    let result = {
+        let _ = host;
+        window.show()
+    };
     if let Err(err) = result {
         log::error!("The main window could not be shown: {err}");
     }
@@ -685,6 +691,7 @@ pub fn restore_and_focus(app: &AppHandle) {
         }
         #[cfg(not(windows))]
         {
+            #[cfg(desktop)]
             if window.is_minimized().unwrap_or(false) {
                 let _ = window.unminimize();
             }

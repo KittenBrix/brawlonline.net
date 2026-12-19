@@ -325,8 +325,19 @@ mod platform {
     }
 }
 
+/// iOS: no system file dialog here yet (the app's own pickers come later): nothing is chosen.
+#[cfg(target_os = "ios")]
+mod platform {
+    use super::{OpenDialogOptions, OpenDialogReturn};
+
+    pub fn show(_options: &OpenDialogOptions) -> OpenDialogReturn {
+        log::warn!("iOS: the open dialog is not available yet");
+        OpenDialogReturn { canceled: true, file_paths: Vec::new() }
+    }
+}
+
 /// macOS: the system's dialog through `rfd` (Linux has returned above, through GTK).
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "ios")))]
 mod platform {
     use super::{OpenDialogOptions, OpenDialogReturn};
     use std::path::Path;

@@ -43,7 +43,25 @@ pub fn system_paths() -> SystemPaths {
     {
         mac::system_paths()
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    // iOS: the app's own container. Only its Library, Documents and tmp can be written, so the
+    // profile goes in Library/Application Support (where the system keeps an app's files and backs
+    // them up) and what a player might want in the Files app in Documents.
+    #[cfg(target_os = "ios")]
+    {
+        let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let documents = home.join("Documents");
+        SystemPaths {
+            app_data: home.join("Library").join("Application Support"),
+            temp: std::env::temp_dir(),
+            desktop: documents.clone(),
+            downloads: documents.clone(),
+            videos: documents.clone(),
+            documents,
+            home,
+            exe: std::env::current_exe().unwrap_or_default(),
+        }
+    }
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     {
         let env = |name: &str| std::env::var(name).ok();
         let read = |path: &str| std::fs::read(path).ok();

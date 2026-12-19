@@ -17,6 +17,7 @@ use serde_json::json;
 use std::sync::Arc;
 #[cfg(target_os = "macos")]
 use tauri::menu::PredefinedMenuItem;
+#[cfg(desktop)]
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, Submenu};
 use tauri::{AppHandle, Manager};
 
@@ -155,10 +156,12 @@ impl PageKey {
 /// The letters that open a menu with Alt held (the `&` of each label in [`build`]).
 pub const MNEMONICS: [char; 3] = ['F', 'V', 'W'];
 
+#[cfg(desktop)]
 fn item(app: &AppHandle, action: Action, label: &str, accelerator: Option<&str>) -> Result<MenuItem<tauri::Wry>> {
     Ok(MenuItem::with_id(app, action.id(), label, true, accelerator)?)
 }
 
+#[cfg(desktop)]
 fn always_on_top(app: &AppHandle, host: &Host) -> Result<CheckMenuItem<tauri::Wry>> {
     Ok(CheckMenuItem::with_id(
         app,
@@ -171,7 +174,7 @@ fn always_on_top(app: &AppHandle, host: &Host) -> Result<CheckMenuItem<tauri::Wr
 }
 
 /// The menu bar of the main window on Windows and Linux.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 pub fn build(app: &AppHandle, host: &Arc<Host>) -> Result<Menu<tauri::Wry>> {
     let file = Submenu::with_items(
         app,
@@ -322,6 +325,7 @@ pub fn run(app: &AppHandle, host: &Arc<Host>, action: Action) {
             }
         }
         Action::ToggleFullScreen => {
+            #[cfg(desktop)]
             if let Some(main) = main {
                 let _ = main.set_fullscreen(!main.is_fullscreen().unwrap_or(false));
             }
@@ -342,12 +346,16 @@ pub fn run(app: &AppHandle, host: &Arc<Host>, action: Action) {
         }
         Action::AlwaysOnTopForStreams => {
             // The menu has already ticked or cleared the item: follow it (and tick it for a key).
+            #[cfg(desktop)]
             let item = main
                 .as_ref()
                 .and_then(|main| main.menu())
                 .or_else(|| app.menu())
                 .and_then(|menu| find_check_item(&menu, Action::AlwaysOnTopForStreams.id()));
+            #[cfg(desktop)]
             let checked = item.and_then(|item| item.is_checked().ok()).unwrap_or(!host.browser_windows.is_always_on_top());
+            #[cfg(mobile)]
+            let checked = !host.browser_windows.is_always_on_top();
             host.browser_windows.set_always_on_top(app, checked);
         }
         Action::Preferences => {
@@ -370,6 +378,7 @@ pub fn run(app: &AppHandle, host: &Arc<Host>, action: Action) {
     }
 }
 
+#[cfg(desktop)]
 fn find_check_item(menu: &Menu<tauri::Wry>, id: &str) -> Option<CheckMenuItem<tauri::Wry>> {
     for kind in menu.items().ok()? {
         if let Some(submenu) = kind.as_submenu() {

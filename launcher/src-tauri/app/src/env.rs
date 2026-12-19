@@ -91,6 +91,14 @@ impl AppEnv {
         let launcher_dir = env_path("PPO_LAUNCHER_DIR")
             .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")));
         let launcher_dir = std::path::absolute(&launcher_dir).unwrap_or(launcher_dir);
+        // iOS: the page, its bridge and the icons are copied into the app's bundle, beside the
+        // program (gen/apple/project.yml).
+        #[cfg(target_os = "ios")]
+        let (dist, assets_dir) = {
+            let bundle = prepared.app.paths.exe.parent().map(PathBuf::from).unwrap_or_default();
+            (bundle.join("dist"), bundle.join("launcher-assets"))
+        };
+        #[cfg(not(target_os = "ios"))]
         let (dist, assets_dir) = if is_packaged_build() {
             let resources = &prepared.app.paths.resources;
             (resources.join("dist"), resources.join("assets"))
