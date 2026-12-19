@@ -5,7 +5,7 @@ import { desktopDefaultSettings } from "./desktop_defaults";
 
 describe("the phone's default settings", () => {
   it("have every setting the desktop has, the phone's own values over the desktop's", () => {
-    const phone = androidDefaultSettings({ replays: "/replays" }).settings as Record<string, unknown>;
+    const phone = androidDefaultSettings({ replays: "/replays" }).settings as unknown as Record<string, unknown>;
     for (const key of Object.keys(desktopDefaultSettings)) {
       expect(phone, key).toHaveProperty(key);
     }

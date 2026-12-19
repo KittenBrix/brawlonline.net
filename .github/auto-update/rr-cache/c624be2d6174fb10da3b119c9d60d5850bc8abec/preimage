@@ -1,0 +1,209 @@
+import { IsoValidity } from "@common/types";
+import { DolphinLaunchType } from "@dolphin/types";
+import styled from "@emotion/styled";
+import AlbumOutlinedIcon from "@mui/icons-material/AlbumOutlined";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import ErrorIcon from "@mui/icons-material/Error";
+import Help from "@mui/icons-material/Help";
+import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
+<<<<<<<
+import PauseCircleOutlineIcon from "@mui/icons-material/PauseCircleOutline";
+=======
+import PhoneAndroidOutlinedIcon from "@mui/icons-material/PhoneAndroidOutlined";
+>>>>>>>
+import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
+import VolumeUpOutlinedIcon from "@mui/icons-material/VolumeUpOutlined";
+import CircularProgress from "@mui/material/CircularProgress";
+import React from "react";
+
+import { useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
+import { useIsoVerification, useIsoVerificationFraction } from "@/lib/hooks/use_iso_verification";
+<<<<<<<
+import {
+  useBackgroundAudio,
+  useEnableMusic,
+  useHoldToPause,
+  useIsoPath,
+  usePotatoMode,
+} from "@/lib/hooks/use_settings";
+=======
+import { useBackgroundAudio, useEnableMusic, useIsoPath, useMatchMobile, usePotatoMode } from "@/lib/hooks/use_settings";
+>>>>>>>
+
+import { DISC_IMAGE_EXTENSIONS } from "../../quick_start/steps/iso_selection_step/iso_file";
+import { SettingsCreateMessages } from "../create.messages";
+import { DolphinConfigureRow } from "../dolphin_settings/dolphin_settings";
+import { SettingGroup, SettingPath, SettingRow, SettingSegmented, SettingToggle } from "../settings_kit";
+import { GameSettingsMessages as Messages } from "./game_settings.messages";
+import { InputDisplaySetting } from "./input_display_setting";
+import { ModCardStorageSetting } from "./mod_card_storage_setting";
+import { PlayProjectPlusWithSetting } from "./play_project_plus_with_setting";
+
+const renderValidityStatus = (isoValidity: IsoValidity) => {
+  switch (isoValidity) {
+    case IsoValidity.VALID: {
+      return <CheckCircleIcon />;
+    }
+    case IsoValidity.UNKNOWN: {
+      return <Help />;
+    }
+    case IsoValidity.INVALID:
+    case IsoValidity.UNVALIDATED: {
+      return <ErrorIcon />;
+    }
+  }
+};
+
+const renderValidityText = (isoValidity: IsoValidity) => {
+  switch (isoValidity) {
+    case IsoValidity.VALID: {
+      return Messages.valid();
+    }
+    case IsoValidity.UNKNOWN: {
+      return Messages.unknown();
+    }
+    case IsoValidity.INVALID:
+      return Messages.invalid();
+    case IsoValidity.UNVALIDATED: {
+      return Messages.unvalidated();
+    }
+  }
+};
+
+/**
+ * Settings > Game's first group: the disc image, the Game Dolphin's Configure (controllers, graphics), which engine
+ * plays Project+, and what the game shows and plays (Music, Potato Mode, Input Display).
+ */
+export const GameGroup = React.memo(() => {
+  const verifying = useIsoVerification((state) => state.isValidating);
+  const isoValidity = useIsoVerification((state) => state.validity);
+  const [isoPath, setIsoPath] = useIsoPath();
+  const verifyFraction = useIsoVerificationFraction(verifying ? isoPath : null);
+  const [enableMusic, setEnableMusic] = useEnableMusic();
+  const [backgroundAudio, setBackgroundAudio] = useBackgroundAudio();
+  const [potatoMode, setPotatoMode] = usePotatoMode();
+<<<<<<<
+  const [holdToPause, setHoldToPause] = useHoldToPause();
+=======
+  const [matchMobile, setMatchMobile] = useMatchMobile();
+>>>>>>>
+  const netplayDolphinOpen = useDolphinStore((store) => store.netplayOpened);
+  const playbackDolphinOpen = useDolphinStore((store) => store.playbackOpened);
+  const closeDolphin = netplayDolphinOpen ? Messages.closeDolphinToChange() : undefined;
+
+  return (
+    <SettingGroup title={SettingsCreateMessages.game()}>
+      <SettingRow
+        icon={<AlbumOutlinedIcon />}
+        label={Messages.meleeIsoFile()}
+        description={Messages.meleeIsoFileDescription()}
+      >
+        <SettingPath
+          tooltip={netplayDolphinOpen || playbackDolphinOpen ? Messages.closeDolphinToChange() : ""}
+          value={isoPath}
+          onSelect={setIsoPath}
+          placeholder={Messages.noFileSet()}
+          disabled={verifying || netplayDolphinOpen || playbackDolphinOpen}
+          options={{
+            filters: [{ name: "Brawl disc image", extensions: [...DISC_IMAGE_EXTENSIONS] }],
+          }}
+          end={
+            <ValidationContainer className={verifying ? undefined : isoValidity.toLowerCase()}>
+              <span>
+                {verifying
+                  ? verifyFraction !== null
+                    ? `${Messages.verifying()} ${Math.floor(verifyFraction * 100)}%`
+                    : Messages.verifying()
+                  : renderValidityText(isoValidity)}
+              </span>
+              {verifying ? (
+                // The same spinner, filling up as the image is hashed (~25 s the first time).
+                <CircularProgress
+                  size={14}
+                  color="inherit"
+                  {...(verifyFraction !== null ? { variant: "determinate", value: verifyFraction * 100 } : {})}
+                />
+              ) : (
+                renderValidityStatus(isoValidity)
+              )}
+            </ValidationContainer>
+          }
+        />
+      </SettingRow>
+      {/* Controllers are set up here: first after the disc. */}
+      <DolphinConfigureRow dolphinType={DolphinLaunchType.NETPLAY} />
+      <PlayProjectPlusWithSetting disabled={netplayDolphinOpen} />
+      <SettingToggle
+        value={enableMusic}
+        onChange={(checked) => void setEnableMusic(checked)}
+        icon={<MusicNoteOutlinedIcon />}
+        label={Messages.enableMusic()}
+        disabled={netplayDolphinOpen}
+        tooltip={closeDolphin}
+      />
+      {/* A window out of focus: the desktop's; a phone's game in the background is paused. */}
+      {!window.launcher?.bootstrap?.isAndroid && (
+        <SettingToggle
+          value={backgroundAudio}
+          onChange={(checked) => void setBackgroundAudio(checked)}
+          icon={<VolumeUpOutlinedIcon />}
+          label={Messages.backgroundAudio()}
+          disabled={netplayDolphinOpen}
+          tooltip={closeDolphin}
+        />
+      )}
+      <SettingToggle
+        value={potatoMode}
+        onChange={(checked) => void setPotatoMode(checked)}
+        icon={<SpeedOutlinedIcon />}
+        label={Messages.potatoMode()}
+        description={Messages.potatoModeDescription()}
+        disabled={netplayDolphinOpen}
+        tooltip={closeDolphin}
+      />
+      {/* This player's START pauses held 50 frames or on a press, whatever the room's rule (docs/game-code.md). */}
+      <SettingRow icon={<PauseCircleOutlineIcon />} label={Messages.pauseBehavior()} tooltip={closeDolphin}>
+        <SettingSegmented
+          aria-label={Messages.pauseBehavior()}
+          value={holdToPause ? "hold" : "press"}
+          disabled={netplayDolphinOpen}
+          onChange={(next) => void setHoldToPause(next === "hold")}
+          options={[
+            { value: "hold", label: Messages.pauseBehaviorHold() },
+            { value: "press", label: Messages.pauseBehaviorPress() },
+          ]}
+          testId="pause-behavior"
+        />
+      </SettingRow>
+      <InputDisplaySetting />
+      {window.launcher?.bootstrap?.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
+      {/* Changes a running game's next search too (matchmaking-settings.json). */}
+      <SettingToggle
+        value={matchMobile}
+        onChange={(checked) => setMatchMobile(checked)}
+        icon={<PhoneAndroidOutlinedIcon />}
+        label={Messages.matchMobile()}
+        description={Messages.matchMobileDescription()}
+      />
+    </SettingGroup>
+  );
+});
+
+const ValidationContainer = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  text-transform: capitalize;
+  white-space: nowrap;
+  color: var(--off-white);
+  svg {
+    font-size: 15px;
+  }
+  &.invalid {
+    color: ${({ theme }) => theme.palette.error.main};
+  }
+  &.valid {
+    color: ${({ theme }) => theme.palette.success.main};
+  }
+`;
