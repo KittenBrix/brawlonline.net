@@ -243,6 +243,21 @@ bool SwapChain::SelectPresentMode()
                                                   &mode_count, present_modes.data());
   ASSERT(res == VK_SUCCESS);
 
+#ifdef __ANDROID__
+  // Brawl Online (Android): with vsync on, mailbox over FIFO. Both show whole frames at a refresh
+  // (Android never tears), but FIFO queues the frames the game hands over early, each a refresh
+  // more between the controller and the screen (the "buffer stuffing" Android's frame pacing
+  // library is there to avoid), where mailbox shows the newest at the next refresh. The game paces
+  // itself (CoreTiming), so it makes no extra frames for mailbox to drop. Vsync off already picks
+  // mailbox: Android has no immediate mode.
+  if (m_vsync_enabled && Common::Contains(present_modes, VK_PRESENT_MODE_MAILBOX_KHR))
+  {
+    m_present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+    INFO_LOG_FMT(VIDEO, "Present mode: mailbox (vsync on)");
+    return true;
+  }
+#endif
+
   // If vsync is enabled, use VK_PRESENT_MODE_FIFO_KHR.
   // This check should not fail with conforming drivers, as the FIFO present mode is mandated by
   // the specification (VK_KHR_swapchain). In case it isn't though, fall through to any other mode.
