@@ -4772,12 +4772,24 @@ int EngineProfileFrames()
   return read_after_wait ? BrawlOnline::GetEngine().ProfileDelayFrames() : 0;
 }
 
+// A frame more on a profile when this machine plays on mobile data (the Android app sets
+// BRAWL_ONLINE_MOBILE_DATA=1 before the boot, from the network the game is held on: NetworkWatch).
+// A mobile network's round trip jumps by 50-300 ms for a moment where a home connection's stays
+// steady, so the delay picked from the round trip before the game leaves deep rollbacks on every
+// jump; a frame more takes a frame off each. A number of frames the player set stays as set.
+// Read at each game: Dolphin's process outlives a game, and the next may start on another network.
+int MobileDataFrames()
+{
+  const char* v = std::getenv("BRAWL_ONLINE_MOBILE_DATA");
+  return v && v[0] == '1' ? 1 : 0;
+}
+
 int SettingInputDelay(double rtt_ms)
 {
   if (s.net_opts.delay)
     return std::clamp(*s.net_opts.delay, 0, MAX_INPUT_DELAY);
   return std::clamp(ProfileInputDelay(OwnDelayLevel(), GameRoundTrip(rtt_ms)) +
-                        EngineProfileFrames(),
+                        EngineProfileFrames() + MobileDataFrames(),
                     0, MAX_INPUT_DELAY);
 }
 
@@ -5018,9 +5030,11 @@ bool CreateGekko(bool stress, int num_players)
     u32 held = 0;
     ForEachPeer([&](int, const PeerView& p) { held += p.pongs.Held(); });
     const int engine_frames = EngineProfileFrames();
-    const std::string how = s.net_opts.delay ? "set" :
-                            engine_frames    ? fmt::format("auto, {:+} for this engine", engine_frames) :
-                                               "auto";
+    std::string how = s.net_opts.delay ? "set" :
+                      engine_frames    ? fmt::format("auto, {:+} for this engine", engine_frames) :
+                                         "auto";
+    if (!s.net_opts.delay && MobileDataFrames())
+      how += fmt::format(", {:+} for mobile data", MobileDataFrames());
     INFO_LOG_FMT(BRAWLBACK,
                  "gprb: input delay {} ({}, round trip {:.0f} ms, in game {:.0f} ms), controller "
                  "{}, profile {}{}",
