@@ -40,6 +40,7 @@ import type { LeaderboardEntry } from "@/services/backend/types";
 
 import { LeaderboardPageMessages as Messages } from "./leaderboard_page.messages";
 import styles from "./leaderboard_page.module.css";
+import { RankChartButton } from "./rank_chart";
 
 /**
  * A phone held upright (usePhoneLayout): about 350 px for the table. The six columns' fixed widths came to 488 px, so
@@ -194,132 +195,132 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
     // Its names' hover cards and profiles show this game's rank (docs/design/profiles.md §11), not the player's pick.
     <ProfileGameContext.Provider value={game ?? ""}>
       <LeaderboardCompactContext.Provider value={phone || window.launcher?.bootstrap?.isAndroid === true}>
-      <div className={phone ? `${styles.page} ${styles.phone}` : styles.page}>
-        <div className={styles.head}>
-          <div className={styles.titleBlock}>
-            <h1 className={styles.title}>{Messages.leaderboard()}</h1>
-            {/* A mod's leaderboard says whose under the title ("Cobalt 1.34 · 11 ranked players"): beside it, the
+        <div className={phone ? `${styles.page} ${styles.phone}` : styles.page}>
+          <div className={styles.head}>
+            <div className={styles.titleBlock}>
+              <h1 className={styles.title}>{Messages.leaderboard()}</h1>
+              {/* A mod's leaderboard says whose under the title ("Cobalt 1.34 · 11 ranked players"): beside it, the
                 name ran into the All / Friends switch. */}
-            {(game != null || total != null) && (
-              <div className={styles.count} data-testid="leaderboard-subtitle">
-                {game != null && <span className={styles.titleGame}>{gameName}</span>}
-                {game != null && total != null && " · "}
-                {total != null && Messages.rankedPlayers(total)}
+              {(game != null || total != null) && (
+                <div className={styles.count} data-testid="leaderboard-subtitle">
+                  {game != null && <span className={styles.titleGame}>{gameName}</span>}
+                  {game != null && total != null && " · "}
+                  {total != null && Messages.rankedPlayers(total)}
+                </div>
+              )}
+            </div>
+            {myUid && (
+              <div className={styles.seg} role="tablist">
+                {(["all", "friends"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === v}
+                    className={scope === v ? styles.segOn : undefined}
+                    onClick={() => setScope(v)}
+                    data-testid={`leaderboard-${v}`}
+                  >
+                    {v === "all" ? MatchHistoryMessages.all() : SocialMessages.friends()}
+                  </button>
+                ))}
               </div>
             )}
+            <TextField
+              size="small"
+              hiddenLabel={true}
+              value={text}
+              placeholder={Messages.searchPlaceholder()}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && text !== "") {
+                  e.stopPropagation();
+                  setText("");
+                }
+              }}
+              inputProps={{
+                "aria-label": Messages.searchPlaceholder(),
+                "data-testid": "leaderboard-search",
+                maxLength: 64,
+              }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+                endAdornment: (
+                  <InputAdornment position="end" sx={{ width: 28, justifyContent: "center" }}>
+                    {pages.isPrevious ? (
+                      <CircularProgress color="inherit" size={14} />
+                    ) : text !== "" ? (
+                      <IconButton size="small" aria-label={Messages.clearSearch()} onClick={() => setText("")}>
+                        <CloseIcon fontSize="inherit" />
+                      </IconButton>
+                    ) : null}
+                  </InputAdornment>
+                ),
+              }}
+              className={styles.search}
+            />
           </div>
-          {myUid && (
-            <div className={styles.seg} role="tablist">
-              {(["all", "friends"] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  role="tab"
-                  aria-selected={scope === v}
-                  className={scope === v ? styles.segOn : undefined}
-                  onClick={() => setScope(v)}
-                  data-testid={`leaderboard-${v}`}
-                >
-                  {v === "all" ? MatchHistoryMessages.all() : SocialMessages.friends()}
-                </button>
-              ))}
-            </div>
+          {rankedChips.length > 1 && picked && (
+            <GameChipPick
+              chips={rankedChips}
+              picked={picked.item.key}
+              coversUrl={home.library.coversUrl}
+              onPick={setPickedKey}
+            />
           )}
-          <TextField
-            size="small"
-            hiddenLabel={true}
-            value={text}
-            placeholder={Messages.searchPlaceholder()}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && text !== "") {
-                e.stopPropagation();
-                setText("");
-              }
-            }}
-            inputProps={{
-              "aria-label": Messages.searchPlaceholder(),
-              "data-testid": "leaderboard-search",
-              maxLength: 64,
-            }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-              endAdornment: (
-                <InputAdornment position="end" sx={{ width: 28, justifyContent: "center" }}>
-                  {pages.isPrevious ? (
-                    <CircularProgress color="inherit" size={14} />
-                  ) : text !== "" ? (
-                    <IconButton size="small" aria-label={Messages.clearSearch()} onClick={() => setText("")}>
-                      <CloseIcon fontSize="inherit" />
-                    </IconButton>
-                  ) : null}
-                </InputAdornment>
-              ),
-            }}
-            className={styles.search}
-          />
-        </div>
-        {rankedChips.length > 1 && picked && (
-          <GameChipPick
-            chips={rankedChips}
-            picked={picked.item.key}
-            coversUrl={home.library.coversUrl}
-            onPick={setPickedKey}
-          />
-        )}
-        <div className={styles.list} ref={listRef}>
-          <InfiniteScrollContainer
-            onLoadMore={pages.loadMore}
-            hasMore={scope === "all" && pages.hasMore && !pages.error}
-            isLoading={scope === "all" ? pages.isLoading || pages.isLoadingMore : friendsBoard.isLoading}
-            resetKey={`${scope}:${search}`}
-          >
-            {scope === "all" && pages.error && pages.items.length === 0 ? null : (
-              <Table
-                size="small"
-                stickyHeader={true}
-                style={{ opacity: scope === "all" && pages.isPrevious ? 0.5 : 1, transition: "opacity 150ms" }}
-              >
+          <div className={styles.list} ref={listRef}>
+            <InfiniteScrollContainer
+              onLoadMore={pages.loadMore}
+              hasMore={scope === "all" && pages.hasMore && !pages.error}
+              isLoading={scope === "all" ? pages.isLoading || pages.isLoadingMore : friendsBoard.isLoading}
+              resetKey={`${scope}:${search}`}
+            >
+              {scope === "all" && pages.error && pages.items.length === 0 ? null : (
+                <Table
+                  size="small"
+                  stickyHeader={true}
+                  style={{ opacity: scope === "all" && pages.isPrevious ? 0.5 : 1, transition: "opacity 150ms" }}
+                >
+                  <LeaderboardColumns />
+                  <LeaderboardHead game={game} />
+                  <TableBody>
+                    {rows.map((e) => (
+                      <LeaderboardRow
+                        key={e.uid}
+                        entry={e}
+                        isMe={e.uid === myUid}
+                        stuck={e.uid === myUid ? stuck : undefined}
+                      />
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+              {scope === "all" && !pages.isLoading && !pages.error && pages.items.length === 0 && (
+                <Typography variant="body2" color="text.secondary" sx={{ padding: 2 }}>
+                  {search ? Messages.noMatches(search) : Messages.empty()}
+                </Typography>
+              )}
+              {scope === "friends" && friendsShown.shown < friendsRows.length && (
+                <div ref={friendsShown.marker} style={{ height: 1 }} aria-hidden={true} />
+              )}
+              {scope === "all" && <PagedListStatus pages={pages} />}
+            </InfiniteScrollContainer>
+          </div>
+          {me && !meListed && !search && (
+            <div className={styles.me} data-testid="leaderboard-me">
+              <Table size="small">
                 <LeaderboardColumns />
-                <LeaderboardHead />
                 <TableBody>
-                  {rows.map((e) => (
-                    <LeaderboardRow
-                      key={e.uid}
-                      entry={e}
-                      isMe={e.uid === myUid}
-                      stuck={e.uid === myUid ? stuck : undefined}
-                    />
-                  ))}
+                  <LeaderboardRow entry={me} isMe={true} />
                 </TableBody>
               </Table>
-            )}
-            {scope === "all" && !pages.isLoading && !pages.error && pages.items.length === 0 && (
-              <Typography variant="body2" color="text.secondary" sx={{ padding: 2 }}>
-                {search ? Messages.noMatches(search) : Messages.empty()}
-              </Typography>
-            )}
-            {scope === "friends" && friendsShown.shown < friendsRows.length && (
-              <div ref={friendsShown.marker} style={{ height: 1 }} aria-hidden={true} />
-            )}
-            {scope === "all" && <PagedListStatus pages={pages} />}
-          </InfiniteScrollContainer>
+            </div>
+          )}
         </div>
-        {me && !meListed && !search && (
-          <div className={styles.me} data-testid="leaderboard-me">
-            <Table size="small">
-              <LeaderboardColumns />
-              <TableBody>
-                <LeaderboardRow entry={me} isMe={true} />
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </div>
       </LeaderboardCompactContext.Provider>
     </ProfileGameContext.Provider>
   );
@@ -355,7 +356,7 @@ export const LeaderboardColumns = React.memo(function LeaderboardColumns() {
   );
 });
 
-export const LeaderboardHead = React.memo(function LeaderboardHead() {
+export const LeaderboardHead = React.memo(function LeaderboardHead({ game }: { game?: string }) {
   if (React.useContext(LeaderboardCompactContext)) {
     return (
       <TableHead>
@@ -377,7 +378,11 @@ export const LeaderboardHead = React.memo(function LeaderboardHead() {
         <TableCell>
           <span style={positionStyle}>{Messages.position()}</span>
         </TableCell>
-        <TableCell align="center">{Messages.rank()}</TableCell>
+        <TableCell align="center" sx={{ whiteSpace: "nowrap" }}>
+          {Messages.rank()}
+          {/* The cutoffs and how rare each tier is (Sarah's board). */}
+          <RankChartButton game={game} />
+        </TableCell>
         <TableCell>{Messages.player()}</TableCell>
         <TableCell>{Messages.main()}</TableCell>
         <TableCell align="right">{Messages.rating()}</TableCell>
@@ -431,7 +436,12 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
         </TableCell>
         <TableCell sx={{ paddingX: "4px", paddingY: "2px" }}>
           {(entry.main || entry.mainIcon) && (
-            <CharacterIcon character={entry.main ?? ""} icon={entry.mainIcon} iconLabel={entry.mainIconLabel} size={24} />
+            <CharacterIcon
+              character={entry.main ?? ""}
+              icon={entry.mainIcon}
+              iconLabel={entry.mainIconLabel}
+              size={24}
+            />
           )}
         </TableCell>
         <TableCell align="right" sx={{ whiteSpace: "nowrap", paddingLeft: "4px", ...strong }}>
@@ -457,13 +467,12 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
         <RankBadge rank={entry.rank} setsToPlace={entry.setsToPlace} size="small" />
       </TableCell>
       <TableCell className={styles.playerCell} sx={strong}>
-        {/* The flag, the name and the code in one cell (docs/design/launcher-redesign.md §7). */}
+        {/* The flag, the name and the code in one cell (docs/design/launcher-redesign.md §7). In a narrow window the
+            code gives way first, all of it, and the name is cut only when it alone is wider than the column
+            (UserName's code). */}
         <span className={styles.player}>
           {entry.country && <Flag code={entry.country} height={13} title={countryName(entry.country)} />}
-          <UserName user={entry} showCode={false} profileLink={true} badgePlace="leaderboard" />
-          <span className={styles.code} data-testid="leaderboard-code">
-            {entry.connectCode}
-          </span>
+          <UserName user={entry} profileLink={true} badgePlace="leaderboard" classes={{ code: styles.code }} />
         </span>
       </TableCell>
       <TableCell sx={{ paddingY: "2px" }}>

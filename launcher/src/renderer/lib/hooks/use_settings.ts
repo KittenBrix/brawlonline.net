@@ -95,6 +95,7 @@ export const useMatchMobile = () => useSetting("matchMobile");
 export const useModCardStorage = () => useSetting("modCardStorage");
 export const useDisableScreenShake = () => useSetting("disableScreenShake");
 export const useRedFlashLCancel = () => useSetting("redFlashLCancel");
+export const useHoldToPause = () => useSetting("holdToPause");
 export const useEnableStreamGames = () => useSetting("enableStreamGames");
 export const useNetplayNetwork = () => useSetting("netplayNetwork");
 export const useCloseDolphinAfterSpectating = () => useSetting("closeDolphinAfterSpectating");
@@ -125,6 +126,8 @@ export const useInterfaceZoom = () => useSetting("interfaceZoom");
 export const useThemeColor = () => useSetting("themeColor");
 
 export const useLauncherFont = () => useSetting("launcherFont");
+
+export const useDisableAnimations = () => useSetting("disableAnimations");
 
 export const useDiscordActivity = () => useSetting("discordActivity");
 export const useDiscordShowPlayers = () => useSetting("discordShowPlayers");
