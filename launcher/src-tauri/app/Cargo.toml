@@ -146,7 +146,7 @@ objc2-app-kit = { version = "0.3", features = [
 # layers use.
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSGeometry", "NSString", "NSURL", "objc2-core-foundation"] }
 
 # The window's icon is read from a .png there.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

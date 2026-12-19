@@ -91,6 +91,9 @@ fn initialization_script(app: &AppHandle, host: &Host) -> Result<String> {
     // macOS: the same line for WKWebView (mac/webview.rs).
     #[cfg(target_os = "macos")]
     let bridge = format!("{}{bridge}", crate::mac::webview::DROPPED_FILE_SHIM);
+    // iOS: the page laid out at the web view's width, scaled only by its zoom (mobile_zoom).
+    #[cfg(mobile)]
+    let bridge = format!("{}\n{bridge}", include_str!("mobile/viewport.js"));
     let platform = if cfg!(windows) {
         "win32"
     } else if cfg!(target_os = "macos") {
@@ -317,6 +320,11 @@ fn create_main(app: &AppHandle, host: &Arc<Host>, settings: &crate::host::AppSet
         // The page's `screenX`, `outerWidth`... (answered by the bridge) follow the window.
         WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
             tell_window_rect();
+            // iOS: the page fits the window again (mobile_zoom) as the system resizes it.
+            #[cfg(mobile)]
+            if matches!(event, WindowEvent::Resized(_)) {
+                apply_zoom();
+            }
             // Another screen may not fit this size. Windows tells the end
             // of a move itself (webview_windows.rs); elsewhere it is the last of a run of moves.
             if matches!(event, WindowEvent::Moved(_)) && !cfg!(windows) {
@@ -454,6 +462,10 @@ impl ZoomWindow for Dips<'_> {
     }
 
     fn set_bounds(&self, bounds: Rectangle) {
+        // iOS: the system sizes the app's window; the page fits it by its zoom instead.
+        if cfg!(mobile) {
+            return;
+        }
         let scale = self.scale();
         let (frame_width, frame_height) = self.frame_pixels();
         // Tauri sizes a window by its page; the frame around it is taken off the outer size.
@@ -504,8 +516,64 @@ impl ZoomWindow for Dips<'_> {
     }
 
     fn set_zoom_factor(&self, factor: f64) {
-        let _ = self.0.set_zoom(factor);
+        // iOS: the page is laid out for the desktop's window, so it is scaled to fit the web view
+        // first (`mobile_zoom`), and Interface zoom scales it from there.
+        #[cfg(mobile)]
+        {
+            mobile_zoom(&self.0, factor);
+            return;
+        }
+        #[cfg(desktop)]
+        {
+            let _ = self.0.set_zoom(factor);
+        }
     }
+}
+
+/// iOS: the page's scale, `factor` (Interface zoom) times its fit. As the Android app's viewport
+/// does (launcher/src/android/viewport.ts), the page is 720 CSS pixels tall at the web view's
+/// shape, and the desktop window's narrowest width (MIN_WINDOW, 980) when it is taller than wide.
+/// WKWebView's `pageZoom` shrinks a page without widening its layout, so the scale is the
+/// viewport's (mobile/viewport.js): `width` the web view's width over the scale, and that scale.
+/// The web view's own size: Tauri makes the window the builder's desktop size, so the window and
+/// the views down to the web view take the scene's size first.
+#[cfg(mobile)]
+fn mobile_zoom(window: &WebviewWindow, factor: f64) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSRect;
+    let page = window.clone();
+    let _ = window.with_webview(move |webview| {
+        let view = webview.inner() as *mut AnyObject;
+        if view.is_null() {
+            return;
+        }
+        // SAFETY: `inner` is the page's WKWebView, used on the main thread (with_webview's).
+        let (width, height) = unsafe {
+            let ui_window: *mut AnyObject = msg_send![view, window];
+            let scene: *mut AnyObject = if ui_window.is_null() { std::ptr::null_mut() } else { msg_send![ui_window, windowScene] };
+            if !scene.is_null() {
+                let space: *mut AnyObject = msg_send![scene, coordinateSpace];
+                let frame: NSRect = msg_send![space, bounds];
+                let _: () = msg_send![ui_window, setFrame: frame];
+                // UIViewAutoresizingFlexibleWidth | FlexibleHeight.
+                let mut v = view;
+                while !v.is_null() && v != ui_window {
+                    let _: () = msg_send![v, setFrame: frame];
+                    let _: () = msg_send![v, setAutoresizingMask: 18usize];
+                    v = msg_send![v, superview];
+                }
+            }
+            let bounds: NSRect = msg_send![view, bounds];
+            (bounds.size.width, bounds.size.height)
+        };
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let fit = if height > width { width / crate::interface_zoom::MIN_WINDOW.width } else { height / 720.0 };
+        let scale = factor * fit;
+        let _ = page.eval(format!("window.__ppoViewport && window.__ppoViewport({:.2}, {scale:.4})", width / scale));
+    });
 }
 
 /// Runs `change` on the main thread with the main window's zoom. A level it returns is stored as
