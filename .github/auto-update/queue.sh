@@ -81,14 +81,14 @@ else
       if git cat-file -e "$q:$notes_dir/next.md" 2>/dev/null; then
         android_lines=$(git show "$q:$notes_dir/next.md")
       else
-        android_lines=$(git log --no-merges --format='%s' "$BASE..$q" | lines | head -30)
+        android_lines=$(git log --no-merges --format='%s' "$BASE..$q" | lines | awk 'NR <= 30')
       fi
     fi
   fi
 fi
 
 # 2. The changelog
-desktop_lines=$(git log --no-merges --format='%s' "$BASE..$UPSTREAM_SHA" | lines | head -40)
+desktop_lines=$(git log --no-merges --format='%s' "$BASE..$UPSTREAM_SHA" | lines | awk 'NR <= 40')
 mkdir -p "$notes_dir"
 {
   echo "# Brawl Online $DESKTOP for Android"
