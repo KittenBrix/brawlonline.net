@@ -167,6 +167,12 @@ impl DolphinManager {
                 }
             }
         }
+        // iOS has no Dolphin to fall back to: the reason EmissaryRecomp did not start is the answer.
+        if cfg!(target_os = "ios") {
+            let why = emissary_fallback.as_ref().map_or_else(|| "nothing to play: no SD card".to_owned(), |f| f.to_string());
+            LOG.error(format!("EmissaryRecomp did not start: {why}"));
+            return Err(InstallError::new(format!("The game could not start ({why}).")));
+        }
         let params = build_netplay_dolphin_args(&NetplayArgsInput {
             user_args: netplay_installation.user_args(),
             sd_card_image: sd_card_image.clone(),
