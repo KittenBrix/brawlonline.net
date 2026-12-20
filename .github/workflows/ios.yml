@@ -6,18 +6,21 @@
 #
 # The versions are android.yml's: android.lock's appVersion is the release the app is (the launcher, the page and the
 # core's matchmaking version), and ios.lock pins the EmissaryRecomp repository and commit whose tools/ios/build-engine.sh
-# builds the engine (the ios-tauri branch of the fork, which has the iOS build).
+# builds the engine (KittenBrix's master, which has the iOS build; ios-auto-release.yml moves it to Android's).
 #
 # Quick by caching (each encrypted with EMISSARY_GAME_KEY, as it is the game's code):
 #   - the engine itself, keyed by ios.lock's commit and appVersion: a launcher change does not decrypt the game's code
 #     or build the engine at all (a few minutes in all). "rebuild_engine" builds it anyway.
 #   - the engine's build folder, when the pin changes: only what changed is translated and compiled again.
 #   - the Rust build (Swatinem/rust-cache) and the plugin's toolchain.
-# A run sees caches of its own branch and the default branch: publish from Actions > iOS > Run workflow on ios-tauri
+# A run sees caches of its own branch and the default branch: publish from Actions > iOS > Run workflow on main
 # (where its pushes saved them), rather than with a pushed tag, which starts without them.
 #
-# A push to ios-tauri builds the next free ios-v<appVersion>-<n> as the run's artifact (7 days), never published. A
-# maintainer publishes: Run workflow with a build number and "Publish", or a pushed tag ios-v<appVersion>[-<n>].
+# A push to main builds the next free ios-v<appVersion>-<n> as the run's artifact (7 days), never published. Releases
+# (docs/ios-releases.md): iOS auto-release (ios-auto-release.yml) builds each Android release as a prerelease on
+# auto/ios-<version>, and iOS promote (ios-promote.yml) releases it: by itself when the variable IOS_AUTO_RELEASE is
+# "on", else after a person tries it. By hand: Run workflow with a build number and "Publish", or a pushed tag
+# ios-v<appVersion>[-<n>].
 # Never on pull_request or pull_request_target: it decrypts the game's code.
 #
 # Needs android.yml's variable EMISSARY_GAME_REPO and secrets EMISSARY_GAME_KEY and EMISSARY_GAME_DEPLOY_KEY (else
@@ -27,7 +30,7 @@ name: iOS
 
 on:
   push:
-    branches: [ios-tauri]
+    branches: [main]
     paths:
       - "android.lock"
       - "ios.lock"
@@ -403,6 +406,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: write   # starts iOS promote for a robot build (IOS_AUTO_RELEASE)
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.check.outputs.tag }}
@@ -428,6 +432,9 @@ jobs:
           Install with SideStore: add the source $source_url (or open the .ipa in SideStore), which signs it with
           your own Apple ID and offers the next releases as updates.
           EOF
+          # A robot build's ios.lock names the Android release it follows (ios-auto-release.yml).
+          follows=$(jq -r '.follows // ""' ../ios.lock)
+          [ -z "$follows" ] || printf '\nFollows %s.\n' "$follows" >> notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "BrawlOnline $TAG" \
             --notes-file notes.md --latest=false $PRERELEASE *.ipa SHA256SUMS
       - name: SideStore source
@@ -438,3 +445,11 @@ jobs:
             gh release create ios-source --repo "$GITHUB_REPOSITORY" --target "${{ needs.check.outputs.sha }}" --latest=false \
               --title "SideStore source (iOS)" --notes "The iOS app's SideStore source: add $(jq -r .sourceURL sidestore.json) in SideStore > Sources."
           gh release upload ios-source --repo "$GITHUB_REPOSITORY" --clobber sidestore.json
+      # A robot build (ios-auto-release.yml pushes auto/ios-<version>) is released by iOS promote by itself when the
+      # variable IOS_AUTO_RELEASE is "on": CI can't start the engine (it runs on a device only), so by default a person
+      # tries the prerelease's .ipa first and runs iOS promote.
+      - name: Release a robot build (IOS_AUTO_RELEASE)
+        if: vars.IOS_AUTO_RELEASE == 'on' && github.ref_type == 'branch' && startsWith(github.ref_name, 'auto/ios-') && inputs.prerelease
+        run: |
+          gh workflow run ios-promote.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
+          echo "- $TAG built: iOS promote started to release it" >> "$GITHUB_STEP_SUMMARY"

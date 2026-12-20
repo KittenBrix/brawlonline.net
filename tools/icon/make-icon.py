@@ -18,8 +18,11 @@ Outputs:
   website/favicon.ico        16, 32, 48 (the ball alone, no glow)
   launcher/src/renderer/app/shell/images/logo.png  96 (the ball alone: the folded sidebar's logo)
   website/assets/icon-180.png (apple-touch-icon), icon-512.png (the same)
+  launcher/src-tauri/app/gen/apple/Assets.xcassets/AppIcon.appiconset/*.png  the iOS app's, every size its
+      Contents.json names: the desktop's icon on black (iOS icons have no transparency; it shows black anyway)
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -220,6 +223,14 @@ def main():
     ball(img, 512).save(web / "assets" / "icon-512.png", optimize=True)
     # The launcher's folded sidebar (32 px, sharp up to 3x zoom).
     ball(img, 96).save(la.parent / "src" / "renderer" / "app" / "shell" / "images" / "logo.png", optimize=True)
+    # The iOS app (launcher/src-tauri/app/gen/apple): the desktop's sizes, opaque on black.
+    ios = la.parent / "src-tauri" / "app" / "gen" / "apple" / "Assets.xcassets" / "AppIcon.appiconset"
+    for entry in json.loads((ios / "Contents.json").read_text())["images"]:
+        if entry.get("filename"):
+            px = round(float(entry["size"].split("x")[0]) * int(entry["scale"].rstrip("x")))
+            flat = Image.new("RGBA", (px, px), (0, 0, 0, 255))
+            flat.alpha_composite(sized(img, px))
+            flat.convert("RGB").save(ios / entry["filename"], optimize=True)
     if "--preview" in sys.argv:
         out = Path(sys.argv[sys.argv.index("--preview") + 1])
         sizes = (256, 128, 64, 48, 32, 16)
