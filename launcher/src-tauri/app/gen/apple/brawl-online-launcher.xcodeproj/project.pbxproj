@@ -348,18 +348,18 @@
 			path = ../../src;
 			sourceTree = "<group>";
 		};
-		"TEMP_D8ABFA00-4527-4704-8BD4-C5C5DF6B14CF" /* arm64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = arm64;
-			sourceTree = "<group>";
-		};
-		"TEMP_E91E5CE8-C059-47B4-9078-6909D51D5281" /* x86_64 */ = {
+		"TEMP_185E6F75-C426-4D13-9D66-56AD0DB55645" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = x86_64;
+			sourceTree = "<group>";
+		};
+		"TEMP_CC71D4C7-3F1A-44A5-BBD5-D86F428DB14B" /* arm64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = arm64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -445,7 +445,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nLAUNCHER=\"${SRCROOT:?}/../../../..\"\nOUT=\"${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}\"\ntest -f \"$LAUNCHER/release/app/dist/renderer/index.html\" || { echo \"error: run npm run build in launcher/ first\"; exit 1; }\nmkdir -p \"$OUT/dist\" \"$OUT/launcher-assets\"\nrsync -a --delete \"$LAUNCHER/release/app/dist/\" \"$OUT/dist/\"\nrsync -a --delete \"$LAUNCHER/assets/\" \"$OUT/launcher-assets/\"\n";
+			shellScript = "set -e\nLAUNCHER=\"${SRCROOT:?}/../../../..\"\nOUT=\"${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}\"\ntest -f \"$LAUNCHER/release/app/dist/renderer/index.html\" || { echo \"error: run npm run build in launcher/ first\"; exit 1; }\nmkdir -p \"$OUT/dist\" \"$OUT/launcher-assets\"\nrsync -a --delete \"$LAUNCHER/release/app/dist/\" \"$OUT/dist/\"\nrsync -a --delete \"$LAUNCHER/assets/\" \"$OUT/launcher-assets/\"\n# The game plugin and its manifest (npm run stage:plugin: release/plugins), where the\n# packaged launcher looks for them (<resources>/plugins, dolphin_install/src/paths.rs).\ntest -f \"$LAUNCHER/release/plugins/PPOnline.rel\" -a -f \"$LAUNCHER/release/plugins/PPOnline.json\" || { echo \"error: run npm run stage:plugin in launcher/ first\"; exit 1; }\nmkdir -p \"$OUT/resources/plugins\"\nrsync -a --delete \"$LAUNCHER/release/plugins/\" \"$OUT/resources/plugins/\"\n";
 		};
 		C8DAC448262CAC3192FE63E5 /* Build Rust Code */ = {
 			isa = PBXShellScriptBuildPhase;
