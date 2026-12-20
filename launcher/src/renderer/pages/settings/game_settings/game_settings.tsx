@@ -35,6 +35,9 @@ import { InputDisplaySetting } from "./input_display_setting";
 import { ModCardStorageSetting } from "./mod_card_storage_setting";
 import { PlayProjectPlusWithSetting } from "./play_project_plus_with_setting";
 
+/** iOS has no Dolphin (EmissaryRecomp is its game): its Dolphin settings are hidden. */
+const NO_DOLPHIN = window.launcher?.bootstrap?.isIos === true;
+
 const renderValidityStatus = (isoValidity: IsoValidity) => {
   switch (isoValidity) {
     case IsoValidity.VALID: {
@@ -125,8 +128,9 @@ export const GameGroup = React.memo(() => {
         />
       </SettingRow>
       {/* Controllers are set up here: first after the disc. */}
-      <DolphinConfigureRow dolphinType={DolphinLaunchType.NETPLAY} />
-      <PlayProjectPlusWithSetting disabled={netplayDolphinOpen} />
+      {/* iOS has no Dolphin: EmissaryRecomp is the game there (its controls are in its own F10 menu). */}
+      {!NO_DOLPHIN && <DolphinConfigureRow dolphinType={DolphinLaunchType.NETPLAY} />}
+      {!NO_DOLPHIN && <PlayProjectPlusWithSetting disabled={netplayDolphinOpen} />}
       <SettingToggle
         value={enableMusic}
         onChange={(checked) => void setEnableMusic(checked)}
