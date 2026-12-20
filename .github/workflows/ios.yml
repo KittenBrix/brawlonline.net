@@ -362,7 +362,13 @@ jobs:
           status=$?
           set -e
           grep -E '\*\* BUILD' "$RUNNER_TEMP/xcodebuild.log" || true
-          if [[ $status != 0 ]]; then grep -E 'error:' "$RUNNER_TEMP/xcodebuild.log" | head -40; tail -30 "$RUNNER_TEMP/xcodebuild.log"; exit 1; fi
+          if [[ $status != 0 ]]; then
+            # As annotations too: the run's page shows them (a log needs a signed-in reader).
+            { grep -E 'error[:\[]|Undefined symbols|ld: |\*\* BUILD FAILED' "$RUNNER_TEMP/xcodebuild.log" || tail -20 "$RUNNER_TEMP/xcodebuild.log"; } |
+              head -25 | while IFS= read -r line; do echo "::error::${line:0:900}"; done
+            tail -60 "$RUNNER_TEMP/xcodebuild.log"
+            exit 1
+          fi
       - name: Package
         run: |
           app="$RUNNER_TEMP/dd/Build/Products/release-iphoneos/Brawl Online.app"
