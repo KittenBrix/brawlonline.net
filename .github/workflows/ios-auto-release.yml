@@ -3,8 +3,9 @@
 # the desktop release, taken EmissaryRecomp, built, tested on the emulator and released, and the iOS app is the same
 # launcher at the same android.lock appVersion. So an iOS release is never ahead of what Android shipped.
 #
-# Started by Android promote (android-promote.yml) right after it releases android-v<version>, and once an hour in
-# case that start was missed. When the newest android-v* release has no ios-v* release or prerelease following it:
+# Started by Android promote (android-promote.yml) right after it releases android-v<version>, by Android's desktop
+# watch (android-desktop-watch.yml) while the newest Android release has no iOS one (GitHub's schedules fire late or
+# not at all on this repository), and once an hour in case. When the newest android-v* release has no ios-v* release or prerelease following it:
 #   1. Builds that release's own commit, as Android shipped it (its ios.lock, tools/ios and ios.yml too): nothing
 #      pushed to main since. An Android rebuild of a version (android-v<version>-<n>) is built again: each robot
 #      build's ios.lock says which Android release it follows ("follows").
@@ -213,6 +214,7 @@ jobs:
           OK: ${{ steps.push.outputs.ok == 'true' }}
           REPORT: ${{ runner.temp }}/report.md
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TRIGGERED_BY: ${{ github.triggering_actor }}
         run: |
           [ -f "$REPORT" ] || echo "- the run stopped before its report: see $RUN" > "$REPORT"
           echo "- run: $RUN" >> "$REPORT"
@@ -225,8 +227,11 @@ jobs:
           if [ "$OK" = true ]; then
             [ -z "$issue" ] || gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Building: $RUN"
           elif [ -n "$issue" ]; then
-            # The hourly runs find the same stop: said once (the issue), again only on a run started by hand.
-            [ "$GITHUB_EVENT_NAME" = schedule ] || gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$REPORT"
+            # The automatic starts (the schedule, Android's desktop watch) find the same stop: said once (the issue),
+            # again only on a run a person started.
+            if [ "$GITHUB_EVENT_NAME" != schedule ] && [ "$TRIGGERED_BY" != "github-actions[bot]" ]; then
+              gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$REPORT"
+            fi
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$REPORT"
           fi
