@@ -134,13 +134,19 @@ jobs:
         env:
           TAG: ${{ steps.pick.outputs.tag }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FEED: https://brawlonline.net/updates/launcher/latest.yml
           ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
           ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
         run: |
           version=${TAG#android-v}; version=${version%%-*}
           export ISSUE_TITLE="Android $version needs a person"
+          # How long phones waited for it (the desktop feed's releaseDate; nothing when the feed is on a newer one).
+          age=""
+          [ ! -f .github/auto-update/desktop-age.sh ] || age=$(bash .github/auto-update/desktop-age.sh "$version")
+          [ -z "$age" ] || echo "- out to phones $age" >> "$GITHUB_STEP_SUMMARY"
           {
             echo "- $TAG is the release now: phones download it on Wi-Fi at their next check and ask to install"
+            [ -z "$age" ] || echo "- $age"
             echo "- release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
           } > "$RUNNER_TEMP/body.md"
           # main as this run left it may not have the script yet (the first promote after it lands): skip quietly.

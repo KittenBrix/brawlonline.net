@@ -185,7 +185,12 @@ jobs:
           code=$?
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          # How long phones have waited so far (.github/auto-update/desktop-age.sh: nothing if the feed has no date).
+          age=$(bash "$RUNNER_TEMP/robot/desktop-age.sh" "$DESKTOP")
+          [ -z "$age" ] || echo "- $age" >> "$REPORT"
           [ "$code" = 0 ] || echo "- **stopped: needs a person** (update.sh exit $code)" >> "$REPORT"
+          # Red when it stopped, so the run's page shows the step that did (the steps after it read `code`).
+          exit "$code"
 
       # The desktop's merge must leave the Android app's own files alone (.github/auto-update/guard.sh): the build and
       # release workflows and scripts, the app's bridge to the page and the lock are a person's to look at.
@@ -208,7 +213,8 @@ jobs:
           REPORT: ${{ runner.temp }}/report.md
         run: |
           pre=$(git rev-parse HEAD)
-          export BASE=$(git rev-parse origin/main)
+          BASE=$(git rev-parse origin/main)
+          export BASE
           [ -n "$QUEUE" ] || QUEUE=none
           export QUEUE
           if ! bash .github/auto-update/queue.sh; then
@@ -231,7 +237,13 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/report.md
           UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
-        run: bash "$RUNNER_TEMP/robot/check-launcher.sh"
+        run: |
+          bash "$RUNNER_TEMP/robot/check-launcher.sh"
+          # check-launcher.sh always exits 0 so its outputs are written; the step is red when it found a problem.
+          if grep -qx 'ok=false' "$GITHUB_OUTPUT"; then
+            echo "::error::the launcher's checks failed (type errors or tests): see the report in the run's summary"
+            exit 1
+          fi
 
       - name: Push EmissaryRecomp's merge
         if: steps.types.outputs.ok == 'true' && steps.update.outputs.emissary_merged == 'true'

@@ -76,6 +76,7 @@ if [ -n "$merges" ]; then
   bash "$here/rerere-train.sh" $merges 2>/dev/null | tail -1 | sed 's/^/- /' >>"$report"
 fi
 behind=$(git rev-list --count HEAD.."$up")
+main_before=$(git rev-parse HEAD)
 # The merge again, each of FILES (the conflicting ones) as the desktop has it.
 ui_fallback() {
   local up=$1 files=$2 msg=$3 f
@@ -110,6 +111,23 @@ else
     if [ "${UI_FALLBACK:-1}" != 0 ] && [ -z "$outside" ] && ui_fallback "$up" "$files" "$msg"; then
       echo "- **Brawl Online: merged with the desktop's own version of:** $files" >>"$report"
       echo "  The phone layout there needs a person to put it back (the merge before this one shows how); the build goes on as a prerelease." >>"$report"
+      # What was left out, file by file: the fork's own edits of each (the merge base to the fork's side, which
+      # main still has), so the person puts back exactly that.
+      fork_base=$(git merge-base HEAD^1 "$up")
+      max=${UI_FALLBACK_DIFF_LINES:-80}
+      for f in $files; do
+        n=$(git diff --numstat "$fork_base" HEAD^1 -- "$f" | awk '{print $1 + $2}')
+        hunks=$(git diff "$fork_base" HEAD^1 -- "$f" | sed -n '/^@@/,$p')
+        {
+          echo "  <details><summary>$f: the phone's edits left out (${n:-0} lines; git diff ${fork_base::9} ${main_before::9} -- $f)</summary>"
+          echo
+          echo '  ```diff'
+          head -"$max" <<<"$hunks" | sed 's/^/  /'
+          [ "$(wc -l <<<"$hunks")" -le "$max" ] || echo "  ... (the rest: the command above)"
+          echo '  ```'
+          echo "  </details>"
+        } >>"$report"
+      done
       echo "::warning::conflicts in the launcher's pages, the desktop's side taken (phone layout to put back): $files"
       echo "ui_fallback=$files" >>"$out"
     else
