@@ -1,0 +1,56 @@
+# Tells the maintainer when the iOS app is behind (docs/ios-releases.md), as android-track.yml does for Android:
+# matchmaking holds a client to the desktop's newest version, so an iOS release older than
+# https://brawlonline.net/updates/launcher/latest.yml is turned away online until a matching one is released.
+#
+# Twice an hour it compares the desktop release with the newest released ios-v* release (what SideStore offers). When
+# they differ it fails, so GitHub emails the maintainer, and its summary says where the release is held up: Android
+# not released yet (iOS follows it), an iOS prerelease waiting for iOS promote, or no iOS build yet. It changes nothing.
+name: iOS release check
+
+on:
+  schedule:
+    - cron: '19,49 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: vars.EMISSARY_GAME_REPO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Compare the desktop release with the released iOS app
+        run: |
+          desktop=$(curl -fsSL --retry 3 https://brawlonline.net/updates/launcher/latest.yml \
+            | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1)
+          list=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease)
+          newest() { jq -r --arg p "$1" --argjson pre "$2" '[.[] | select(.tagName | startswith($p)) | select(.isDraft | not) | select(.isPrerelease == $pre)][0].tagName // ""' <<<"$list"; }
+          ios=$(newest ios-v false)
+          waiting=$(newest ios-v true)
+          android=$(newest android-v false)
+          version() { local v=${1#*-v}; echo "${v%%-*}"; }
+          echo "desktop $desktop; iOS released ${ios:-nothing}; iOS prerelease ${waiting:-none}; Android released ${android:-nothing}"
+          if [ -z "$desktop" ]; then echo "::warning::could not read the desktop feed"; exit 0; fi
+          if [ -n "$ios" ] && [ "$(version "$ios")" = "$desktop" ]; then
+            echo "iOS matches desktop $desktop." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "## Desktop is on $desktop; the released iOS app is ${ios:-none}"
+            echo
+            echo "iPhones and iPads on ${ios:-no release} are turned away online until an iOS $desktop is released."
+            echo
+            if [ "$(version "$android")" != "$desktop" ]; then
+              echo "- Android isn't on $desktop yet (${android:-none}): iOS follows Android's release (android-track.yml says why)"
+            elif [ -n "$waiting" ] && [ "$(version "$waiting")" = "$desktop" ]; then
+              echo "- $waiting is built and waits for **iOS promote** (ios-promote.yml): try it on a device, then run it"
+            else
+              echo "- Android has $desktop, iOS has no build of it: see **iOS auto-release** (ios-auto-release.yml)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::desktop $desktop is out; iOS has ${ios:-nothing}"
+          exit 1

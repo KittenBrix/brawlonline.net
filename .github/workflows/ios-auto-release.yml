@@ -1,0 +1,189 @@
+# Each Android release made into an iOS release by itself (docs/ios-releases.md), as android-auto-release.yml makes
+# each desktop release an Android one. iOS follows Android rather than the desktop: Android's robot has already merged
+# the desktop release, taken EmissaryRecomp, built, tested on the emulator and released, and the iOS app is the same
+# launcher at the same android.lock appVersion. So an iOS release is never ahead of what Android shipped.
+#
+# Started by Android promote (android-promote.yml) right after it releases android-v<version>, and once an hour in
+# case that start was missed. When the newest android-v* release has no ios-v* release or prerelease of its version:
+#   1. Waits until main has that release's commit (Android promote moves main to it) and android.lock on main names
+#      that version.
+#   2. Takes EmissaryRecomp from android.lock when its commit contains ios.lock's: Android's robot merges kalomaze's
+#      master into KittenBrix's, which has the iOS build since the iOS app's merge. ios.lock's commit stays when it is
+#      newer than Android's; when the two have diverged, a person looks (the iOS build is not in Android's commit).
+#   3. Pushes auto/ios-<version> and starts ios.yml on it with "Publish" and "Prerelease": the .ipa built and published
+#      as the prerelease ios-v<version>. The SideStore source leaves prereleases out.
+#   4. iOS promote (ios-promote.yml) makes it a release, in SideStore, and moves main. With the repository variable
+#      IOS_AUTO_RELEASE set to "on", ios.yml starts it after a successful build; otherwise a person runs it after trying
+#      the .ipa on an iPhone or iPad (CI can't: the engine runs only on a device, not in the simulator).
+# Anything that needs a person opens or updates the issue "iOS <version> needs a person" (or, with issues off, the run
+# fails with its summary). Nothing here publishes a release SideStore offers or moves main: iOS promote does that.
+#
+# Needs ios.yml's variable and secrets, and Settings > Actions > General > Workflow permissions "Read and write".
+name: iOS auto-release
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Android release version to build for iOS (empty: the newest android-v* release)'
+        required: false
+        default: ''
+      force:
+        description: 'Build even if an iOS release or prerelease of that version exists (the next build number)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # push auto/ios-<version>
+  actions: write    # start ios.yml
+  issues: write     # "needs a person"
+
+concurrency:
+  group: ios-auto-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The release repository only (the one with the game code).
+    if: vars.EMISSARY_GAME_REPO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: What Android released, and what iOS has
+        id: plan
+        env:
+          WANT: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          list=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease)
+          if [ -n "$WANT" ]; then
+            android=$(jq -r --arg v "android-v$WANT" '[.[] | select(.tagName == $v or (.tagName | startswith($v + "-"))) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""' <<<"$list")
+          else
+            android=$(jq -r '[.[] | select(.tagName | startswith("android-v")) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""' <<<"$list")
+          fi
+          [ -n "$android" ] || { echo "::error::no Android release${WANT:+ of $WANT}"; exit 1; }
+          version=${android#android-v}; version=${version%%-*}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$android names no version"; exit 1; }
+          # Every ios-v<version>[-n] there is, released or not (drafts aside): the next build number is past them.
+          ios=$(jq -r --arg v "ios-v$version" '[.[] | select(.tagName == $v or (.tagName | startswith($v + "-"))) | select(.isDraft | not) | .tagName] | join(" ")' <<<"$list")
+          n=0
+          for tag in $ios; do
+            m=${tag#ios-v$version}; m=${m#-}; m=$((10#${m:-0}))
+            [ "$m" -lt "$n" ] || n=$((m + 1))
+          done
+          building=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ios.yml --limit 20 --json status,event \
+            --jq '[.[] | select(.status != "completed" and .event == "workflow_dispatch")] | length')
+          target=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$android" --jq .target_commitish)
+          echo "Android released $android (from $target); iOS has: ${ios:-nothing}"
+          go=true
+          if [ "$FORCE" != true ]; then
+            if [ -n "$ios" ]; then echo "iOS has $version ($ios): nothing to do."; go=false
+            elif [ "${building:-0}" != 0 ]; then echo "::notice::an iOS build is running: the next run looks again."; go=false; fi
+          fi
+          {
+            echo "android=$android"
+            echo "version=$version"
+            echo "target=$target"
+            echo "build=$n"
+            echo "go=$go"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.plan.outputs.go == 'true'
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Main has the Android release; take its EmissaryRecomp
+        id: update
+        if: steps.plan.outputs.go == 'true'
+        env:
+          ANDROID: ${{ steps.plan.outputs.android }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          TARGET: ${{ steps.plan.outputs.target }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          sha=$(git rev-parse -q --verify "$TARGET^{commit}" || git rev-parse -q --verify "origin/$TARGET^{commit}" || true)
+          if [ -z "$sha" ]; then git fetch -q origin "$TARGET" && sha=$(git rev-parse FETCH_HEAD); fi
+          lock=$(jq -r .appVersion android.lock)
+          if ! git merge-base --is-ancestor "$sha" HEAD || [ "$lock" != "$VERSION" ]; then
+            # Android promote moves main to the release's commit: until then (or when it opened a pull request
+            # instead), there is nothing to build yet. Not a failure: the next start looks again.
+            echo "::notice::main doesn't have $ANDROID yet (android.lock on main: $lock): waiting for it"
+            echo "wait=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git checkout -q -B "auto/ios-$VERSION"
+          repo=$(jq -er .emissary.repo ios.lock)
+          ios=$(jq -er .emissary.commit ios.lock)
+          android=$(jq -er .emissary.commit android.lock)
+          [ "$(jq -er .emissary.repo android.lock)" = "$repo" ] || { echo "- **android.lock and ios.lock name different EmissaryRecomp repositories**" >> "$REPORT"; exit 1; }
+          # Where Android's engine stands to iOS's: "ahead" (Android's has every iOS commit), "identical", "behind"
+          # (iOS has newer), "diverged".
+          status=$(gh api "repos/$repo/compare/$ios...$android" --jq .status)
+          case "$status" in
+            identical) echo "- EmissaryRecomp: iOS and Android are both on ${ios::9}" >> "$REPORT" ;;
+            behind) echo "- EmissaryRecomp: ios.lock's ${ios::9} is newer than Android's ${android::9}: kept" >> "$REPORT" ;;
+            ahead)
+              jq --arg c "$android" '.emissary.commit = $c' ios.lock > ios.lock.new && mv ios.lock.new ios.lock
+              git add ios.lock
+              git -c user.name="github-actions[bot]" -c user.email="41898+github-actions[bot]@users.noreply.github.com" \
+                commit -q -m "iOS $VERSION: EmissaryRecomp ${android::9}, as $ANDROID (automatic)"
+              echo "- EmissaryRecomp: ${ios::9} → Android's ${android::9}" >> "$REPORT" ;;
+            *)
+              {
+                echo "- **stopped: EmissaryRecomp's Android commit ${android::9} and ios.lock's ${ios::9} have diverged**"
+                echo "  (\`$status\`): merge the iOS build into $repo master, set ios.lock, then run **iOS auto-release**"
+              } >> "$REPORT"
+              exit 1 ;;
+          esac
+          echo "wait=false" >> "$GITHUB_OUTPUT"
+
+      - name: Push auto/ios-<version> and build it as a prerelease
+        id: push
+        if: steps.plan.outputs.go == 'true' && steps.update.outputs.wait == 'false'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          BUILD: ${{ steps.plan.outputs.build }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          branch="auto/ios-$VERSION"
+          git push -q -f origin "HEAD:refs/heads/$branch"
+          gh workflow run ios.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" \
+            -f build="$BUILD" -f publish=true -f prerelease=true
+          tag="ios-v$VERSION"; [ "$BUILD" = 0 ] || tag="$tag-$BUILD"
+          {
+            echo "- pushed $branch ($(git rev-parse --short HEAD)); ios.yml started on it: the prerelease $tag"
+            echo "- then **iOS promote** releases it to SideStore and moves main"
+            echo "  (by itself after the build when IOS_AUTO_RELEASE is on; else after trying the .ipa on a device)"
+          } >> "$REPORT"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report
+        if: always() && steps.plan.outputs.go == 'true' && steps.update.outputs.wait != 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          OK: ${{ steps.push.outputs.ok == 'true' }}
+          REPORT: ${{ runner.temp }}/report.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -f "$REPORT" ] || echo "- the run stopped before its report: see $RUN" > "$REPORT"
+          echo "- run: $RUN" >> "$REPORT"
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          title="iOS $VERSION needs a person"
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != true ]; then
+            [ "$OK" = true ]; exit
+          fi
+          issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number -q '.[0].number // ""')
+          if [ "$OK" = true ]; then
+            [ -z "$issue" ] || gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Building: $RUN"
+          elif [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$REPORT"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$REPORT"
+          fi
+          [ "$OK" = true ]

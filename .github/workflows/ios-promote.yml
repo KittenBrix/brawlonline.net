@@ -1,0 +1,101 @@
+# Releases an iOS prerelease (docs/ios-releases.md): the one tap after trying it on an iPhone or iPad, as Android
+# promote is for phones. Actions > iOS promote > Run workflow, with the prerelease's tag or empty for the newest one.
+# ios.yml starts it by itself after a robot build (auto/ios-<version>) when the variable IOS_AUTO_RELEASE is "on".
+#
+# It checks the prerelease has its .ipa and SHA256SUMS, makes it a release (never /releases/latest: that stays the
+# desktop's), writes the SideStore source again (SideStore then offers it as an update), and moves main to the commit
+# it was built from when that only adds to main; when main moved on it merges it when that merges cleanly, and opens a
+# pull request of the branch otherwise.
+name: iOS promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The prerelease to release (empty: the newest ios-v* prerelease)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write        # the release, the source, main
+  pull-requests: write   # when main moved on
+
+concurrency:
+  group: ios-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WANT: ${{ inputs.tag }}
+    steps:
+      - name: The prerelease
+        id: pick
+        run: |
+          tag=${WANT:-$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease \
+            -q '[.[] | select(.tagName | startswith("ios-v")) | select(.isPrerelease) | select(.isDraft | not)][0].tagName // ""')}
+          [ -n "$tag" ] || { echo "::error::no ios-v* prerelease to promote"; exit 1; }
+          rel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
+          [ "$(jq -r .prerelease <<<"$rel")" = true ] || { echo "::error::$tag is not a prerelease"; exit 1; }
+          jq -e '[.assets[].name] | (any(endswith("-iOS.ipa")) and any(. == "SHA256SUMS"))' <<<"$rel" >/dev/null ||
+            { echo "::error::$tag has no .ipa or SHA256SUMS"; exit 1; }
+          target=$(jq -r .target_commitish <<<"$rel")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "$tag, built from $target"
+
+      - name: Release it
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest=false
+          echo "- $TAG released" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: SideStore source
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 tools/ios/sidestore_source.py --repo "$GITHUB_REPOSITORY" --releases "$RUNNER_TEMP/releases.json" \
+            --out "$RUNNER_TEMP/sidestore.json"
+          gh release view ios-source --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create ios-source --repo "$GITHUB_REPOSITORY" --target main --latest=false \
+              --title "SideStore source (iOS)" \
+              --notes "The iOS app's SideStore source: add $(jq -r .sourceURL "$RUNNER_TEMP/sidestore.json") in SideStore > Sources."
+          gh release upload ios-source --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/sidestore.json"
+          echo "- SideStore source updated: SideStore offers it as an update" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Main moves to the release's commit
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+          TARGET: ${{ steps.pick.outputs.target }}
+        run: |
+          sha=$(git rev-parse -q --verify "$TARGET^{commit}" || git rev-parse -q --verify "origin/$TARGET^{commit}" || true)
+          if [ -z "$sha" ]; then
+            git fetch -q origin "$TARGET"
+            sha=$(git rev-parse FETCH_HEAD)
+          fi
+          if git merge-base --is-ancestor "$sha" HEAD; then
+            echo "- main already has ${sha::9}" >> "$GITHUB_STEP_SUMMARY"
+          elif git merge-base --is-ancestor HEAD "$sha"; then
+            git push -q origin "$sha:refs/heads/main"
+            echo "- main moved to ${sha::9}" >> "$GITHUB_STEP_SUMMARY"
+          elif git -c user.name="github-actions[bot]" -c user.email="41898+github-actions[bot]@users.noreply.github.com" \
+              merge --no-edit -q "$sha" -m "Merge $TAG's commit into main (automatic)" && git push -q origin HEAD:main; then
+            echo "- main moved on since ${sha::9}: merged it ($(git rev-parse --short HEAD))" >> "$GITHUB_STEP_SUMMARY"
+          else
+            git merge --abort 2>/dev/null || true
+            version=${TAG#ios-v}; version=${version%%-*}
+            branch="auto/ios-$version"
+            url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+              --title "iOS $version (released as $TAG)" \
+              --body "main moved on after $branch was built, so it isn't moved by itself: merge this to have $TAG's ios.lock on main." \
+              2>&1 || true)
+            echo "- main moved on since ${sha::9}: pull request $url" >> "$GITHUB_STEP_SUMMARY"
+          fi
