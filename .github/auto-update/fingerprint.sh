@@ -14,7 +14,8 @@
 #   DESKTOP=0.2.63 QUEUE=0.2.62x UPSTREAM_REPO=sarahkittyy/brawlonline.net EMISSARY_UPSTREAM=kalomaze/EmissaryRecomp \
 #     .github/auto-update/fingerprint.sh
 #
-# In a checkout of main (android.lock names EMISSARY_REPO). Prints the parts; writes fingerprint, upstream_sha and
+# UPSTREAM_MAIN=1: upstream's main instead of DESKTOP's commit (android-preflight.yml). In a checkout of main
+# (android.lock names EMISSARY_REPO). Prints the parts; writes fingerprint, upstream_sha and
 # upstream_why to GITHUB_OUTPUT. An upstream commit that can't be found is "unknown" in the id (update.sh then stops
 # on it with its own report), so a run after the lookup works again has another id.
 set -euo pipefail
@@ -30,7 +31,12 @@ head_of() { # repository URL, ref: the commit, or "none"
 
 main=$(git rev-parse HEAD)
 why=$(mktemp)
-if upstream=$(UPSTREAM_REPO="$UPSTREAM_REPO" bash "$here/release-commit.sh" "$DESKTOP" 2>"$why"); then
+if [ "${UPSTREAM_MAIN:-0}" = 1 ]; then
+  # android-preflight.yml: upstream's main, before it is a release.
+  upstream=$(head_of "https://github.com/$UPSTREAM_REPO.git" refs/heads/main)
+  echo "$UPSTREAM_REPO main ${upstream::9}" >"$why"
+  [ "$upstream" != none ] || upstream=unknown
+elif upstream=$(UPSTREAM_REPO="$UPSTREAM_REPO" bash "$here/release-commit.sh" "$DESKTOP" 2>"$why"); then
   :
 else
   upstream=unknown

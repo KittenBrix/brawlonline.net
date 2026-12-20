@@ -9,12 +9,14 @@
 #   ISSUE_TITLE             with issues on in the repository: that open issue is commented on, or opened ("needs");
 #                           closed with the message ("fixed")
 #
-#   .github/auto-update/notify.sh <needs|fixed|released> "<title>" <body.md> [<link>]
+#   .github/auto-update/notify.sh <needs|fixed|released|heads-up> "<title>" <body.md> [<link>]
+#
+# heads-up: android-preflight.yml's early warning (the next release will need a person); it leaves the issue alone.
 #
 # Without any channel it says so as a warning and exits 0: a message that can't be sent never fails a release.
 # Needs GH_TOKEN and GITHUB_REPOSITORY for the issue.
 set -uo pipefail
-kind=${1:?needs|fixed|released}
+kind=${1:?needs|fixed|released|heads-up}
 title=${2:?title}
 body_file=${3:?body file}
 link=${4:-}
@@ -26,7 +28,8 @@ case $kind in
   needs) icon="🔴"; tags="red_circle" ;;
   fixed) icon="🟢"; tags="green_circle" ;;
   released) icon="📱"; tags="iphone" ;;
-  *) echo "notify.sh: kind is needs, fixed or released, not $kind" >&2; exit 2 ;;
+  heads-up) icon="🟡"; tags="warning" ;;
+  *) echo "notify.sh: kind is needs, fixed, released or heads-up, not $kind" >&2; exit 2 ;;
 esac
 
 if [ -n "${ANDROID_ROBOT_WEBHOOK:-}" ]; then
@@ -54,7 +57,7 @@ if [ -n "${ANDROID_ROBOT_NTFY:-}" ]; then
   fi
 fi
 
-if [ -n "${ISSUE_TITLE:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] &&
+if [ "$kind" != heads-up ] && [ -n "${ISSUE_TITLE:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] &&
   [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues 2>/dev/null)" = true ]; then
   issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" \
     --json number -q '.[0].number // ""' 2>/dev/null)
