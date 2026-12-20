@@ -1,0 +1,432 @@
+# The BrawlOnline iOS app: this repository's launcher (launcher/src-tauri, its Xcode project in app/gen/apple) with its
+# page, game plugin and Dolphin's Sys folder, and EmissaryRecomp (the recompiled game) linked in, as an unsigned .ipa
+# for SideStore, which signs it with the player's own Apple ID. Published as the GitHub release ios-v<appVersion>[-<n>]
+# with BrawlOnline-<tag>-iOS.ipa and SHA256SUMS, and listed in the SideStore source kept on the fixed release
+# ios-source (sidestore.json, tools/ios/sidestore_source.py). Never /releases/latest: that stays the desktop release.
+#
+# The versions are android.yml's: android.lock's appVersion is the release the app is (the launcher, the page and the
+# core's matchmaking version), and ios.lock pins the EmissaryRecomp repository and commit whose tools/ios/build-engine.sh
+# builds the engine (the ios-tauri branch of the fork, which has the iOS build).
+#
+# Quick by caching (each encrypted with EMISSARY_GAME_KEY, as it is the game's code):
+#   - the engine itself, keyed by ios.lock's commit and appVersion: a launcher change does not decrypt the game's code
+#     or build the engine at all (a few minutes in all). "rebuild_engine" builds it anyway.
+#   - the engine's build folder, when the pin changes: only what changed is translated and compiled again.
+#   - the Rust build (Swatinem/rust-cache) and the plugin's toolchain.
+# A run sees caches of its own branch and the default branch: publish from Actions > iOS > Run workflow on ios-tauri
+# (where its pushes saved them), rather than with a pushed tag, which starts without them.
+#
+# A push to ios-tauri builds the next free ios-v<appVersion>-<n> as the run's artifact (7 days), never published. A
+# maintainer publishes: Run workflow with a build number and "Publish", or a pushed tag ios-v<appVersion>[-<n>].
+# Never on pull_request or pull_request_target: it decrypts the game's code.
+#
+# Needs android.yml's variable EMISSARY_GAME_REPO and secrets EMISSARY_GAME_KEY and EMISSARY_GAME_DEPLOY_KEY (else
+# every job is skipped). No signing secrets: SideStore signs. Optional: secret RANK_BADGES_TOKEN, as android.yml;
+# variable IOS_RUNNER (a JSON runs-on, default "macos-15"; a self-hosted Apple-silicon Mac builds an engine faster).
+name: iOS
+
+on:
+  push:
+    branches: [ios-tauri]
+    paths:
+      - "android.lock"
+      - "ios.lock"
+      - "launcher/**"
+      - "dolphin/Data/Sys/**"
+      - "game-code"
+      - "tools/ios/**"
+      - ".github/workflows/ios.yml"
+    tags: ['ios-v*']
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build number of this appVersion (0-99): ios-v<appVersion>-<n>; 0 makes ios-v<appVersion>'
+        required: false
+        default: '0'
+      publish:
+        description: 'Publish the GitHub release (off: keep the .ipa as a workflow artifact for 7 days)'
+        type: boolean
+        default: false
+      prerelease:
+        description: 'Publish it as a prerelease: the SideStore source leaves it out'
+        type: boolean
+        default: false
+      rebuild_engine:
+        description: 'Build EmissaryRecomp again even when the cache has this pin''s engine'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  # The tag, the app's version (CFBundleVersion: android.yml's versionCode scheme, so it grows with appVersion and the
+  # build number; SideStore offers an update by it), EmissaryRecomp's pin, and whether the tag is already published.
+  check:
+    if: vars.EMISSARY_GAME_REPO != ''
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      app_version: ${{ steps.version.outputs.app_version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      emissary_repo: ${{ steps.version.outputs.emissary_repo }}
+      emissary_commit: ${{ steps.version.outputs.emissary_commit }}
+      published: ${{ steps.version.outputs.published }}
+      sha: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          version="$(jq -er .appVersion android.lock)"
+          [[ $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::android.lock appVersion $version is not major.minor.patch"; exit 1; }
+          emissary_repo="$(jq -er .emissary.repo ios.lock)"
+          emissary_commit="$(jq -er .emissary.commit ios.lock)"
+          [[ $emissary_commit =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ios.lock emissary.commit is not a full commit id"; exit 1; }
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+            [[ $tag =~ ^ios-v([0-9]+\.[0-9]+\.[0-9]+)(-([0-9]{1,2}))?$ ]] ||
+              { echo "::error::tag $tag is not ios-v<major.minor.patch>[-<n>]"; exit 1; }
+            [[ ${BASH_REMATCH[1]} == "$version" ]] ||
+              { echo "::error::tag $tag is not this commit's android.lock appVersion $version"; exit 1; }
+            n="${BASH_REMATCH[3]:-0}"
+          elif [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            n="${BUILD:-0}"
+            [[ $n =~ ^[0-9]{1,2}$ ]] || { echo "::error::build $n is not 0-99"; exit 1; }
+          else
+            # A push: the next build number no release or tag of this appVersion has.
+            n=0
+            while gh release view "ios-v$version$([[ $n == 0 ]] || echo "-$n")" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+                  git ls-remote --exit-code --tags origin "ios-v$version$([[ $n == 0 ]] || echo "-$n")" >/dev/null 2>&1; do
+              n=$((n + 1))
+            done
+          fi
+          n=$((10#$n))
+          tag="ios-v$version"; [[ $n == 0 ]] || tag="$tag-$n"
+          IFS=. read -r major minor patch <<< "$version"
+          code=$((major * 1000000 + minor * 10000 + patch * 100 + n))
+          published=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && published=true
+          {
+            echo "tag=$tag"
+            echo "app_version=$version"
+            echo "version_code=$code"
+            echo "emissary_repo=$emissary_repo"
+            echo "emissary_commit=$emissary_commit"
+            echo "published=$published"
+          } >> "$GITHUB_OUTPUT"
+          echo "$tag: CFBundleVersion $code, EmissaryRecomp $emissary_repo@${emissary_commit::9}, published $published"
+          [[ $published == false ]] || echo "::notice::$tag is already published: nothing to build"
+
+  # The game plugin (PPOnline.rel, as android.yml builds it) and the launcher's page (release/app/dist), named as
+  # appVersion (app/gen/apple/scripts/build-page.sh).
+  launcher:
+    needs: check
+    if: needs.check.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/ci-cache/toolchains
+          key: gamecode-toolchain-${{ hashFiles('client/tools/gamecode/setup_toolchain.py') }}
+      - name: Game plugin
+        working-directory: client
+        run: |
+          git submodule update --init --recursive --depth 1 -- game-code
+          mkdir -p ~/ci-cache/toolchains
+          ln -sfn ~/ci-cache/toolchains toolchains
+          python3 tools/gamecode/setup_toolchain.py
+          sh game-code/build.sh
+          ls -l game-code/PPOnline/PPOnline.rel
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: client/launcher/package-lock.json
+      # The badges are not in git (their license forbids publishing the files): android.yml's step.
+      - name: Rank badges
+        working-directory: client
+        env:
+          CI: ''
+          RANK_BADGES_TOKEN: ${{ secrets.RANK_BADGES_TOKEN }}
+        run: bash tools/rank-badges/fetch_badges.sh
+      - name: Launcher page
+        working-directory: client/launcher
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PPO_PLUGIN_PATH: ${{ github.workspace }}/client/game-code/PPOnline/PPOnline.rel
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run stage:plugin
+          bash src-tauri/app/gen/apple/scripts/build-page.sh
+          test -f release/app/dist/renderer/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page-ios
+          path: client/launcher/release/app/dist/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugins-ios
+          path: client/launcher/release/plugins/
+          retention-days: 3
+          if-no-files-found: error
+
+  # EmissaryRecomp (from the cache, else built at ios.lock's commit), the Rust launcher and the Xcode app, packaged
+  # unsigned.
+  ipa:
+    needs: [check, launcher]
+    runs-on: ${{ fromJSON(vars.IOS_RUNNER || '"macos-15"') }}
+    timeout-minutes: 355
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      APP_VERSION: ${{ needs.check.outputs.app_version }}
+      EMISSARY_OUT: ${{ github.workspace }}/client/launcher/src-tauri/app/gen/apple/Externals/emissary
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.check.outputs.emissary_repo }}
+          ref: ${{ needs.check.outputs.emissary_commit }}
+          path: emissary
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The caches are kept per Xcode (its compiler built them), not per runner image, which changes every week.
+      - name: Xcode
+        id: image
+        run: |
+          xcodebuild -version
+          echo "id=$(xcodebuild -version | head -1 | tr -cd '[:alnum:].' )" >> "$GITHUB_OUTPUT"
+
+      # The engine this pin builds, as it was built before (the newest, so a rebuild_engine run's wins): libEmissaryRecomp.a,
+      # its record and engine-assets.
+      - name: Restore the engine
+        id: engine
+        if: ${{ !inputs.rebuild_engine }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/cache/engine-ios.tar.gz.gpg
+          key: engine-ios-${{ needs.check.outputs.emissary_commit }}-${{ needs.check.outputs.app_version }}-${{ steps.image.outputs.id }}-${{ github.run_id }}
+          restore-keys: engine-ios-${{ needs.check.outputs.emissary_commit }}-${{ needs.check.outputs.app_version }}-${{ steps.image.outputs.id }}-
+      - name: Unpack the engine
+        if: steps.engine.outputs.cache-matched-key != ''
+        env:
+          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
+        run: |
+          python emissary/tools/ci/game_code.py cache-restore --in "$RUNNER_TEMP/cache/engine-ios.tar.gz.gpg" --dir "$EMISSARY_OUT"
+          rm -f "$RUNNER_TEMP/cache/engine-ios.tar.gz.gpg"
+          cat "$EMISSARY_OUT/libEmissaryRecomp.json"
+
+      # Otherwise built: the game's code decrypted into the runner's temporary folder for this job, deleted at its end.
+      - name: The game's code
+        if: steps.engine.outputs.cache-matched-key == ''
+        working-directory: emissary
+        env:
+          DEPLOY_KEY: ${{ secrets.EMISSARY_GAME_DEPLOY_KEY }}
+          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
+          GAME_REPO: ${{ vars.EMISSARY_GAME_REPO }}
+        run: |
+          ssh_dir="$RUNNER_TEMP/game-ssh"
+          mkdir -p "$ssh_dir"
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key" && chmod 600 "$ssh_dir/key"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          GIT_SSH_COMMAND="ssh -i '$ssh_dir/key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$ssh_dir/known_hosts'" \
+            git clone -q --depth 1 "git@github.com:$GAME_REPO.git" "$RUNNER_TEMP/encrypted"
+          python tools/ci/game_code.py unpack --in "$RUNNER_TEMP/encrypted/game-code.tar.gz.gpg" --out "$RUNNER_TEMP/game/DATA"
+          # Project+'s code variants: the phone's spec when there (as android.yml), else the desktop's.
+          for v in pplus-variants-android pplus-variants; do
+            if [[ -f "$RUNNER_TEMP/encrypted/$v.tar.gz.gpg" ]]; then
+              python tools/ci/game_code.py unpack-variants --in "$RUNNER_TEMP/encrypted/$v.tar.gz.gpg" --out "$RUNNER_TEMP/game/variants"
+              echo "EMISSARY_CODE_VARIANTS=$RUNNER_TEMP/game/variants/spec.txt" >> "$GITHUB_ENV"
+              echo "code variants: $v"
+              break
+            fi
+          done
+          rm -rf "$RUNNER_TEMP/encrypted" "$ssh_dir"
+          echo "EMISSARY_GAME=$RUNNER_TEMP/game/DATA" >> "$GITHUB_ENV"
+      # The last engine build's folder (only this branch's or the default branch's), so a new pin builds only what
+      # changed.
+      - name: Restore the engine's build folder
+        id: build-cache
+        if: steps.engine.outputs.cache-matched-key == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/cache/build-ios.tar.gz.gpg
+          key: build-ios-${{ steps.image.outputs.id }}-${{ github.run_id }}
+          restore-keys: build-ios-${{ steps.image.outputs.id }}-
+      - name: Unpack the engine's build folder
+        if: steps.build-cache.outputs.cache-matched-key != ''
+        working-directory: emissary
+        env:
+          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
+        run: |
+          python tools/ci/game_code.py cache-restore --in "$RUNNER_TEMP/cache/build-ios.tar.gz.gpg" --dir build/ios
+          rm -f "$RUNNER_TEMP/cache/build-ios.tar.gz.gpg"
+      - name: Engine
+        if: steps.engine.outputs.cache-matched-key == ''
+        working-directory: emissary
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          tools/ios/build-engine.sh -Game "$EMISSARY_GAME" -BuildDir build/ios -Jobs "$(sysctl -n hw.ncpu)" \
+            -AppVersion "$APP_VERSION" ${EMISSARY_CODE_VARIANTS:+-CodeVariants "$EMISSARY_CODE_VARIANTS"}
+          lib=wiicompiled/ios/App/EmissaryBridge
+          mkdir -p "$EMISSARY_OUT"
+          cp "$lib/libEmissaryRecomp.a" "$lib/libEmissaryRecomp.json" "$EMISSARY_OUT/"
+          rsync -a --delete "$lib/engine-assets/" "$EMISSARY_OUT/engine-assets/"
+          cat "$EMISSARY_OUT/libEmissaryRecomp.json"
+      - name: Save the engine
+        if: steps.engine.outputs.cache-matched-key == ''
+        continue-on-error: true
+        working-directory: emissary
+        env:
+          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cache"
+          python tools/ci/game_code.py cache-save --dir "$EMISSARY_OUT" --out "$RUNNER_TEMP/cache/engine-ios.tar.gz.gpg"
+          python tools/ci/game_code.py cache-save --dir build/ios --out "$RUNNER_TEMP/cache/build-ios.tar.gz.gpg" \
+            --skip dotnet --skip downloads --skip logs
+      - name: Upload the engine
+        if: steps.engine.outputs.cache-matched-key == ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/cache/engine-ios.tar.gz.gpg
+          key: engine-ios-${{ needs.check.outputs.emissary_commit }}-${{ needs.check.outputs.app_version }}-${{ steps.image.outputs.id }}-${{ github.run_id }}
+      - name: Upload the engine's build folder
+        if: steps.engine.outputs.cache-matched-key == ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/cache/build-ios.tar.gz.gpg
+          key: build-ios-${{ steps.image.outputs.id }}-${{ github.run_id }}
+      - name: Remove the game's code
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/cache" emissary/build/ios/source/wiicompiled/game
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/launcher/src-tauri -> target
+          key: ios
+      - uses: actions/download-artifact@v4
+        with:
+          name: page-ios
+          path: client/launcher/release/app/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugins-ios
+          path: client/launcher/release/plugins
+
+      # Release, for a generic iOS device, unsigned: SideStore signs it with the player's Apple ID.
+      - name: App
+        working-directory: client/launcher/src-tauri/app/gen/apple
+        env:
+          VERSION_CODE: ${{ needs.check.outputs.version_code }}
+        run: |
+          set +e
+          xcodebuild -project brawl-online-launcher.xcodeproj -scheme brawl-online-launcher_iOS \
+            -configuration release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$VERSION_CODE" \
+            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+          status=$?
+          set -e
+          grep -E '\*\* BUILD' "$RUNNER_TEMP/xcodebuild.log" || true
+          if [[ $status != 0 ]]; then grep -E 'error:' "$RUNNER_TEMP/xcodebuild.log" | head -40; tail -30 "$RUNNER_TEMP/xcodebuild.log"; exit 1; fi
+      - name: Package
+        run: |
+          app="$RUNNER_TEMP/dd/Build/Products/release-iphoneos/Brawl Online.app"
+          test -f "$app/dsp_coef.bin" -a -f "$app/bundled/plugins/PPOnline.rel" -a -f "$app/dist/renderer/index.html"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$app/Info.plist"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" out
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/BrawlOnline-$TAG-iOS.ipa" Payload)
+          ls -l out
+      - name: Build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-logs
+          path: |
+            ${{ runner.temp }}/xcodebuild.log
+            emissary/build/ios/logs/
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: out/*.ipa
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: [check, ipa]
+    if: github.ref_type == 'tag' || inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ipa
+          path: out
+      - name: Publish
+        working-directory: out
+        env:
+          PRERELEASE: ${{ inputs.prerelease && '--prerelease' || '' }}
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          sha256sum *.ipa > SHA256SUMS
+          source_url="https://github.com/$GITHUB_REPOSITORY/releases/download/ios-source/sidestore.json"
+          cat > notes.md <<EOF
+          BrawlOnline for iPhone and iPad (iOS 15 or later), Brawl Online ${{ needs.check.outputs.app_version }} with EmissaryRecomp built in.
+
+          Install with SideStore: add the source $source_url (or open the .ipa in SideStore), which signs it with
+          your own Apple ID and offers the next releases as updates.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "BrawlOnline $TAG" \
+            --notes-file notes.md --latest=false $PRERELEASE *.ipa SHA256SUMS
+      - name: SideStore source
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          python3 tools/ios/sidestore_source.py --repo "$GITHUB_REPOSITORY" --releases releases.json --out sidestore.json
+          gh release view ios-source --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create ios-source --repo "$GITHUB_REPOSITORY" --target "${{ needs.check.outputs.sha }}" --latest=false \
+              --title "SideStore source (iOS)" --notes "The iOS app's SideStore source: add $(jq -r .sourceURL sidestore.json) in SideStore > Sources."
+          gh release upload ios-source --repo "$GITHUB_REPOSITORY" --clobber sidestore.json

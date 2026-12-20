@@ -12,6 +12,9 @@ settingGroups:
     base:
       PRODUCT_NAME: Brawl Online
       PRODUCT_BUNDLE_IDENTIFIER: net.brawlonline.launcher
+      # A local build's; CI gives the release's (Info.plist's CFBundleShortVersionString, CFBundleVersion).
+      MARKETING_VERSION: 0.1.0
+      CURRENT_PROJECT_VERSION: "0"
 targetTemplates:
   app:
     type: application
@@ -61,8 +64,10 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         # Netplay talks to the other players over the local network too.
         NSLocalNetworkUsageDescription: Brawl Online connects to other players on your network for online matches.
-        CFBundleShortVersionString: 0.1.0
-        CFBundleVersion: "0.1.0"
+        # The release (android.lock's appVersion) and its build number (Android's versionCode scheme),
+        # which .github/workflows/ios.yml passes to xcodebuild; SideStore compares builds by CFBundleVersion.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     entitlements:
       path: brawl-online-launcher_iOS/brawl-online-launcher_iOS.entitlements
     scheme:

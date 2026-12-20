@@ -510,14 +510,14 @@
 			path = shared2;
 			sourceTree = "<group>";
 		};
-		"TEMP_1C8ADD80-B2CB-4165-B7AA-1968563905C5" /* arm64 */ = {
+		"TEMP_92928D20-97C4-4D9F-98EC-C56CAC5C7F8A" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
 			sourceTree = "<group>";
 		};
-		"TEMP_B44B8CED-4B95-4898-A373-371018085260" /* x86_64 */ = {
+		"TEMP_B377AF22-58F1-4A3B-BE99-3FE97EACF0C0" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -750,6 +750,7 @@
 					x86_64,
 				);
 				CODE_SIGN_ENTITLEMENTS = "brawl-online-launcher_iOS/brawl-online-launcher_iOS.entitlements";
+				CURRENT_PROJECT_VERSION = 0;
 				EMISSARY_LIB = "$(SRCROOT)/Externals/emissary/libEmissaryRecomp.a";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
@@ -760,6 +761,7 @@
 				INFOPLIST_FILE = "brawl-online-launcher_iOS/Info.plist";
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				MARKETING_VERSION = 0.1.0;
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-Wl,-U,___executable_start",
@@ -792,6 +794,7 @@
 					x86_64,
 				);
 				CODE_SIGN_ENTITLEMENTS = "brawl-online-launcher_iOS/brawl-online-launcher_iOS.entitlements";
+				CURRENT_PROJECT_VERSION = 0;
 				EMISSARY_LIB = "$(SRCROOT)/Externals/emissary/libEmissaryRecomp.a";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
@@ -802,6 +805,7 @@
 				INFOPLIST_FILE = "brawl-online-launcher_iOS/Info.plist";
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				MARKETING_VERSION = 0.1.0;
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-Wl,-U,___executable_start",
