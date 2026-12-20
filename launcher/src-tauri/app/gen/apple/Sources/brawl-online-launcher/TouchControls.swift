@@ -445,8 +445,13 @@ private final class TouchControlsView: UIView {
         var count: Int32 = 0
         guard let game = gameWindow, let list = SDL_GetWindows(&count) else { return false }
         defer { SDL_free(list) }
-        // The newest: SDL lists its windows in the order they were made, and this session's is made last.
-        guard count > 0, let sdl = list[Int(count) - 1] else { return false }
+        // The SDL window drawn in `game` (an earlier session's can still be listed); else the newest, SDL's first.
+        guard count > 0 else { return false }
+        let windows = (0..<Int(count)).compactMap { list[$0] }
+        let gamePointer = Unmanaged.passUnretained(game).toOpaque()
+        guard let sdl = windows.first(where: {
+            SDL_GetPointerProperty(SDL_GetWindowProperties($0), "SDL.window.uikit.window", nil) == gamePointer
+        }) ?? windows.first else { return false }
         let at = convert(p, to: game)
         var event = [UInt8](repeating: 0, count: 128)
         event.withUnsafeMutableBytes { raw in
@@ -668,4 +673,7 @@ private extension UIColor {
 
 @_silgen_name("SDL_GetWindows") private func SDL_GetWindows(_ count: UnsafeMutablePointer<Int32>?) -> UnsafeMutablePointer<OpaquePointer?>?
 @_silgen_name("SDL_GetWindowID") private func SDL_GetWindowID(_ window: OpaquePointer?) -> UInt32
+@_silgen_name("SDL_GetWindowProperties") private func SDL_GetWindowProperties(_ window: OpaquePointer?) -> UInt32
+@_silgen_name("SDL_GetPointerProperty") private func SDL_GetPointerProperty(_ props: UInt32, _ name: UnsafePointer<CChar>,
+                                                                            _ fallback: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
 @_silgen_name("SDL_free") private func SDL_free(_ memory: UnsafeMutableRawPointer?)

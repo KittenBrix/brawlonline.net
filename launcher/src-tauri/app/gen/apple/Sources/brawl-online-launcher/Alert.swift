@@ -53,15 +53,22 @@ func presentWhenFree(attempts: Int, cancel: @escaping () -> Void, _ make: @escap
         return
     }
     let shown = make(presenter)
-    presenter.present(shown, animated: true)
+    // Refused, it never shows: then its completion never runs. (Shown and answered within the second is no refusal.)
+    var presented = false
+    presenter.present(shown, animated: true) { presented = true }
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-        if shown.presentingViewController == nil && !shown.isBeingDismissed { cancel() }
+        if !presented && shown.presentingViewController == nil { cancel() }
     }
 }
 
+/// Over the launcher's own window, never the game's: a game's window leaves the scene when the game ends
+/// (EmissaryGlue.swift), and what it showed goes with it, unanswered.
 func alertPresenter() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
+    let launcher = scenes.flatMap(\.windows).filter {
+        $0.rootViewController.map { NSStringFromClass(type(of: $0)) } != "SDL_uikitviewcontroller"
+    }
+    let window = launcher.first { $0.isKeyWindow } ?? launcher.first
     var top = window?.rootViewController
     while let presented = top?.presentedViewController { top = presented }
     return top
