@@ -20,7 +20,8 @@
 #     EMISSARY_UPSTREAM=kalomaze/EmissaryRecomp .github/auto-update/update.sh
 #
 # UPSTREAM_REF, EMISSARY_REF and EMISSARY_UPSTREAM_REF (a branch or a commit; default main, master, master) pin what is
-# merged: to replay an earlier update as a test. UPSTREAM_REF=release: DESKTOP's own commit. RERERE_TRAIN (default 15):
+# merged: to replay an earlier update as a test. UPSTREAM_REF=release: DESKTOP's own commit (or that commit, looked up
+# already, with UPSTREAM_WHY: release-commit.sh's note on it for the report). RERERE_TRAIN (default 15):
 # how many recent merges rerere learns from; RERERE_FROM: other branches whose merges it learns from too.
 set -euo pipefail
 : "${DESKTOP:?desktop version}" "${UPSTREAM_REPO:?}" "${EMISSARY_REPO:?}" "${EMISSARY_UPSTREAM:?}"
@@ -51,6 +52,9 @@ if [ "$UPSTREAM_REF" = release ]; then
     exit 4
   fi
   echo "- Brawl Online: $(tr '\n' ' ' <"$report.why")" >>"$report"
+elif [ -n "${UPSTREAM_WHY:-}" ]; then
+  # The release's commit looked up before (android-auto-release.yml: fingerprint.sh), passed as UPSTREAM_REF.
+  echo "- Brawl Online: $UPSTREAM_WHY" >>"$report"
 fi
 rm -f "$report.why"
 git fetch -q upstream "$UPSTREAM_REF"

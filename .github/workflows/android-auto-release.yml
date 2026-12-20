@@ -21,6 +21,11 @@
 # "Android <version> needs a person" with the report, and stops. Nothing here moves main or publishes a release
 # phones take: android-promote.yml does that.
 #
+# A failed run is remembered by what it was made of (.github/auto-update/fingerprint.sh: the desktop's commit, main,
+# the queue, EmissaryRecomp, this workflow), and a run with the same inputs stops in seconds instead of failing again
+# (the watcher starts the robot every 10 minutes while a version has no build). A person's fix moves one of them, and
+# the next run builds; Run workflow with "force" runs it anyway.
+#
 # Needs, besides android.yml's: Settings > Actions > General > Workflow permissions "Read and write" (it pushes the
 # branch, starts android.yml and writes the issue). Optional: secret EMISSARY_PUSH_TOKEN (a token with contents:write
 # on android.lock's EmissaryRecomp repository): with it kalomaze's EmissaryRecomp master is merged into KittenBrix's
@@ -64,6 +69,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0   # the merge needs its base, and rerere main's earlier merges
+
       - name: What the desktop is on, and what phones have
         id: plan
         env:
@@ -99,19 +109,65 @@ jobs:
             echo "queue=$queue"
             echo "go=$go"
           } >> "$GITHUB_OUTPUT"
+          # What this run is made of (.github/auto-update/fingerprint.sh): the same inputs as a run that failed fail
+          # the same way, so the next step stops here rather than fail again every 10 minutes.
+          if [ "$go" = true ]; then
+            DESKTOP=$desktop QUEUE=${queue:-none} bash .github/auto-update/fingerprint.sh
+          fi
 
-      - uses: actions/checkout@v4
-        if: steps.plan.outputs.go == 'true'
+      # A run with the same fingerprint failed: nothing it merges or checks changed since. Remembered in a small cache
+      # entry (android-robot-failed-<fingerprint>, holding that run's link and why) for 7 days; "force" skips this.
+      - name: Did a run with the same inputs already fail?
+        id: memory
+        if: steps.plan.outputs.go == 'true' && inputs.force != true
+        uses: actions/cache/restore@v4
         with:
-          ref: main
-          fetch-depth: 0   # the merge needs its base, and rerere main's earlier merges
+          path: ${{ runner.temp }}/robot-memory
+          key: android-robot-failed-${{ steps.plan.outputs.fingerprint }}
+      # A failure that may pass on its own (a network error, a flaky test) is a strike first, remembered as failed only
+      # the second time.
+      - name: Did a run with the same inputs fail once already?
+        id: strike
+        if: steps.plan.outputs.go == 'true' && steps.memory.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/robot-strike
+          key: android-robot-strike-${{ steps.plan.outputs.fingerprint }}
+          lookup-only: true
+
+      - name: Go, or stop as the last run with these inputs did
+        id: decide
+        if: steps.plan.outputs.go == 'true'
+        env:
+          HIT: ${{ steps.memory.outputs.cache-hit }}
+          FINGERPRINT: ${{ steps.plan.outputs.fingerprint }}
+          MEMORY: ${{ runner.temp }}/robot-memory/failed.md
+        run: |
+          if [ "$HIT" = true ]; then
+            {
+              echo "## Nothing changed since the last failed run: not run again"
+              echo
+              echo "Inputs $FINGERPRINT (desktop, upstream, main, the queue, EmissaryRecomp: see the first step's log)."
+              echo
+              cat "$MEMORY" 2>/dev/null || echo "- (the failed run's note is missing)"
+              echo
+              echo "A push to main, the queue branch or EmissaryRecomp makes the next run try again; or Run workflow with"
+              echo "**force**."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::inputs $FINGERPRINT already failed: $(head -1 "$MEMORY" 2>/dev/null)"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Merge the desktop release, take EmissaryRecomp, set android.lock
         id: update
-        if: steps.plan.outputs.go == 'true'
+        if: steps.decide.outputs.run == 'true'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
-          UPSTREAM_REF: release
+          # The release's commit as fingerprint.sh found it ("unknown": update.sh looks again and reports why not).
+          UPSTREAM_REF: ${{ steps.plan.outputs.upstream_sha != 'unknown' && steps.plan.outputs.upstream_sha || 'release' }}
+          UPSTREAM_WHY: ${{ steps.plan.outputs.upstream_why }}
           EMISSARY_REPO_PUSH_TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN }}
           REPORT: ${{ runner.temp }}/report.md
         run: |
@@ -132,7 +188,7 @@ jobs:
       # from upstream is a person's to look at, not the robot's to build and release.
       - name: Check the desktop's merge leaves the Android app's own files alone
         id: guard
-        if: steps.plan.outputs.go == 'true' && steps.update.outputs.code == '0'
+        if: steps.decide.outputs.run == 'true' && steps.update.outputs.code == '0'
         env:
           UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
           REPORT: ${{ runner.temp }}/report.md
@@ -203,6 +259,7 @@ jobs:
             } >> "$REPORT"
             echo "$errors"
             ok=false
+            echo "types_ok=false" >> "$GITHUB_OUTPUT"
           else
             echo "- launcher: type-checked (tsconfig.android.json)" >> "$REPORT"
           fi
@@ -222,6 +279,7 @@ jobs:
             } >> "$REPORT"
             tail -60 "$RUNNER_TEMP/vitest.txt"
             ok=false
+            echo "tests_ok=false" >> "$GITHUB_OUTPUT"
           else
             echo "- launcher: $(grep -E "^ +Tests " "$RUNNER_TEMP/vitest.txt" | tr -s ' ' | head -1)" >> "$REPORT"
           fi
@@ -266,8 +324,60 @@ jobs:
             echo "  **Android promote** after trying it on a phone)."
           } >> "$REPORT"
 
+      # A run that didn't get to its build is remembered by its inputs' fingerprint, so the runs after it with the same
+      # inputs stop at once (the memory step above). What fails the same way every time (a conflict, the Android files
+      # guard, type errors) is remembered at once; anything else (a flaky test, the network) the second time.
+      - name: Remember the failure
+        id: remember
+        if: always() && steps.decide.outputs.run == 'true' && (failure() || steps.types.outputs.ok != 'true')
+        env:
+          CODE: ${{ steps.update.outputs.code }}
+          GUARD: ${{ steps.guard.outputs.ok }}
+          TYPES: ${{ steps.types.outputs.types_ok }}
+          STRUCK: ${{ steps.strike.outputs.cache-hit }}
+          FINGERPRINT: ${{ steps.plan.outputs.fingerprint }}
+          REPORT: ${{ runner.temp }}/report.md
+          MEMORY: ${{ runner.temp }}/robot-memory
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          why=$(grep -E '^- \*\*' "$REPORT" 2>/dev/null | head -3 | sed -E 's/\*\*//g; s/^- //' | tr '\n' ' ' | cut -c1-400)
+          if [ "$CODE" = 2 ] || [ "$CODE" = 3 ] || [ "$GUARD" = false ] || [ "$TYPES" = false ]; then
+            kind=failed
+          elif [ "$STRUCK" = true ]; then
+            kind=failed
+            why="failed twice with these inputs: ${why:-see the run}"
+          else
+            kind=strike
+          fi
+          mkdir -p "$MEMORY"
+          {
+            echo "- failed: $RUN ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            echo "- why: ${why:-see the run}"
+          } > "$MEMORY/failed.md"
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          if [ "$kind" = failed ]; then
+            echo "- **remembered:** the runs after this one with the same inputs ($FINGERPRINT) stop at once, until main," \
+              "the queue or EmissaryRecomp moves (or Run workflow with force)" >> "$REPORT"
+          else
+            echo "- this may pass on its own: the next run tries once more with the same inputs ($FINGERPRINT)" >> "$REPORT"
+          fi
+      - name: Save the failure
+        if: always() && steps.remember.outputs.kind == 'failed'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/robot-memory
+          key: android-robot-failed-${{ steps.plan.outputs.fingerprint }}
+      - name: Save the strike
+        if: always() && steps.remember.outputs.kind == 'strike'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/robot-memory
+          key: android-robot-strike-${{ steps.plan.outputs.fingerprint }}
+
       - name: Report
-        if: always() && steps.plan.outputs.go == 'true'
+        if: always() && steps.decide.outputs.run == 'true'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
           OK: ${{ steps.types.outputs.ok == 'true' }}
