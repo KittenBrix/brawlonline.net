@@ -37,9 +37,13 @@ static ON_EXIT: Mutex<Option<OnExit>> = Mutex::new(None);
 /// The variables the last start set: a start sets its own and unsets the rest (one process).
 static SET_VARS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The game ended: called on the main thread (EmissaryGlue.swift), which is no thread of the async
+/// runtime's, and what the launcher does then starts async work (Emissary's set_running spawns): a
+/// call from here panicked ("there is no reactor running") and the panic, across the C call, ended
+/// the app. It runs on the runtime's blocking pool, as a desktop program's exit is reported.
 extern "C" fn engine_exited(code: i32) {
     if let Some(on_exit) = ON_EXIT.lock().unwrap().take() {
-        on_exit(i64::from(code));
+        tauri::async_runtime::spawn_blocking(move || on_exit(i64::from(code)));
     }
 }
 
