@@ -107,8 +107,14 @@ struct Listeners {
 
 /// What `stop()` needs of the running process.
 struct Running {
-    killer: NodeKiller,
+    killer: Killer,
     alive: bool,
+}
+
+/// What ends it: a spawned process, or the engine built into the launcher (in_app).
+enum Killer {
+    Process(NodeKiller),
+    InApp(Arc<dyn crate::in_app::InAppEngine>),
 }
 
 #[derive(Default)]
@@ -226,6 +232,11 @@ impl DolphinInstance {
         self.0.process.lock().unwrap().killed
     }
 
+    /// It was started and has ended already: its close listeners have run, or are on their way.
+    pub fn exited(&self) -> bool {
+        self.0.process.lock().unwrap().running.as_ref().is_some_and(|r| !r.alive)
+    }
+
     /// Ends the Dolphin process (a spectated stream's end, docs/design/spectating.md §6.2).
     pub fn stop(&self) {
         let mut state = self.0.process.lock().unwrap();
@@ -240,6 +251,9 @@ impl DolphinInstance {
     async fn start_process(&self, params: &[String]) -> Result<(), StartError> {
         let executable_path = self.0.executable_path.clone();
         let opts = &self.0.spawn_options;
+        if let Some(engine) = crate::in_app::engine_for(&executable_path) {
+            return self.start_in_app(engine, params);
+        }
         let platform = Platform::current();
         // On macOS, the default process.spawn seems to have odd overhead and causes deadlocks in Dolphin's rendering
         // process - as best I can tell, it's not separating the event loops and just choking immediately.
@@ -276,7 +290,7 @@ impl DolphinInstance {
             let mut state = self.0.process.lock().unwrap();
             state.started = true;
             state.pid = Some(pid);
-            state.running = Some(Running { killer: child.killer(), alive: true });
+            state.running = Some(Running { killer: Killer::Process(child.killer()), alive: true });
         }
 
         let stdin = child.stdin.take();
@@ -309,6 +323,41 @@ impl DolphinInstance {
                 }
             }
         });
+        Ok(())
+    }
+
+    /// start_process for the engine built into the launcher: its exit is the close a process's
+    /// would be (`code`, or SIGTERM when stop() ended it).
+    fn start_in_app(&self, engine: Arc<dyn crate::in_app::InAppEngine>, params: &[String]) -> Result<(), StartError> {
+        let env = self.0.spawn_options.env.clone().unwrap_or_default();
+        {
+            let mut state = self.0.process.lock().unwrap();
+            state.started = true;
+            state.pid = None;
+            state.running = Some(Running { killer: Killer::InApp(engine.clone()), alive: true });
+        }
+        let this = self.clone();
+        let on_exit = Box::new(move |code: i64| {
+            let killed = {
+                let mut state = this.0.process.lock().unwrap();
+                if let Some(running) = state.running.as_mut() {
+                    running.alive = false;
+                }
+                state.killed
+            };
+            if killed {
+                this.emit_close(None, Some("SIGTERM".to_owned()));
+            } else {
+                this.emit_close(Some(code), None);
+            }
+        });
+        if let Err(message) = engine.start(&self.0.executable_path, &env, params, on_exit) {
+            let mut state = self.0.process.lock().unwrap();
+            state.running = None;
+            state.started = false;
+            LOG.error(format!("Could not start {}: {message}", self.0.executable_path));
+            return Err(StartError::Failed(InstallError::new(message)));
+        }
         Ok(())
     }
 
@@ -435,7 +484,10 @@ fn merge_env(mut base: Env, extra: &[(String, String)]) -> Env {
 
 /// `child.kill()`: Windows `TerminateProcess(handle, 1)`, elsewhere SIGTERM. True when it was sent.
 fn kill(running: &Running) -> bool {
-    running.killer.kill()
+    match &running.killer {
+        Killer::Process(killer) => killer.kill(),
+        Killer::InApp(engine) => engine.stop(),
+    }
 }
 
 /// Node's `(code, signal)` of an exit. On Windows the code is the process's DWORD (a crash is

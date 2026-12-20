@@ -4,9 +4,12 @@
 //! modules, the app, the window.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// iOS leaves the desktop's windows, menus and dialogs unused.
+#![cfg_attr(mobile, allow(dead_code, unused_imports, unused_mut))]
 
 mod adapters;
 mod applog;
+#[cfg_attr(mobile, path = "mobile/browser_windows.rs")]
 mod browser_windows;
 mod dialog;
 mod dropped_files;
@@ -24,6 +27,10 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 mod menu;
+#[cfg(target_os = "ios")]
+#[path = "mobile/emissary.rs"]
+mod ios_emissary;
+#[cfg_attr(mobile, path = "mobile/multiview_window.rs")]
 mod multiview_window;
 mod protocols;
 mod shell;
@@ -65,7 +72,20 @@ pub fn quit(app: &AppHandle, host: &Arc<host::Host>) {
     life::quit(app, host, shutdown::QuitInfo { exit_code: 0, for_update: false });
 }
 
-fn main() {
+/// iOS: the app's start, called by the Xcode project's `main` through Tauri's `start_app`.
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+pub fn mobile_run() {
+    #[cfg(target_os = "ios")]
+    {
+        ios_emissary::set_up_process();
+        ios_emissary::register();
+    }
+    main();
+}
+
+// `pub`: the library target (iOS) reaches everything through it, as the program does.
+pub fn main() {
     // ORIGINAL_XDG_CURRENT_DESKTOP is set in the launcher's own environment as it starts, so every
     // program the launcher starts has it (ppo_common::node_spawn): first of all, before any thread
     // exists.
@@ -227,7 +247,7 @@ fn main() {
     let mut second_rx = Some(second_rx);
     #[cfg(windows)]
     let for_exit_log = platform_log.clone();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(host)
         .register_asynchronous_uri_scheme_protocol("app", move |_, request, responder| {
             protocols::app(&for_app, request, responder)
@@ -238,8 +258,11 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol("ppo-sync", move |_, request, responder| {
             protocols::sync(&for_sync, request, responder)
         })
-        .invoke_handler(tauri::generate_handler![host::ipc_invoke, host::ipc_send])
-        .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
+        .invoke_handler(tauri::generate_handler![host::ipc_invoke, host::ipc_send]);
+    // A phone has no menu bar.
+    #[cfg(desktop)]
+    let builder = builder.on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()));
+    builder
         .setup(move |app| {
             // The app is ready. The log's preload file is written first.
             life::write_log_preload(&for_setup.env.user_data_dir);

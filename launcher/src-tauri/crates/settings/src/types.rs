@@ -456,7 +456,12 @@ impl SettingsSchema {
             use_monthly_subfolders: f(s, "useMonthlySubfolders", &d.use_monthly_subfolders),
             extra_slp_paths: f(s, "extraSlpPaths", &d.extra_slp_paths),
             launch_game_on_play: f(s, "launchGameOnPlay", &d.launch_game_on_play),
-            play_project_plus_with: f(s, "playProjectPlusWith", &d.play_project_plus_with),
+            // iOS runs no Dolphin: the app's own EmissaryRecomp plays, whatever the file says.
+            play_project_plus_with: if cfg!(target_os = "ios") {
+                PlayProjectPlusWith::Emissary
+            } else {
+                f(s, "playProjectPlusWith", &d.play_project_plus_with)
+            },
             online_game: f(s, "onlineGame", &d.online_game),
             emissary_auto_update: f(s, "emissaryAutoUpdate", &d.emissary_auto_update),
             brawlback_crossplay: f(s, "brawlbackCrossplay", &d.brawlback_crossplay),

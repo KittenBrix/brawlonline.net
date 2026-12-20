@@ -292,7 +292,14 @@ pub fn setup(registry: &mut Registry, events: Events, deps: GameAssetsSetup) -> 
             let inner = inner.clone();
             move || {
                 let inner = inner.clone();
-                async move { inner.sources().await }
+                async move {
+                    // iOS runs no programs, so there is no DolphinTool to read the disc with; the
+                    // launcher keeps its own look there, as Android's does (ANDROID.md).
+                    if cfg!(target_os = "ios") {
+                        return Ok(None);
+                    }
+                    inner.sources().await
+                }
             }
         }),
         extract_game_assets(),

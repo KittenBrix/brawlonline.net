@@ -49,6 +49,12 @@ pub async fn open_external(url: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || platform::open_external(&url)).await.unwrap_or_else(|err| Err(err.to_string()))
 }
 
+/// The launcher's own links (Host::open_external) on iOS, where `open` can't start a program.
+#[cfg(target_os = "ios")]
+pub fn open_external_now(url: &str) -> Result<(), String> {
+    platform::open_external(url)
+}
+
 /// `shell.trashItem(path)`: `Err` is the rejection's message.
 pub async fn trash_item(path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || platform::trash_item(&path)).await.unwrap_or_else(|err| Err(err.to_string()))
@@ -363,9 +369,53 @@ mod platform {
     }
 }
 
+/// iOS: links open in the system's browser (UIApplication `openURL:`, on the main thread, where
+/// UIKit wants it); a phone has no file manager or trash, so those are answered as failed.
+#[cfg(target_os = "ios")]
+mod platform {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSDictionary, NSString, NSURL};
+
+    pub fn open_path(path: &str) -> Option<String> {
+        log::info!("iOS: no app opens the path {path}");
+        Some("Failed to open path".to_string())
+    }
+
+    pub fn open_external(url: &str) -> Result<(), String> {
+        let spec = tauri::Url::parse(url).map(|u| u.to_string()).unwrap_or_default();
+        if spec.is_empty() {
+            return Err("Invalid URL".to_string());
+        }
+        let Some((app, _)) = crate::window::app() else { return Err("Failed to open URL".to_string()) };
+        app.run_on_main_thread(move || {
+            let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(&spec)) else { return };
+            let Some(class) = AnyClass::get(c"UIApplication") else { return };
+            unsafe {
+                let shared: *mut AnyObject = msg_send![class, sharedApplication];
+                if shared.is_null() {
+                    return;
+                }
+                let options = NSDictionary::<NSString, AnyObject>::new();
+                let none: *const AnyObject = std::ptr::null();
+                let _: () = msg_send![shared, openURL: &*ns_url, options: &*options, completionHandler: none];
+            }
+        })
+        .map_err(|err| err.to_string())
+    }
+
+    pub fn trash_item(_path: &str) -> Result<(), String> {
+        Err("There is no trash on iOS".to_string())
+    }
+
+    pub fn show_item_in_folder(path: &str) {
+        log::info!("iOS: no file manager to show {path}");
+    }
+}
+
 /// Linux: shell/common/platform_util_linux.cc (xdg-open, xdg-email and the trash
 /// programs it starts), started as programs of the system (linux::host_command).
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
 mod platform {
     /// `XDGUtil`: the program with `MM_NOTTTY=1`; `None` when it could not be started (no answer
     /// ever comes then), else whether it ended with 0 and its exit code's description.

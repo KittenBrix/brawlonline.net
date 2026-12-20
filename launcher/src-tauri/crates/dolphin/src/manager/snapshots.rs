@@ -397,7 +397,8 @@ impl DolphinManager {
         // waits for a disc until the maker's time is up and keeps nothing (bug report #769: a player with no disc image
         // set ran two 2-minute makers of Project+). Not trouble: the disc is in the fingerprint, so setting one looks
         // again. EmissaryRecomp's checks its own game files against the disc (prepare_for_snapshot_maker).
-        let dolphin = matches!(self.get_iso_path().await, Ok(Some(iso)) if !iso.is_empty());
+        // (iOS runs no Dolphin.)
+        let dolphin = !cfg!(target_os = "ios") && matches!(self.get_iso_path().await, Ok(Some(iso)) if !iso.is_empty());
         if !dolphin && !recomp {
             self.state().snapshot_setup_trouble = trouble;
             return Ok(Vec::new());

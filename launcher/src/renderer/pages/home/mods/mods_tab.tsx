@@ -776,7 +776,7 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
         onRefreshControllers={() => void modsService.refreshControllers().catch(() => undefined)}
         onDismissError={() => void modsService.dismissError().catch(() => undefined)}
         onAddBuild={() => {
-          if (window.launcher?.bootstrap?.isAndroid) {
+          if (window.launcher?.bootstrap?.isAndroid && !window.launcher.bootstrap.isIos) {
             // A phone: Android's file picker, then the disc's header (android/other_games.ts). The game added (or
             // already there) is said, and the list opens on the added games, where a tap plays it: without that, an
             // added game sat behind the list's Games switch and players thought Add game did nothing.

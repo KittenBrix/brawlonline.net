@@ -51,6 +51,8 @@ export type AppBootstrap = {
   isWindows: boolean;
   /** The Android app (src/android: ANDROID.md); the desktop leaves it out. */
   isAndroid?: boolean;
+  /** The iOS app, which has the phone layout (isAndroid too) but not the Android app's own bridge. */
+  isIos?: boolean;
   /** The Android app's own version (0.2.49-3); the desktop leaves it out. */
   appVersion?: string;
   /** "x64" or "arm64" (Linux has a build of each). */

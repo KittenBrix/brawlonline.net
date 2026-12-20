@@ -188,6 +188,9 @@ impl Host {
                     // Every endpoint's failure is logged on the "ipc" scope before the page gets it.
                     if endpoint && !is_bridge_channel(channel) {
                         IPC_LOG.error(endpoint_error_line(&err));
+                        // (iOS: which call, since its failures are this port's to find.)
+                        #[cfg(target_os = "ios")]
+                        IPC_LOG.error(format!("(the call above: {channel})"));
                     }
                     Err(err.js_string())
                 }
@@ -224,7 +227,12 @@ impl Host {
 
     /// The address in the player's browser.
     pub fn open_external(&self, url: &str) {
-        if let Err(err) = open::that_detached(url) {
+        // iOS: UIApplication openURL (shell_ops), as `open` starts a program there, which an app can't.
+        #[cfg(target_os = "ios")]
+        let opened = shell_ops::open_external_now(url);
+        #[cfg(not(target_os = "ios"))]
+        let opened = open::that_detached(url);
+        if let Err(err) = opened {
             log::warn!("{url} could not be opened: {err}");
         }
     }
