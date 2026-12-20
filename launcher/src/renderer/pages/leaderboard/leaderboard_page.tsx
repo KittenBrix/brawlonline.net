@@ -40,7 +40,7 @@ import type { LeaderboardEntry } from "@/services/backend/types";
 
 import { LeaderboardPageMessages as Messages } from "./leaderboard_page.messages";
 import styles from "./leaderboard_page.module.css";
-import { RankChartButton } from "./rank_chart";
+import { RankChartHead } from "./rank_chart";
 
 /**
  * A phone held upright (usePhoneLayout): about 350 px for the table. The six columns' fixed widths came to 488 px, so
@@ -379,9 +379,8 @@ export const LeaderboardHead = React.memo(function LeaderboardHead({ game }: { g
           <span style={positionStyle}>{Messages.position()}</span>
         </TableCell>
         <TableCell align="center" sx={{ whiteSpace: "nowrap" }}>
-          {Messages.rank()}
-          {/* The cutoffs and how rare each tier is (Sarah's board). */}
-          <RankChartButton game={game} />
+          {/* The word, and a "?" for the cutoffs and how rare each tier is (Sarah's board). */}
+          <RankChartHead label={Messages.rank()} game={game} />
         </TableCell>
         <TableCell>{Messages.player()}</TableCell>
         <TableCell>{Messages.main()}</TableCell>
