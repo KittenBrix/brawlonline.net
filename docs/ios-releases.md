@@ -9,8 +9,10 @@ released it. So an iOS release is never ahead of what Android shipped.
 1. **Android promote** (`android-promote.yml`) releases `android-v<version>`, moves `main` to its commit, then
    starts **iOS auto-release**.
 2. **iOS auto-release** (`ios-auto-release.yml`; also runs hourly in case that start was missed):
-   - builds from the Android release's own commit, so nothing pushed to `main` since ships. A release from before
-     the iOS app was merged is built from `main` while `main` is still on its version;
+   - builds from the Android release's own commit, so no app code pushed to `main` since ships. The iOS build files
+     (`ios.lock`, `tools/ios`, `ios.yml`) come from `main`, so a fix to the iOS build or a new engine pin on `main`
+     reaches it. A release from before the iOS app was merged is built from `main` while `main` is still on its
+     version;
    - builds an Android rebuild (`android-v<version>-<n>`) again: each iOS release's notes say which Android release
      it follows;
    - doesn't start the same code again after a failed build: it opens an issue, and a person fixes it and runs it
