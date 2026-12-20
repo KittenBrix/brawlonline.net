@@ -155,6 +155,12 @@ jobs:
           key: gamecode-toolchain-${{ hashFiles('client/tools/gamecode/setup_toolchain.py') }}
       - name: Game plugin
         working-directory: client
+        # Since 0.2.64 the plugin draws the rank badges, and its build fetches them (tools/rank-badges/fetch_badges.sh),
+        # which in CI refuses to make blank placeholders without RANK_BADGES_TOKEN: the empty CI lets this repository,
+        # which may not have the token, build with blank badges, as the Rank badges step below does.
+        env:
+          CI: ''
+          RANK_BADGES_TOKEN: ${{ secrets.RANK_BADGES_TOKEN }}
         run: |
           git submodule update --init --recursive --depth 1 -- game-code
           mkdir -p ~/ci-cache/toolchains
