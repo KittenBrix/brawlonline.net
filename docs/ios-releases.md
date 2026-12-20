@@ -2,23 +2,23 @@
 
 The iOS app follows Android's releases. The iOS app is the same launcher at the same `android.lock` appVersion, and
 Android's robot has already merged the desktop release, taken EmissaryRecomp, built it, tested it on the emulator and
-released it. So an iOS release is never ahead of what Android shipped.
+released it. So an iOS release has the app code Android shipped, and nothing newer.
 
 ## The flow
 
 1. **Android promote** (`android-promote.yml`) releases `android-v<version>`, moves `main` to its commit, then
    starts **iOS auto-release**.
 2. **iOS auto-release** (`ios-auto-release.yml`; also runs hourly in case that start was missed):
-   - builds from the Android release's own commit, so no app code pushed to `main` since ships. The iOS build files
-     (`ios.lock`, `tools/ios`, `ios.yml`) come from `main`, so a fix to the iOS build or a new engine pin on `main`
-     reaches it. A release from before the iOS app was merged is built from `main` while `main` is still on its
-     version;
-   - builds an Android rebuild (`android-v<version>-<n>`) again: each iOS release's notes say which Android release
-     it follows;
-   - doesn't start the same code again after a failed build: it opens an issue, and a person fixes it and runs it
-     with *force*;
-   - takes EmissaryRecomp from `android.lock` when its commit contains `ios.lock`'s, keeps `ios.lock` when that is
-     newer, and stops for a person when the two have diverged;
+   - builds the Android release's own commit, as Android shipped it (its `ios.lock`, `tools/ios` and `ios.yml`
+     too), so nothing pushed to `main` since ships. A release from before the iOS app was merged is built from
+     `main` while `main` is still on its version;
+   - builds an Android rebuild (`android-v<version>-<n>`) again: each robot build's `ios.lock` names the Android
+     release it follows (`follows`), and its release notes say so;
+   - doesn't start the same code again after a failed build: it opens an issue. A passing fault: run it with
+     *force*. A fix on `main` comes with the next Android release, or build by hand;
+   - takes EmissaryRecomp from `android.lock` when its commit contains `ios.lock`'s. It keeps `ios.lock` when that
+     is newer (iOS-only engine fixes that were on `main` when Android released), and stops for a person when the
+     two have diverged;
    - pushes `auto/ios-<version>` and runs `ios.yml` on it with Publish + Prerelease. This makes the prerelease
      `ios-v<version>`. SideStore's source leaves prereleases out.
 3. **iOS promote** (`ios-promote.yml`) makes it a release, updates the SideStore source (SideStore then offers the
@@ -36,8 +36,9 @@ released it. So an iOS release is never ahead of what Android shipped.
   `ios-v<version>-<n>`).
 - **Any commit:** Actions > iOS > Run workflow on `main` with a build number and Publish (and Prerelease to try it
   first), or push a tag `ios-v<appVersion>[-<n>]`.
-- **EmissaryRecomp diverged:** merge the iOS build into KittenBrix/EmissaryRecomp `master`, set `ios.lock` to the merge,
-  push to `main`, then run iOS auto-release.
+- **EmissaryRecomp diverged:** merge the iOS build into KittenBrix/EmissaryRecomp `master`. The next Android release
+  takes it (Android's robot merges into that `master`); until then, build by hand from `main` with `ios.lock` set to
+  the merge.
 
 ## Variables
 

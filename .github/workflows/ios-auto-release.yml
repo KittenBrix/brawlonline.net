@@ -5,8 +5,9 @@
 #
 # Started by Android promote (android-promote.yml) right after it releases android-v<version>, and once an hour in
 # case that start was missed. When the newest android-v* release has no ios-v* release or prerelease following it:
-#   1. Builds from that release's own commit (what Android shipped; nothing pushed to main since). An Android rebuild
-#      of a version (android-v<version>-<n>) is built again: each iOS release says which Android one it follows.
+#   1. Builds that release's own commit, as Android shipped it (its ios.lock, tools/ios and ios.yml too): nothing
+#      pushed to main since. An Android rebuild of a version (android-v<version>-<n>) is built again: each robot
+#      build's ios.lock says which Android release it follows ("follows").
 #   2. Takes EmissaryRecomp from android.lock when its commit contains ios.lock's: Android's robot merges kalomaze's
 #      master into KittenBrix's, which has the iOS build since the iOS app's merge. ios.lock's commit stays when it is
 #      newer than Android's; when the two have diverged, a person looks (the iOS build is not in Android's commit).
@@ -65,6 +66,7 @@ jobs:
           android=$(jq -r --arg w "${WANT:+android-v$WANT}" '[.[] | select(.draft or .prerelease | not) | .tag_name
             | select(startswith("android-v")) | select($w == "" or . == $w or startswith($w + "-"))][0] // ""' <<<"$rels")
           [ -n "$android" ] || { echo "::error::no Android release${WANT:+ of $WANT}"; exit 1; }
+          echo "Newest Android release${WANT:+ of $WANT}: $android"
           version=${android#android-v}; version=${version%%-*}
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$android names no version"; exit 1; }
           # Every ios-v<version>[-n] (drafts aside), newest first; the next build number is past them all.
@@ -74,11 +76,16 @@ jobs:
             m=${tag#ios-v$version}; m=${m#-}; m=$((10#${m:-0}))
             [ "$m" -lt "$n" ] || n=$((m + 1))
           done
-          # Which Android releases the iOS ones of this version followed (ios.yml writes "Follows android-v..." in its
-          # notes): an Android rebuild (android-v<version>-<n>: a fix) no iOS release follows yet is built for iOS too.
-          # One without the line (built by hand) counts as following the version's first Android release.
-          followed=$(jq -r --arg v "ios-v$version" '.[] | select(.draft | not) | select(.tag_name == $v or (.tag_name | startswith($v + "-")))
-            | (.body // "" | capture("Follows (?<a>android-v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9]+)?)").a // "\($v | sub("^ios"; "android"))")' <<<"$rels" | sort -u | tr '\n' ' ')
+          # Which Android releases the iOS ones of this version followed: each robot build's ios.lock says so ("follows",
+          # in the commit the release was built from). An Android rebuild (android-v<version>-<n>: a fix) no iOS release
+          # follows yet is built for iOS too. One built by hand without it counts as following the version's first.
+          followed=""
+          for tag in $ios; do
+            ref=$(jq -r --arg t "$tag" '[.[] | select(.tag_name == $t) | .target_commitish][0]' <<<"$rels")
+            f=$(gh api "repos/$GITHUB_REPOSITORY/contents/ios.lock?ref=$ref" --jq .content 2>/dev/null | base64 -d 2>/dev/null \
+              | jq -r '.follows // ""' 2>/dev/null || true)
+            followed="$followed ${f:-android-v$version}"
+          done
           # Every iOS build that publishes: Run workflow's, and a pushed ios-v* tag's (main's pushes publish nothing).
           building=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ios.yml --limit 30 --json status,event,headBranch \
             --jq '[.[] | select(.status != "completed") | select(.event == "workflow_dispatch" or (.event == "push" and (.headBranch | startswith("ios-v"))))] | length')
@@ -134,15 +141,6 @@ jobs:
             exit 1
           fi
           git checkout -q -B "auto/ios-$VERSION" "$base"
-          # The iOS build itself as main has it (ios.lock, tools/ios, ios.yml): a fix to how iOS builds, or a newer
-          # EmissaryRecomp pin set on main, reaches this build. The app's code stays the release's: a change to it comes
-          # with the next Android release (or Run workflow on main by hand).
-          git checkout origin/main -- ios.lock tools/ios .github/workflows/ios.yml
-          if ! git diff --cached --quiet; then
-            git -c user.name="github-actions[bot]" -c user.email="41898+github-actions[bot]@users.noreply.github.com" \
-              commit -q -m "iOS $VERSION: the iOS build as main has it (automatic)"
-            echo "- the iOS build files (ios.lock, tools/ios, ios.yml) taken from main" >> "$REPORT"
-          fi
           repo=$(jq -er .emissary.repo ios.lock)
           ios=$(jq -er .emissary.commit ios.lock)
           android=$(jq -er .emissary.commit android.lock)
@@ -152,20 +150,25 @@ jobs:
           status=$(gh api "repos/$repo/compare/$ios...$android" --jq .status)
           case "$status" in
             identical) echo "- EmissaryRecomp: iOS and Android are both on ${ios::9}" >> "$REPORT" ;;
-            behind) echo "- EmissaryRecomp: ios.lock's ${ios::9} is newer than Android's ${android::9}: kept" >> "$REPORT" ;;
+            # The release commit's own ios.lock: its iOS-only engine fixes, on main when Android released it.
+            behind) echo "- EmissaryRecomp: the release's ios.lock ${ios::9} has iOS fixes past Android's ${android::9}: kept" >> "$REPORT" ;;
             ahead)
               jq --arg c "$android" '.emissary.commit = $c' ios.lock > ios.lock.new && mv ios.lock.new ios.lock
-              git add ios.lock
-              git -c user.name="github-actions[bot]" -c user.email="41898+github-actions[bot]@users.noreply.github.com" \
-                commit -q -m "iOS $VERSION: EmissaryRecomp ${android::9}, as $ANDROID (automatic)"
               echo "- EmissaryRecomp: ${ios::9} → Android's ${android::9}" >> "$REPORT" ;;
             *)
               {
                 echo "- **stopped: EmissaryRecomp's Android commit ${android::9} and ios.lock's ${ios::9} have diverged**"
-                echo "  (\`$status\`): merge the iOS build into $repo master, set ios.lock, then run **iOS auto-release**"
+                echo "  (\`$status\`): merge the iOS build into $repo master (the next Android release takes it), or build"
+                echo "  this one by hand (Actions > iOS > Run workflow on main)"
               } >> "$REPORT"
               exit 1 ;;
           esac
+          # Which Android release this build follows, kept in its ios.lock (a data file: the robot's token may not
+          # change a workflow), where the next runs read it.
+          jq --arg a "$ANDROID" '.follows = $a' ios.lock > ios.lock.new && mv ios.lock.new ios.lock
+          git add ios.lock
+          git -c user.name="github-actions[bot]" -c user.email="41898+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "iOS $VERSION: follows $ANDROID, EmissaryRecomp $(jq -r .emissary.commit ios.lock | cut -c1-9) (automatic)"
           # The same code's last build failed: not built again every hour (a person fixes it, then runs with force).
           last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ios.yml --branch "auto/ios-$VERSION" --limit 1 \
             --json status,conclusion,headSha,url --jq '.[0] // {}')
@@ -175,7 +178,8 @@ jobs:
             if [ "$(git rev-parse -q --verify "$failed^{tree}" || true)" = "$(git rev-parse HEAD^{tree})" ]; then
               {
                 echo "- **stopped: the last build of this code failed** ($(jq -r .url <<<"$last"))"
-                echo "  Fix it (on main, or EmissaryRecomp and ios.lock), then run **iOS auto-release** with force."
+                echo "  A passing fault: run **iOS auto-release** with force. A fix on main comes with the next Android"
+                echo "  release, or build this one by hand (Actions > iOS > Run workflow on main)."
               } >> "$REPORT"
               exit 1
             fi
@@ -193,7 +197,7 @@ jobs:
           branch="auto/ios-$VERSION"
           git push -q -f origin "HEAD:refs/heads/$branch"
           gh workflow run ios.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" \
-            -f build="$BUILD" -f publish=true -f prerelease=true -f follows="$ANDROID"
+            -f build="$BUILD" -f publish=true -f prerelease=true
           tag="ios-v$VERSION"; [ "$BUILD" = 0 ] || tag="$tag-$BUILD"
           {
             echo "- pushed $branch ($(git rev-parse --short HEAD)); ios.yml started on it: the prerelease $tag (follows $ANDROID)"

@@ -54,10 +54,6 @@ on:
         description: 'Publish it as a prerelease: the SideStore source leaves it out'
         type: boolean
         default: false
-      follows:
-        description: 'The Android release this one follows (iOS auto-release fills it in; written in the notes)'
-        required: false
-        default: ''
       rebuild_engine:
         description: 'Build EmissaryRecomp again even when the cache has this pin''s engine'
         type: boolean
@@ -426,7 +422,6 @@ jobs:
         working-directory: out
         env:
           PRERELEASE: ${{ inputs.prerelease && '--prerelease' || '' }}
-          FOLLOWS: ${{ inputs.follows }}
           SHA: ${{ needs.check.outputs.sha }}
         run: |
           sha256sum *.ipa > SHA256SUMS
@@ -437,7 +432,9 @@ jobs:
           Install with SideStore: add the source $source_url (or open the .ipa in SideStore), which signs it with
           your own Apple ID and offers the next releases as updates.
           EOF
-          [ -z "$FOLLOWS" ] || printf '\nFollows %s.\n' "$FOLLOWS" >> notes.md
+          # A robot build's ios.lock names the Android release it follows (ios-auto-release.yml).
+          follows=$(jq -r '.follows // ""' ../ios.lock)
+          [ -z "$follows" ] || printf '\nFollows %s.\n' "$follows" >> notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "BrawlOnline $TAG" \
             --notes-file notes.md --latest=false $PRERELEASE *.ipa SHA256SUMS
       - name: SideStore source
