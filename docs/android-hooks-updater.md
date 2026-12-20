@@ -118,8 +118,15 @@ newer versionCode) and installs on one tap. Two additions:
    (`src/android/project_punch.ts`'s handler type, `mod_card_storage_setting.tsx`'s import): what a person still
    does is what upstream's API changes ask for. Not done: the matchmaking handshake (step 5), the "Test builds"
    switch (a tester installs the prerelease's APK from its page instead).
-2. The phone CSS into `src/android/phone.css` with stable class names (9 files out of upstream's).
-3. Platform slots for the UI code (15 files down to one line each); offer the slots upstream.
+2. Started (2026-12-20): stable class names and `src/android/phone/phone.css` (`src/android/phone/README.md`).
+   Play, Leaderboard, Other Games, the Play buttons and Public rooms are out of upstream's CSS modules. Play and
+   Leaderboard also have Android page wrappers (`PHONE_PAGES` in the webpack config), and Settings > Game's rows
+   moved to `fork_game_settings.tsx`. The three files 0.2.63 stopped on are now upstream's, or upstream's plus a
+   few one-line calls. The launcher's edited upstream files went from 41 (2584 lines) to 33 (2004).
+   `check_phone_layout.mjs` reports a class upstream renamed. Left: the CSS of the parts below.
+3. Slots for the UI code: `PageSlot` (an Android part placed into upstream's page by its stable class, with no line
+   in upstream's file) for parts added at the end of an element; one-line calls into fork files elsewhere. Left: the
+   players rail, sidebar, Settings tabs, games rail, mods view and chat dock.
 4. Pull requests upstream for the server and core changes.
 5. Live on KittenBrix: merge this branch into main (the workflows run there only; `EMISSARY_GAME_REPO` set).
 

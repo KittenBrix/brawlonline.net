@@ -34,22 +34,19 @@ import { useSearchText } from "@/lib/hooks/use_search_text";
 import { formatRating, formatRecord, RATING_DOWN_COLOR, RATING_UP_COLOR } from "@/lib/ranked_format";
 import { MatchHistoryPageMessages as MatchHistoryMessages } from "@/pages/match_history/match_history_page.messages";
 import { GameChipPick } from "@/pages/play/game_chips/game_chips_view";
-import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useServices } from "@/services";
 import type { LeaderboardEntry } from "@/services/backend/types";
 
+// The Android app's compact rows (leaderboard_compact.tsx): one line in each of the three components below.
+import {
+  LeaderboardCompactColumns,
+  LeaderboardCompactContext,
+  LeaderboardCompactHead,
+  LeaderboardCompactRow,
+} from "./leaderboard_compact";
 import { LeaderboardPageMessages as Messages } from "./leaderboard_page.messages";
 import styles from "./leaderboard_page.module.css";
 import { RankChartHead } from "./rank_chart";
-
-/**
- * A phone held upright (usePhoneLayout): about 350 px for the table. The six columns' fixed widths came to 488 px, so
- * the player's column ("the rest") was 0 px wide and no name showed (bug reports #640, #655). Compact keeps four
- * columns (position, player, main, rating), puts the rank badge before the name, and drops the record.
- * The Android app uses it held sideways too, where the six columns left the player's 0 px as well, and
- * adds the win rate as a fifth column.
- */
-export const LeaderboardCompactContext = React.createContext(false);
 
 type LeaderboardPageData = CursorPage<LeaderboardEntry> & { total: number };
 
@@ -80,7 +77,6 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
   const { backendService } = useServices();
   const myUid = useAccount((s) => s.user?.uid);
   const myCode = useAccount((s) => s.userData?.playKey?.connectCode);
-  const phone = usePhoneLayout();
   // One game's ladder at a time (docs/design/every-game.md §1): Home's chip games that have Ranked, as chips; first
   // the client's game (Home's one ticked game), else Project+'s.
   const { game: clientGame } = useOnlineGame();
@@ -194,134 +190,132 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
   return (
     // Its names' hover cards and profiles show this game's rank (docs/design/profiles.md §11), not the player's pick.
     <ProfileGameContext.Provider value={game ?? ""}>
-      <LeaderboardCompactContext.Provider value={phone || window.launcher?.bootstrap?.isAndroid === true}>
-        <div className={phone ? `${styles.page} ${styles.phone}` : styles.page}>
-          <div className={styles.head}>
-            <div className={styles.titleBlock}>
-              <h1 className={styles.title}>{Messages.leaderboard()}</h1>
-              {/* A mod's leaderboard says whose under the title ("Cobalt 1.34 · 11 ranked players"): beside it, the
+      <div className={styles.page}>
+        <div className={styles.head}>
+          <div className={styles.titleBlock}>
+            <h1 className={styles.title}>{Messages.leaderboard()}</h1>
+            {/* A mod's leaderboard says whose under the title ("Cobalt 1.34 · 11 ranked players"): beside it, the
                 name ran into the All / Friends switch. */}
-              {(game != null || total != null) && (
-                <div className={styles.count} data-testid="leaderboard-subtitle">
-                  {game != null && <span className={styles.titleGame}>{gameName}</span>}
-                  {game != null && total != null && " · "}
-                  {total != null && Messages.rankedPlayers(total)}
-                </div>
-              )}
-            </div>
-            {myUid && (
-              <div className={styles.seg} role="tablist">
-                {(["all", "friends"] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    role="tab"
-                    aria-selected={scope === v}
-                    className={scope === v ? styles.segOn : undefined}
-                    onClick={() => setScope(v)}
-                    data-testid={`leaderboard-${v}`}
-                  >
-                    {v === "all" ? MatchHistoryMessages.all() : SocialMessages.friends()}
-                  </button>
-                ))}
+            {(game != null || total != null) && (
+              <div className={styles.count} data-testid="leaderboard-subtitle">
+                {game != null && <span className={styles.titleGame}>{gameName}</span>}
+                {game != null && total != null && " · "}
+                {total != null && Messages.rankedPlayers(total)}
               </div>
             )}
-            <TextField
-              size="small"
-              hiddenLabel={true}
-              value={text}
-              placeholder={Messages.searchPlaceholder()}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && text !== "") {
-                  e.stopPropagation();
-                  setText("");
-                }
-              }}
-              inputProps={{
-                "aria-label": Messages.searchPlaceholder(),
-                "data-testid": "leaderboard-search",
-                maxLength: 64,
-              }}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon fontSize="small" />
-                  </InputAdornment>
-                ),
-                endAdornment: (
-                  <InputAdornment position="end" sx={{ width: 28, justifyContent: "center" }}>
-                    {pages.isPrevious ? (
-                      <CircularProgress color="inherit" size={14} />
-                    ) : text !== "" ? (
-                      <IconButton size="small" aria-label={Messages.clearSearch()} onClick={() => setText("")}>
-                        <CloseIcon fontSize="inherit" />
-                      </IconButton>
-                    ) : null}
-                  </InputAdornment>
-                ),
-              }}
-              className={styles.search}
-            />
           </div>
-          {rankedChips.length > 1 && picked && (
-            <GameChipPick
-              chips={rankedChips}
-              picked={picked.item.key}
-              coversUrl={home.library.coversUrl}
-              onPick={setPickedKey}
-            />
-          )}
-          <div className={styles.list} ref={listRef}>
-            <InfiniteScrollContainer
-              onLoadMore={pages.loadMore}
-              hasMore={scope === "all" && pages.hasMore && !pages.error}
-              isLoading={scope === "all" ? pages.isLoading || pages.isLoadingMore : friendsBoard.isLoading}
-              resetKey={`${scope}:${search}`}
-            >
-              {scope === "all" && pages.error && pages.items.length === 0 ? null : (
-                <Table
-                  size="small"
-                  stickyHeader={true}
-                  style={{ opacity: scope === "all" && pages.isPrevious ? 0.5 : 1, transition: "opacity 150ms" }}
+          {myUid && (
+            <div className={styles.seg} role="tablist">
+              {(["all", "friends"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={scope === v}
+                  className={scope === v ? styles.segOn : undefined}
+                  onClick={() => setScope(v)}
+                  data-testid={`leaderboard-${v}`}
                 >
-                  <LeaderboardColumns />
-                  <LeaderboardHead game={game} />
-                  <TableBody>
-                    {rows.map((e) => (
-                      <LeaderboardRow
-                        key={e.uid}
-                        entry={e}
-                        isMe={e.uid === myUid}
-                        stuck={e.uid === myUid ? stuck : undefined}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-              {scope === "all" && !pages.isLoading && !pages.error && pages.items.length === 0 && (
-                <Typography variant="body2" color="text.secondary" sx={{ padding: 2 }}>
-                  {search ? Messages.noMatches(search) : Messages.empty()}
-                </Typography>
-              )}
-              {scope === "friends" && friendsShown.shown < friendsRows.length && (
-                <div ref={friendsShown.marker} style={{ height: 1 }} aria-hidden={true} />
-              )}
-              {scope === "all" && <PagedListStatus pages={pages} />}
-            </InfiniteScrollContainer>
-          </div>
-          {me && !meListed && !search && (
-            <div className={styles.me} data-testid="leaderboard-me">
-              <Table size="small">
-                <LeaderboardColumns />
-                <TableBody>
-                  <LeaderboardRow entry={me} isMe={true} />
-                </TableBody>
-              </Table>
+                  {v === "all" ? MatchHistoryMessages.all() : SocialMessages.friends()}
+                </button>
+              ))}
             </div>
           )}
+          <TextField
+            size="small"
+            hiddenLabel={true}
+            value={text}
+            placeholder={Messages.searchPlaceholder()}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && text !== "") {
+                e.stopPropagation();
+                setText("");
+              }
+            }}
+            inputProps={{
+              "aria-label": Messages.searchPlaceholder(),
+              "data-testid": "leaderboard-search",
+              maxLength: 64,
+            }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+              endAdornment: (
+                <InputAdornment position="end" sx={{ width: 28, justifyContent: "center" }}>
+                  {pages.isPrevious ? (
+                    <CircularProgress color="inherit" size={14} />
+                  ) : text !== "" ? (
+                    <IconButton size="small" aria-label={Messages.clearSearch()} onClick={() => setText("")}>
+                      <CloseIcon fontSize="inherit" />
+                    </IconButton>
+                  ) : null}
+                </InputAdornment>
+              ),
+            }}
+            className={styles.search}
+          />
         </div>
-      </LeaderboardCompactContext.Provider>
+        {rankedChips.length > 1 && picked && (
+          <GameChipPick
+            chips={rankedChips}
+            picked={picked.item.key}
+            coversUrl={home.library.coversUrl}
+            onPick={setPickedKey}
+          />
+        )}
+        <div className={styles.list} ref={listRef}>
+          <InfiniteScrollContainer
+            onLoadMore={pages.loadMore}
+            hasMore={scope === "all" && pages.hasMore && !pages.error}
+            isLoading={scope === "all" ? pages.isLoading || pages.isLoadingMore : friendsBoard.isLoading}
+            resetKey={`${scope}:${search}`}
+          >
+            {scope === "all" && pages.error && pages.items.length === 0 ? null : (
+              <Table
+                size="small"
+                stickyHeader={true}
+                style={{ opacity: scope === "all" && pages.isPrevious ? 0.5 : 1, transition: "opacity 150ms" }}
+              >
+                <LeaderboardColumns />
+                <LeaderboardHead game={game} />
+                <TableBody>
+                  {rows.map((e) => (
+                    <LeaderboardRow
+                      key={e.uid}
+                      entry={e}
+                      isMe={e.uid === myUid}
+                      stuck={e.uid === myUid ? stuck : undefined}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            {scope === "all" && !pages.isLoading && !pages.error && pages.items.length === 0 && (
+              <Typography variant="body2" color="text.secondary" sx={{ padding: 2 }}>
+                {search ? Messages.noMatches(search) : Messages.empty()}
+              </Typography>
+            )}
+            {scope === "friends" && friendsShown.shown < friendsRows.length && (
+              <div ref={friendsShown.marker} style={{ height: 1 }} aria-hidden={true} />
+            )}
+            {scope === "all" && <PagedListStatus pages={pages} />}
+          </InfiniteScrollContainer>
+        </div>
+        {me && !meListed && !search && (
+          <div className={styles.me} data-testid="leaderboard-me">
+            <Table size="small">
+              <LeaderboardColumns />
+              <TableBody>
+                <LeaderboardRow entry={me} isMe={true} />
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </div>
     </ProfileGameContext.Provider>
   );
 });
@@ -334,15 +328,7 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
  */
 export const LeaderboardColumns = React.memo(function LeaderboardColumns() {
   if (React.useContext(LeaderboardCompactContext)) {
-    return (
-      <colgroup>
-        <col style={{ width: 72 }} />
-        <col />
-        <col style={{ width: 40 }} />
-        <col style={{ width: 64 }} />
-        <col style={{ width: 52 }} />
-      </colgroup>
-    );
+    return <LeaderboardCompactColumns />;
   }
   return (
     <colgroup>
@@ -358,19 +344,7 @@ export const LeaderboardColumns = React.memo(function LeaderboardColumns() {
 
 export const LeaderboardHead = React.memo(function LeaderboardHead({ game }: { game?: string }) {
   if (React.useContext(LeaderboardCompactContext)) {
-    return (
-      <TableHead>
-        <TableRow>
-          <TableCell>{Messages.position()}</TableCell>
-          <TableCell>{Messages.player()}</TableCell>
-          <TableCell />
-          <TableCell align="right">{Messages.rating()}</TableCell>
-          <TableCell align="right" sx={{ whiteSpace: "nowrap", paddingLeft: "4px" }}>
-            {Messages.winRate()}
-          </TableCell>
-        </TableRow>
-      </TableHead>
-    );
+    return <LeaderboardCompactHead />;
   }
   return (
     <TableHead>
@@ -404,57 +378,9 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
   stuck?: "top" | "bottom" | null;
 }) {
   const strong = isMe ? { fontWeight: "bold" } : undefined;
-  const compact = React.useContext(LeaderboardCompactContext);
-  if (compact) {
-    // The top three get a medal colour and a bigger name (styles.top1..3).
-    const pos = entry.position ?? 0;
-    const top = pos >= 1 && pos <= 3 ? styles[`top${pos}`] : undefined;
-    return (
-      <TableRow
-        data-me={isMe || undefined}
-        data-stuck={stuck ?? undefined}
-        className={[isMe ? styles.meRow : "", top ?? ""].join(" ").trim() || undefined}
-      >
-        <TableCell className={styles.compactPos} sx={{ whiteSpace: "nowrap", ...strong }}>
-          <span className={styles.posNum}>{entry.position}</span>
-          <PositionChange change={entry.positionChange} />
-        </TableCell>
-        <TableCell className={styles.playerCell} sx={{ paddingY: "6px", ...strong }}>
-          <span className={styles.compactPlayer}>
-            <RankBadge rank={entry.rank} setsToPlace={entry.setsToPlace} size="small" />
-            <span className={styles.compactName}>
-              <span className={styles.player}>
-                {entry.country && <Flag code={entry.country} height={11} title={countryName(entry.country)} />}
-                <UserName user={entry} showCode={false} profileLink={true} badgePlace="leaderboard" />
-              </span>
-              <span className={styles.code} data-testid="leaderboard-code">
-                {entry.connectCode}
-              </span>
-            </span>
-          </span>
-        </TableCell>
-        <TableCell sx={{ paddingX: "4px", paddingY: "2px" }}>
-          {(entry.main || entry.mainIcon) && (
-            <CharacterIcon
-              character={entry.main ?? ""}
-              icon={entry.mainIcon}
-              iconLabel={entry.mainIconLabel}
-              size={24}
-            />
-          )}
-        </TableCell>
-        <TableCell align="right" sx={{ whiteSpace: "nowrap", paddingLeft: "4px", ...strong }}>
-          {formatRating(entry.rating)}
-        </TableCell>
-        <TableCell
-          align="right"
-          title={Messages.winRateTooltip(entry.wins, entry.losses)}
-          sx={{ whiteSpace: "nowrap", paddingLeft: "4px", ...strong }}
-        >
-          {formatWinRate(entry.wins, entry.losses)}
-        </TableCell>
-      </TableRow>
-    );
+  if (React.useContext(LeaderboardCompactContext)) {
+    const change = <PositionChange change={entry.positionChange} />;
+    return <LeaderboardCompactRow entry={entry} isMe={isMe} stuck={stuck} change={change} />;
   }
   return (
     <TableRow data-me={isMe || undefined} data-stuck={stuck ?? undefined} className={isMe ? styles.meRow : undefined}>
@@ -488,12 +414,6 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
     </TableRow>
   );
 });
-
-/** Sets won of those played, as a whole percent ("62%"; "-" before any). */
-function formatWinRate(wins: number, losses: number): string {
-  const played = wins + losses;
-  return played > 0 ? `${Math.round((wins / played) * 100)}%` : "-";
-}
 
 /** The position, right-aligned in a fixed width so the change fits beside it. */
 const positionStyle: React.CSSProperties = { display: "inline-block", width: 34, textAlign: "right" };

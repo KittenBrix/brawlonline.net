@@ -12,8 +12,6 @@ export const LeaderboardPageMessages = {
   connectCode: () => "Connect code",
   rating: () => "Rating",
   record: () => "W-L",
-  winRate: () => "Win %",
-  winRateTooltip: (wins: number, losses: number) => `${wins} wins, ${losses} losses`,
   movedUp: (n: number) => (n === 1 ? "Up 1 place in the last 24 hours" : `Up ${n} places in the last 24 hours`),
   movedDown: (n: number) => (n === 1 ? "Down 1 place in the last 24 hours" : `Down ${n} places in the last 24 hours`),
   newEntry: () => "New",

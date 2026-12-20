@@ -7,7 +7,6 @@ import ErrorIcon from "@mui/icons-material/Error";
 import Help from "@mui/icons-material/Help";
 import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
 import PauseCircleOutlineIcon from "@mui/icons-material/PauseCircleOutline";
-import PhoneAndroidOutlinedIcon from "@mui/icons-material/PhoneAndroidOutlined";
 import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
 import VolumeUpOutlinedIcon from "@mui/icons-material/VolumeUpOutlined";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -20,7 +19,6 @@ import {
   useEnableMusic,
   useHoldToPause,
   useIsoPath,
-  useMatchMobile,
   usePotatoMode,
 } from "@/lib/hooks/use_settings";
 
@@ -28,9 +26,9 @@ import { DISC_IMAGE_EXTENSIONS } from "../../quick_start/steps/iso_selection_ste
 import { SettingsCreateMessages } from "../create.messages";
 import { DolphinConfigureRow } from "../dolphin_settings/dolphin_settings";
 import { SettingGroup, SettingPath, SettingRow, SettingSegmented, SettingToggle } from "../settings_kit";
+import { ForkGameSettingRows } from "./fork_game_settings";
 import { GameSettingsMessages as Messages } from "./game_settings.messages";
 import { InputDisplaySetting } from "./input_display_setting";
-import { ModCardStorageSetting } from "./mod_card_storage_setting";
 import { PlayProjectPlusWithSetting } from "./play_project_plus_with_setting";
 
 const renderValidityStatus = (isoValidity: IsoValidity) => {
@@ -76,7 +74,6 @@ export const GameGroup = React.memo(() => {
   const [enableMusic, setEnableMusic] = useEnableMusic();
   const [backgroundAudio, setBackgroundAudio] = useBackgroundAudio();
   const [potatoMode, setPotatoMode] = usePotatoMode();
-  const [matchMobile, setMatchMobile] = useMatchMobile();
   const [holdToPause, setHoldToPause] = useHoldToPause();
   const netplayDolphinOpen = useDolphinStore((store) => store.netplayOpened);
   const playbackDolphinOpen = useDolphinStore((store) => store.playbackOpened);
@@ -167,15 +164,7 @@ export const GameGroup = React.memo(() => {
         />
       </SettingRow>
       <InputDisplaySetting />
-      {window.launcher?.bootstrap?.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
-      {/* Changes a running game's next search too (matchmaking-settings.json). */}
-      <SettingToggle
-        value={matchMobile}
-        onChange={(checked) => setMatchMobile(checked)}
-        icon={<PhoneAndroidOutlinedIcon />}
-        label={Messages.matchMobile()}
-        description={Messages.matchMobileDescription()}
-      />
+      <ForkGameSettingRows disabled={netplayDolphinOpen} />
     </SettingGroup>
   );
 });

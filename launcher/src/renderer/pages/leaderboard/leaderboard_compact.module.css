@@ -1,0 +1,84 @@
+/* The compact leaderboard's rows (leaderboard_compact.tsx): the Android app's. The page's layout on a phone held
+   upright is in src/android/phone/phone.css. */
+
+.compactPos {
+  padding-left: 8px !important;
+  padding-right: 4px !important;
+}
+
+.posNum {
+  display: inline-block;
+  min-width: 22px;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.compactPlayer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The name on the big line, the code small under it. */
+.compactName {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.compactName .player {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compactName .code {
+  font-size: 11px;
+}
+
+/* The top three: a medal stripe and colour, and a bigger name. */
+.top1 td:first-child {
+  box-shadow: inset 4px 0 0 #f5c542;
+}
+
+.top2 td:first-child {
+  box-shadow: inset 4px 0 0 #c9d1dc;
+}
+
+.top3 td:first-child {
+  box-shadow: inset 4px 0 0 #d08a4e;
+}
+
+.top1 .posNum {
+  color: #f5c542;
+}
+
+.top2 .posNum {
+  color: #c9d1dc;
+}
+
+.top3 .posNum {
+  color: #d08a4e;
+}
+
+.top1 .compactName .player,
+.top2 .compactName .player,
+.top3 .compactName .player {
+  font-size: 17px;
+}
+
+.top1 td {
+  background: color-mix(in srgb, #f5c542 9%, transparent);
+}
+
+.top2 td {
+  background: color-mix(in srgb, #c9d1dc 7%, transparent);
+}
+
+.top3 td {
+  background: color-mix(in srgb, #d08a4e 7%, transparent);
+}

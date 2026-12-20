@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # The launcher's checks on a merge of upstream (android-auto-release.yml before the build, android-preflight.yml before
-# the release): the Android bundle's type check, then the launcher's tests. An upstream API the Android code
-# implements changed (an endpoint's type, a setting) shows here in a minute, not in the 50-minute build.
+# the release): the Android bundle's type check, the phone layout's classes, then the launcher's tests. An upstream API
+# the Android code implements changed (an endpoint's type, a setting) shows here in a minute, not in the 50-minute build.
 #
 #   REPORT=report.md UPSTREAM_SHA=<the upstream commit merged> .github/auto-update/check-launcher.sh
 #
 # In the merged checkout's root. MAIN_REF (default origin/main): main without the merge, type-checked too when there are
 # errors, so the report keeps main's own apart (explain-types.sh, beside this script, explains the rest). Appends to
-# REPORT; writes ok, and types_ok=false / tests_ok=false, to GITHUB_OUTPUT. Exits 0 either way: the caller reads ok.
+# REPORT; writes ok, and types_ok=false / tests_ok=false / layout_ok=false, to GITHUB_OUTPUT (layout_ok, the phone
+# layout's check, does not make ok false). Exits 0 either way: the caller reads ok.
 set -uo pipefail
 : "${REPORT:?}" "${UPSTREAM_SHA:?}"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -52,6 +53,22 @@ if [ -n "$errors" ]; then
   echo "types_ok=false" >>"$out"
 else
   echo "- launcher: type-checked (tsconfig.android.json)" >>"$REPORT"
+fi
+
+# The phone layout (src/android/phone/) names upstream's CSS classes; a class upstream renamed makes no error, its
+# phone rule just stops applying. Reported, not failed: the release still works, a page only looks as on the desktop.
+if [ -f src/android/phone/check_phone_layout.mjs ]; then
+  if layout=$(node src/android/phone/check_phone_layout.mjs 2>&1); then
+    echo "- launcher: $(echo "$layout" | tail -1)" >>"$REPORT"
+  else
+    echo "$layout"
+    {
+      echo "- **launcher: the phone layout names classes upstream no longer has** (that part of a page looks as on the"
+      echo "  desktop until src/android/phone/ is updated):"
+      echo "$layout" | sed '$d' | sed 's/^/  - /'
+    } >>"$REPORT"
+    echo "layout_ok=false" >>"$out"
+  fi
 fi
 
 # The tests read what the desktop's page build leaves (.erb/scripts/check-build-exists.ts): its translation files and

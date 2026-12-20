@@ -127,6 +127,7 @@ jobs:
           GUARD: ${{ steps.update.outputs.guard }}
           UI_FALLBACK: ${{ steps.update.outputs.ui_fallback }}
           CHECK: ${{ steps.check.outputs.ok }}
+          LAYOUT: ${{ steps.check.outputs.layout_ok }}
           REPORT: ${{ runner.temp }}/report.md
         run: |
           [ -f "$REPORT" ] || echo "- the run stopped before its report" > "$REPORT"
@@ -138,6 +139,9 @@ jobs:
             problems+=("the queued Android changes conflict and would be left out")
           fi
           [ "$CODE" != 0 ] || [ "$CHECK" = true ] || problems+=("the launcher's type check or tests fail")
+          if [ "$LAYOUT" = false ]; then
+            problems+=("the phone layout names CSS classes upstream renamed or removed (src/android/phone/)")
+          fi
           {
             if [ ${#problems[@]} = 0 ]; then
               echo "## The next desktop release merges and checks cleanly"
