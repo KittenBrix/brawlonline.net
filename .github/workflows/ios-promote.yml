@@ -91,11 +91,11 @@ jobs:
             echo "- main moved on since ${sha::9}: merged it ($(git rev-parse --short HEAD))" >> "$GITHUB_STEP_SUMMARY"
           else
             git merge --abort 2>/dev/null || true
-            version=${TAG#ios-v}; version=${version%%-*}
-            branch="auto/ios-$version"
+            # A branch at the release's own commit (auto/ios-<version> may be gone, or rebuilt since).
+            branch="promote/$TAG"
+            git push -q -f origin "$sha:refs/heads/$branch"
             url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
-              --title "iOS $version (released as $TAG)" \
-              --body "main moved on after $branch was built, so it isn't moved by itself: merge this to have $TAG's ios.lock on main." \
-              2>&1 || true)
+              --title "iOS: $TAG's commit into main" \
+              --body "main moved on after $TAG was built (${sha::9}) and doesn't merge cleanly: merge this to have its ios.lock on main.")
             echo "- main moved on since ${sha::9}: pull request $url" >> "$GITHUB_STEP_SUMMARY"
           fi
