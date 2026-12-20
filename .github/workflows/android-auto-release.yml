@@ -248,6 +248,7 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
           REPORT: ${{ runner.temp }}/report.md
+          UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
         run: |
           npm ci --no-audit --no-fund --ignore-scripts > /dev/null
           ok=true
@@ -255,13 +256,23 @@ jobs:
           # Android code implements changed (an endpoint's type, a setting) shows here, before the 35-minute build.
           errors=$(npx tsc -p tsconfig.android.json --noEmit --pretty false 2>&1 | grep -E "error TS" || true)
           if [ -n "$errors" ]; then
-            {
-              echo "- **launcher: type errors in the Android bundle** (an upstream API it uses changed):"
-              echo '```'
-              echo "$errors" | head -40
-              echo '```'
-            } >> "$REPORT"
             echo "$errors"
+            printf '%s\n' "$errors" > "$RUNNER_TEMP/tsc-merged.txt"
+            # main as it was, without this merge (its own worktree, these node_modules): the errors that were there
+            # already are main's to fix, not this release's.
+            git worktree add -q --detach "$RUNNER_TEMP/main" origin/main
+            ln -s "$PWD/node_modules" "$RUNNER_TEMP/main/launcher/node_modules"
+            (cd "$RUNNER_TEMP/main/launcher" && npx tsc -p tsconfig.android.json --noEmit --pretty false 2>&1 |
+              grep -E "error TS" > "$RUNNER_TEMP/tsc-main.txt" || true)
+            git worktree remove --force "$RUNNER_TEMP/main" || true
+            {
+              echo "- **launcher: type errors in the Android bundle** (an upstream API it uses changed)."
+              # Each error with the upstream commits that likely caused it (.github/auto-update/explain-types.sh).
+              (cd .. && ERRORS="$RUNNER_TEMP/tsc-merged.txt" BASE_ERRORS="$RUNNER_TEMP/tsc-main.txt" \
+                FROM="$(git merge-base origin/main "$UPSTREAM_SHA")" TO="$UPSTREAM_SHA" \
+                bash "$RUNNER_TEMP/robot/explain-types.sh" | sed 's/^/  /') ||
+                { echo '  ```'; echo "$errors" | head -40 | sed 's/^/  /'; echo '  ```'; }
+            } >> "$REPORT"
             ok=false
             echo "types_ok=false" >> "$GITHUB_OUTPUT"
           else
