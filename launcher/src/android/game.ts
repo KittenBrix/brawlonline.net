@@ -66,6 +66,13 @@ async function writeComm(comm: ReplayCommunication): Promise<void> {
   lastWriteMs = Date.now();
 }
 
+let beforePlayback: (() => Promise<void>) | null = null;
+
+/** Run before a playback starts the game (game_settings.ts: the input display a replay shows). */
+export function onBeforePlayback(run: () => Promise<void>): void {
+  beforePlayback = run;
+}
+
 /** The playback (EmissaryRecomp's playback on the desktop): the app's game, playing what `comm` says. */
 export const playback = {
   isOpen: () => commPath !== null && gameRunning(),
@@ -82,6 +89,7 @@ export const playback = {
     lastWriteMs = 0;
     await writeComm(comm);
     if (overlay) await writeJson(`${commPath}.overlay.json`, overlay);
+    await beforePlayback?.().catch((err: unknown) => console.warn("[android] could not prepare the playback's settings", err));
     await callApp("android:playback", { comm: commPath, dolphin });
   },
   async setOverlay(next: unknown): Promise<void> {

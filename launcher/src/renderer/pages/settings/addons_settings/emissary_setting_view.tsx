@@ -135,7 +135,8 @@ export const EmissarySettingView = ({
           "Dolphin | Emissary" next to Download read as a choice to make first (a player: "which one do i
           select to enable it? What does it mean to have "dolphin" selected when downloading emissary?").
           Its first download turns it on (addons_settings.tsx). */}
-      {supported && installed && (
+      {/* iOS has no Dolphin: EmissaryRecomp is the game there. */}
+      {supported && installed && window.launcher?.bootstrap?.isIos !== true && (
         <SettingRow
           testId="emissary-play-with"
           label={GameSettingsMessages.playProjectPlusWith()}
