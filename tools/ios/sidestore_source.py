@@ -11,6 +11,7 @@ releases.json is the GitHub API's list of releases (gh api 'repos/<repo>/release
 """
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -23,6 +24,19 @@ def version_code(tag):
     if not m:
         return None
     return int(m[1]) * 1000000 + int(m[2]) * 10000 + int(m[3]) * 100 + int(m[4] or 0)
+
+
+PROJECT = Path(__file__).resolve().parents[2] / 'launcher/src-tauri/app/gen/apple/project.yml'
+
+
+def privacy_descriptions():
+    """The usage descriptions (NS...UsageDescription) in the app's Info.plist, as project.yml writes them."""
+    found = {}
+    for line in PROJECT.read_text().splitlines():
+        m = re.match(r'\s*(NS\w+UsageDescription):\s*(.+?)\s*$', line)
+        if m:
+            found[m.group(1)] = m.group(2).strip('"\'')
+    return found
 
 
 def main():
@@ -64,10 +78,12 @@ def main():
             'subtitle': 'Project+ and Brawl online, recompiled for iPhone and iPad.',
             'localizedDescription': 'Brawl Online with EmissaryRecomp: play Project+ and Super Smash Bros. Brawl '
                                     'from your own disc, offline or online against desktop and Android players.',
-            'iconURL': args.icon or f'https://raw.githubusercontent.com/{args.repo}/ios-tauri/launcher/src-tauri/app/gen/apple/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png',
+            # At the commit being released (CI's GITHUB_SHA), which has the icon whichever branch it is on.
+            'iconURL': args.icon or f'https://raw.githubusercontent.com/{args.repo}/{os.environ.get("GITHUB_SHA") or "main"}/launcher/src-tauri/app/gen/apple/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png',
             'category': 'games',
             'versions': versions,
-            'appPermissions': {'entitlements': [], 'privacy': {}},
+            # What the app's Info.plist asks for: AltStore-format stores check these against the app's own.
+            'appPermissions': {'entitlements': [], 'privacy': privacy_descriptions()},
         }],
         'news': [],
     }

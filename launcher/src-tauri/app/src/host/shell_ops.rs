@@ -49,6 +49,12 @@ pub async fn open_external(url: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || platform::open_external(&url)).await.unwrap_or_else(|err| Err(err.to_string()))
 }
 
+/// The launcher's own links (Host::open_external) on iOS, where `open` can't start a program.
+#[cfg(target_os = "ios")]
+pub fn open_external_now(url: &str) -> Result<(), String> {
+    platform::open_external(url)
+}
+
 /// `shell.trashItem(path)`: `Err` is the rejection's message.
 pub async fn trash_item(path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || platform::trash_item(&path)).await.unwrap_or_else(|err| Err(err.to_string()))

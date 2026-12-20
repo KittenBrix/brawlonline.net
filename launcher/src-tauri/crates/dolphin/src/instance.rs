@@ -232,6 +232,11 @@ impl DolphinInstance {
         self.0.process.lock().unwrap().killed
     }
 
+    /// It was started and has ended already: its close listeners have run, or are on their way.
+    pub fn exited(&self) -> bool {
+        self.0.process.lock().unwrap().running.as_ref().is_some_and(|r| !r.alive)
+    }
+
     /// Ends the Dolphin process (a spectated stream's end, docs/design/spectating.md §6.2).
     pub fn stop(&self) {
         let mut state = self.0.process.lock().unwrap();

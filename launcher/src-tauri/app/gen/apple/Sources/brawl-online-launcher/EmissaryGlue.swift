@@ -13,7 +13,9 @@ private var onExit: (@convention(c) (Int32) -> Void)?
 @_cdecl("ppo_ios_engine_start")
 public func ppoIosEngineStart(_ scene: UnsafeMutableRawPointer, _ touch: Bool,
                               _ exit: @escaping @convention(c) (Int32) -> Void) -> Bool {
-    if EmissaryBridge_IsRunning() { return false }
+    // Also while the last session's end is still on its way here (its thread done, ppoIosEngineExited not yet
+    // run): that end must hide its own window and answer its own caller, not this start's.
+    if EmissaryBridge_IsRunning() || onExit != nil { return false }
     let windowScene = Unmanaged<UIWindowScene>.fromOpaque(scene).takeUnretainedValue()
     onExit = exit
     guard EmissaryBridge_Start(scene, { code in
@@ -34,6 +36,12 @@ public func ppoIosEngineStop() -> Bool {
     guard EmissaryBridge_IsRunning() else { return false }
     EmissaryBridge_Stop()
     return true
+}
+
+/// A game runs: its thread has not ended its session.
+@_cdecl("ppo_ios_engine_running")
+public func ppoIosEngineRunning() -> Bool {
+    EmissaryBridge_IsRunning()
 }
 
 /// Whether the engine reads the disc image at `path` in place: `--probe-disc`'s exit code.

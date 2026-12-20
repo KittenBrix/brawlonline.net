@@ -442,9 +442,11 @@ private final class TouchControlsView: UIView {
     /// coordinates, into SDL's queue. SDL_MouseMotionEvent: windowID 16, which 20, state 24, x 28, y 32, xrel 36, yrel 40;
     /// SDL_MouseButtonEvent: windowID 16, which 20, button 24, down 25, clicks 26, x 28, y 32.
     private func forwardMouse(_ step: MouseStep, _ p: CGPoint, _ touch: UITouch) -> Bool {
-        guard let game = gameWindow, let list = SDL_GetWindows(nil) else { return false }
+        var count: Int32 = 0
+        guard let game = gameWindow, let list = SDL_GetWindows(&count) else { return false }
         defer { SDL_free(list) }
-        guard let sdl = list.pointee else { return false }
+        // The newest: SDL lists its windows in the order they were made, and this session's is made last.
+        guard count > 0, let sdl = list[Int(count) - 1] else { return false }
         let at = convert(p, to: game)
         var event = [UInt8](repeating: 0, count: 128)
         event.withUnsafeMutableBytes { raw in

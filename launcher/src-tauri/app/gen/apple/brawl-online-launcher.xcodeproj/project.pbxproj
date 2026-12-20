@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		001CEB37A1760680F613C005 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 64778241EE89B7BF47C32BA4 /* assets */; };
+		07E25555BF6F99B603CB5921 /* Alert.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C2A7AFF3680508C6CCB4B00 /* Alert.swift */; };
 		160CAB9EC1020E01859F4BDD /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = DFB4C914F314AC2DB99DD814 /* libapp.a */; };
 		1D0C854E3D7272F1C648323D /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 56E9DCE80A773D678EEFA27E /* libz.tbd */; };
 		3F98CC33AD7B9801323F27FC /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2D948F76EFA61ABCB7A346F7 /* CoreVideo.framework */; };
@@ -105,6 +106,7 @@
 		9560A1AA29D39D380B8D2485 /* TouchControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchControls.swift; sourceTree = "<group>"; };
 		9631E1F081EAD1F36F6C0C31 /* protocols.rs */ = {isa = PBXFileReference; path = protocols.rs; sourceTree = "<group>"; };
 		9B5842078719133F333F73C2 /* shutdown.rs */ = {isa = PBXFileReference; path = shutdown.rs; sourceTree = "<group>"; };
+		9C2A7AFF3680508C6CCB4B00 /* Alert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Alert.swift; sourceTree = "<group>"; };
 		A063636D7577923227680493 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		A4FC6495D2795DB9F9CDF394 /* interface_zoom.rs */ = {isa = PBXFileReference; path = interface_zoom.rs; sourceTree = "<group>"; };
 		AF268C784437556334AA8F23 /* shell_ops.rs */ = {isa = PBXFileReference; path = shell_ops.rs; sourceTree = "<group>"; };
@@ -217,6 +219,7 @@
 		70E5521BCFB21243AD9863F1 /* brawl-online-launcher */ = {
 			isa = PBXGroup;
 			children = (
+				9C2A7AFF3680508C6CCB4B00 /* Alert.swift */,
 				6517C89E8817195F21F2B69D /* Bridging-Header.h */,
 				F6B72FCD3F59670FA56F69B1 /* EmissaryBridge.h */,
 				1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */,
@@ -371,18 +374,18 @@
 			path = ../../src;
 			sourceTree = "<group>";
 		};
-		"TEMP_09D17FF3-0869-4A06-B3CF-D2C52A0E3113" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_0CC170BE-0DC3-42AA-9287-8FB0C313363A" /* arm64 */ = {
+		"TEMP_2A53B5FB-50DF-4E29-8E64-8770267275E4" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_6D34C1C4-37E1-4AC2-BF33-8B9AA42F3101" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -522,6 +525,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				07E25555BF6F99B603CB5921 /* Alert.swift in Sources */,
 				8824E98B1D8F5F04A59DED9A /* EmissaryBridgeSimulator.c in Sources */,
 				709426E325DC653695DE24E3 /* EmissaryGlue.swift in Sources */,
 				A48BE6F7BABA6DE4E2F9463C /* FilePicker.swift in Sources */,

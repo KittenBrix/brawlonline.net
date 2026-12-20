@@ -29,13 +29,18 @@ extern "C" {
     fn ppo_ios_engine_start(scene: *mut c_void, touch: bool, on_exit: extern "C" fn(i32)) -> bool;
     /// Ends the game; false when none runs.
     fn ppo_ios_engine_stop() -> bool;
+    /// A game runs (its thread has not ended its session).
+    fn ppo_ios_engine_running() -> bool;
+    /// FilePicker.swift: the folders picked in earlier runs reachable again (their bookmarks).
+    fn ppo_ios_restore_folder_access();
     /// `WiiCompiled --probe-disc <image>`'s exit code (0: the engine reads the image in place).
     fn ppo_ios_engine_probe_disc(image: *const c_char) -> i32;
 }
 
+/// The running game's exit report: set by its start, taken by its end (engine_exited). Some while a
+/// game runs or its end is still on its way to the main thread: no other start until it is taken,
+/// so one session's end never reaches the next one's report (or hides its window).
 static ON_EXIT: Mutex<Option<OnExit>> = Mutex::new(None);
-/// The variables the last start set: a start sets its own and unsets the rest (one process).
-static SET_VARS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The game ended: called on the main thread (EmissaryGlue.swift), which is no thread of the async
 /// runtime's, and what the launcher does then starts async work (Emissary's set_running spawns): a
@@ -53,6 +58,8 @@ fn home() -> PathBuf {
 
 /// Before the launcher starts: the Dolphin marker the netplay set-up finds in place of a Dolphin.
 pub fn set_up_process() {
+    // SAFETY: no arguments; it only reads the app's own list of bookmarks.
+    unsafe { ppo_ios_restore_folder_access() };
     let marker = home().join("Library/Application Support/no-dolphin-on-ios");
     if let Some(dir) = marker.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -70,17 +77,26 @@ fn version() -> String {
     option_env!("PPO_IOS_EMISSARY_VERSION").map_or_else(|| format!("{}-ios", env!("CARGO_PKG_VERSION")), str::to_owned)
 }
 
-/// `em`'s install of the built-in engine, made once per folder (the netplay folder can move).
+/// `em`'s install of the built-in engine, made once per folder (the netplay folder can move), and its
+/// disc probe, which every EmissaryRecomp needs: the set-up makes a new one when the folder changes,
+/// also for a folder it had before.
 pub fn prepare(em: &EmissaryRecomp) {
     static DONE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     let root = em.root().to_owned();
-    if !DONE.get_or_init(Default::default).lock().unwrap().insert(root.clone()) {
-        return;
+    if DONE.get_or_init(Default::default).lock().unwrap().insert(root.clone()) {
+        install(&root);
     }
-    if let Err(err) = write_install(Path::new(&root)) {
+    set_probe(em);
+}
+
+fn install(root: &str) {
+    if let Err(err) = write_install(Path::new(root)) {
         LOG.error(format!("EmissaryRecomp: the built-in engine's install in {root} could not be written: {err}"));
     }
-    follow_container(&Path::new(&root).join("game.json"));
+    follow_container(&Path::new(root).join("game.json"));
+}
+
+fn set_probe(em: &EmissaryRecomp) {
     em.set_probe(Arc::new(|_program: String, image: String, _signal| {
         Box::pin(async move {
             let code = tokio::task::spawn_blocking(move || {
@@ -177,15 +193,12 @@ fn point_engine_data(user_data: &Path) -> std::io::Result<()> {
 }
 
 /// The variables of this start, in the process (the engine reads them) and in its launch.env.
+/// Only written here: the engine sets them in the process when it starts (EmissaryBridge_Start,
+/// on the main thread before its own thread), with the last start's names unset first, so they are
+/// set once, at one place, and never left over from an earlier game.
 fn apply_env(user_data: &Path, env: &[(String, String)]) -> std::io::Result<()> {
-    let mut set = SET_VARS.lock().unwrap();
-    for name in set.drain(..) {
-        std::env::remove_var(name);
-    }
     let mut lines = String::new();
     for (name, value) in env {
-        std::env::set_var(name, value);
-        set.push(name.clone());
         lines.push_str(&format!("{name}={value}\n"));
     }
     std::fs::write(user_data.join("launch.env"), lines)
@@ -214,6 +227,37 @@ impl InAppEngine for Engine {
     }
 
     fn start(&self, executable_path: &str, env: &[(String, String)], _args: &[String], on_exit: OnExit) -> Result<(), String> {
+        // Refused before anything is changed under a game that runs (its data folder, its launch.env).
+        {
+            let mut slot = ON_EXIT.lock().unwrap();
+            // SAFETY: no arguments.
+            if slot.is_some() || unsafe { ppo_ios_engine_running() } {
+                return Err("EmissaryRecomp could not start: a game is already running.".into());
+            }
+            *slot = Some(on_exit);
+        }
+        let started = self.start_engine(executable_path, env);
+        if started.is_err() {
+            ON_EXIT.lock().unwrap().take();
+        }
+        started
+    }
+
+    fn stop(&self) -> bool {
+        // SAFETY: no arguments; the glue hops to the engine's own calls.
+        unsafe { ppo_ios_engine_stop() }
+    }
+}
+
+/// How the main thread's start went: still to come, given up on (the start waited too long), done.
+enum Attempt {
+    Pending,
+    Abandoned,
+    Done(bool),
+}
+
+impl Engine {
+    fn start_engine(&self, executable_path: &str, env: &[(String, String)]) -> Result<(), String> {
         let root = portable_root(Path::new(executable_path)).ok_or_else(|| format!("no portable root above {executable_path}"))?;
         let user_data = root.join("UserData");
         std::fs::create_dir_all(&user_data).map_err(|e| format!("{}: {e}", user_data.display()))?;
@@ -231,15 +275,22 @@ impl InAppEngine for Engine {
         apply_env(&user_data, env).map_err(|e| format!("launch.env: {e}"))?;
         // No touch controls in a replay or a spectated game, as on Android: nothing is played.
         let touch = !env.iter().any(|(name, _)| name == "BRAWL_ONLINE_REPLAY_COMM");
-        *ON_EXIT.lock().unwrap() = Some(on_exit);
 
         let Some((app, _)) = crate::window::app() else {
             return Err("the launcher has no window yet".into());
         };
         let window = crate::window::main_window(app).ok_or("the launcher has no window")?;
-        let (tx, rx) = std::sync::mpsc::channel();
+        // The main thread starts it. Given up on after a while (the main thread busy), it is not started
+        // later: the start finds the attempt abandoned.
+        let attempt = Arc::new((Mutex::new(Attempt::Pending), std::sync::Condvar::new()));
+        let theirs = attempt.clone();
         window
             .with_webview(move |webview| {
+                let (state, done) = &*theirs;
+                let mut state = state.lock().unwrap();
+                if !matches!(*state, Attempt::Pending) {
+                    return;
+                }
                 use objc2::msg_send;
                 use objc2::runtime::AnyObject;
                 let view = webview.inner() as *mut AnyObject;
@@ -250,24 +301,33 @@ impl InAppEngine for Engine {
                 };
                 // SAFETY: a UIWindowScene (or null, which the glue refuses), on the main thread.
                 let started = !scene.is_null() && unsafe { ppo_ios_engine_start(scene.cast(), touch, engine_exited) };
-                let _ = tx.send(started);
+                *state = Attempt::Done(started);
+                done.notify_all();
             })
             .map_err(|e| e.to_string())?;
-        let started = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap_or(false);
-        if !started {
-            ON_EXIT.lock().unwrap().take();
-            return Err(if cfg!(target_abi = "sim") || cfg!(target_arch = "x86_64") {
-                "EmissaryRecomp runs on an iPhone or iPad, not in the simulator.".into()
-            } else {
-                "EmissaryRecomp could not start: a game is already running.".into()
-            });
+        let (state, done) = &*attempt;
+        // Waited for off the async runtime's work: block_in_place hands this worker's other tasks to another one
+        // (started from no runtime thread, it just waits).
+        let wait = || {
+            done.wait_timeout_while(state.lock().unwrap(), std::time::Duration::from_secs(20), |s| matches!(s, Attempt::Pending))
+                .unwrap()
+                .0
+        };
+        let mut state = match tokio::runtime::Handle::try_current() {
+            Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(wait),
+            _ => wait(),
+        };
+        match *state {
+            Attempt::Done(true) => Ok(()),
+            Attempt::Done(false) if cfg!(target_abi = "sim") || cfg!(target_arch = "x86_64") => {
+                Err("EmissaryRecomp runs on an iPhone or iPad, not in the simulator.".into())
+            }
+            Attempt::Done(false) => Err("EmissaryRecomp could not start in this window.".into()),
+            _ => {
+                *state = Attempt::Abandoned;
+                Err("EmissaryRecomp could not start: the app was busy. Try again.".into())
+            }
         }
-        Ok(())
-    }
-
-    fn stop(&self) -> bool {
-        // SAFETY: no arguments; the glue hops to the engine's own calls.
-        unsafe { ppo_ios_engine_stop() }
     }
 }
 
@@ -285,7 +345,8 @@ fn follow_container(record: &Path) {
         return;
     };
     let Some(iso) = value.get("iso").and_then(|v| v.as_str()) else { return };
-    let Some(moved) = ppo_settings::settings_manager::path_in_container(iso, &home) else { return };
+    let own = ppo_settings::settings_manager::own_containers(&home);
+    let Some(moved) = ppo_settings::settings_manager::path_in_container(iso, &home, own) else { return };
     value["iso"] = serde_json::Value::String(moved);
     if let Ok(bytes) = serde_json::to_vec_pretty(&value) {
         let _ = std::fs::write(record, bytes);

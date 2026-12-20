@@ -203,7 +203,7 @@ impl SettingsManager {
         #[cfg(target_os = "ios")]
         if let (Ok(home), JsValue::Object(root)) = (std::env::var("HOME"), &mut restored) {
             if let Some(settings) = root.get_mut("settings") {
-                in_this_container(settings, &home);
+                in_this_container(settings, &home, own_containers(&home));
             }
         }
 
@@ -970,29 +970,78 @@ pub(crate) mod tests {
     }
 }
 
-/// The same path in the app's present data folder (`home`), for one in an earlier one's.
-pub fn path_in_container(path: &str, home: &str) -> Option<String> {
+/// The data folders this app has had (their ids, the newest last), this one included: iOS gives the
+/// app a new one at each install and moves its files there. Kept in the data folder itself, so it
+/// moves with them. Only paths in these are this app's own; a folder picked in another app's
+/// storage (Files > On My iPad > <app>) is in that app's and stays as it is.
+///
+/// The first start with this list (an install from before it) has none of the earlier ones: then a
+/// path counts as this app's when it is there in this data folder too.
+pub struct OwnContainers {
+    pub ids: Vec<String>,
+    pub first: bool,
+}
+
+/// Worked out once a run: the first call adds this data folder to the list, so a later one in the same
+/// run would no longer see that it is the list's first start.
+pub fn own_containers(home: &str) -> &'static OwnContainers {
+    static OWN: std::sync::OnceLock<OwnContainers> = std::sync::OnceLock::new();
+    OWN.get_or_init(|| read_own_containers(home))
+}
+
+fn read_own_containers(home: &str) -> OwnContainers {
+    let file = std::path::Path::new(home).join("Library/Application Support/.brawl-online-containers");
+    let first = !file.exists();
+    let mut ids: Vec<String> = std::fs::read_to_string(&file)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if let Some(current) = home.trim_end_matches('/').rsplit('/').next().filter(|id| !id.is_empty()) {
+        if !ids.iter().any(|id| id == current) {
+            ids.push(current.to_owned());
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&file, ids.join("\n") + "\n");
+        }
+    }
+    OwnContainers { ids, first }
+}
+
+/// `path` in an earlier data folder of this app's (`own`, own_containers) taken to the same place
+/// in this one (`home`); None when it is not in one of them, or already in this one.
+pub fn path_in_container(path: &str, home: &str, own: &OwnContainers) -> Option<String> {
     const MARK: &str = "/Containers/Data/Application/";
     let at = path.find(MARK)? + MARK.len();
     let rest = &path[at..];
     let id_end = rest.find('/').unwrap_or(rest.len());
     let rebased = format!("{}{}", home.trim_end_matches('/'), &rest[id_end..]);
-    (rebased != path && !path.starts_with(home)).then_some(rebased)
+    if rebased == path || path.starts_with(home) {
+        return None;
+    }
+    // The list's first start: an earlier data folder of ours is gone (iOS moved its files here), while
+    // another app's is still there.
+    let ours = own.ids.iter().any(|id| id == &rest[..id_end])
+        || (own.first && !std::path::Path::new(path).exists() && std::path::Path::new(&rebased).exists());
+    ours.then_some(rebased)
 }
 
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-fn in_this_container(value: &mut JsValue, home: &str) {
+fn in_this_container(value: &mut JsValue, home: &str, own: &OwnContainers) {
     match value {
         JsValue::String(path) => {
-            if let Some(rebased) = path_in_container(path, home) {
+            if let Some(rebased) = path_in_container(path, home, own) {
                 *path = rebased;
             }
         }
-        JsValue::Array(items) => items.iter_mut().for_each(|item| in_this_container(item, home)),
+        JsValue::Array(items) => items.iter_mut().for_each(|item| in_this_container(item, home, own)),
         JsValue::Object(object) => {
             for key in object.keys().cloned().collect::<Vec<_>>() {
                 if let Some(item) = object.get_mut(&key) {
-                    in_this_container(item, home);
+                    in_this_container(item, home, own);
                 }
             }
         }
@@ -1002,16 +1051,35 @@ fn in_this_container(value: &mut JsValue, home: &str) {
 
 #[cfg(test)]
 mod container_tests {
-    use super::path_in_container;
+    use super::{path_in_container, OwnContainers};
 
     #[test]
     fn a_path_in_an_earlier_data_folder_is_taken_to_this_one() {
         let home = "/private/var/mobile/Containers/Data/Application/NEW";
+        let own = OwnContainers { ids: vec!["OLD".into(), "NEW".into()], first: false };
         assert_eq!(
-            path_in_container("/var/mobile/Containers/Data/Application/OLD/Documents/Imported/a.iso", home).as_deref(),
+            path_in_container("/var/mobile/Containers/Data/Application/OLD/Documents/Imported/a.iso", home, &own).as_deref(),
             Some("/private/var/mobile/Containers/Data/Application/NEW/Documents/Imported/a.iso")
         );
-        assert_eq!(path_in_container(&format!("{home}/Documents/a.iso"), home), None);
-        assert_eq!(path_in_container("/Users/someone/a.iso", home), None);
+        assert_eq!(path_in_container(&format!("{home}/Documents/a.iso"), home, &own), None);
+        assert_eq!(path_in_container("/Users/someone/a.iso", home, &own), None);
+    }
+
+    #[test]
+    fn a_path_in_another_apps_data_folder_stays() {
+        let home = "/private/var/mobile/Containers/Data/Application/NEW";
+        let own = OwnContainers { ids: vec!["OLD".into(), "NEW".into()], first: false };
+        assert_eq!(path_in_container("/private/var/mobile/Containers/Data/Application/OTHER/Documents/Replays", home, &own), None);
+    }
+
+    #[test]
+    fn the_first_start_with_the_list_takes_a_path_that_is_here_too() {
+        let home = std::env::temp_dir().join("ppo-container-test/Containers/Data/Application/NEW");
+        std::fs::create_dir_all(home.join("Documents")).unwrap();
+        let home = home.to_string_lossy().into_owned();
+        let own = OwnContainers { ids: vec!["NEW".into()], first: true };
+        let moved = path_in_container("/private/var/mobile/Containers/Data/Application/OLD/Documents", &home, &own);
+        assert_eq!(moved.as_deref(), Some(format!("{home}/Documents").as_str()));
+        assert_eq!(path_in_container("/private/var/mobile/Containers/Data/Application/OLD/Elsewhere", &home, &own), None);
     }
 }

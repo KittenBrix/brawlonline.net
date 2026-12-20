@@ -478,6 +478,11 @@ impl ZoomWindow for Dips<'_> {
     }
 
     fn work_area(&self) -> Rectangle {
+        // iOS: no window is grown to the zoom (mobile_zoom fits the page to the web view and scales
+        // it from there), so every Interface zoom fits: the desktop's cap would hold an iPhone at 100 %.
+        if cfg!(mobile) {
+            return Rectangle { x: 0.0, y: 0.0, width: 1.0e6, height: 1.0e6 };
+        }
         // The screen the window is on, else the primary one, else the first. On Wayland GTK knows
         // neither for a window not shown yet (no surface to place, no primary screen), and the
         // window's own bounds as its "work area" kept Interface Size from growing it at the start

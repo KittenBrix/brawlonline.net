@@ -227,7 +227,12 @@ impl Host {
 
     /// The address in the player's browser.
     pub fn open_external(&self, url: &str) {
-        if let Err(err) = open::that_detached(url) {
+        // iOS: UIApplication openURL (shell_ops), as `open` starts a program there, which an app can't.
+        #[cfg(target_os = "ios")]
+        let opened = shell_ops::open_external_now(url);
+        #[cfg(not(target_os = "ios"))]
+        let opened = open::that_detached(url);
+        if let Err(err) = opened {
             log::warn!("{url} could not be opened: {err}");
         }
     }

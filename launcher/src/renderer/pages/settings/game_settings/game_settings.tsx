@@ -167,7 +167,7 @@ export const GameGroup = React.memo(() => {
         />
       </SettingRow>
       <InputDisplaySetting />
-      {window.launcher?.bootstrap?.isAndroid && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
+      {window.launcher?.bootstrap?.isAndroid && !window.launcher.bootstrap.isIos && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
       {/* Changes a running game's next search too (matchmaking-settings.json). */}
       <SettingToggle
         value={matchMobile}

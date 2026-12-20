@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 /// The launcher's open dialog on iOS (app/src/dialog.rs): the system's document picker. A chosen file
 /// is copied into the app's Documents/Imported (the Files app shows it there), so the launcher keeps
 /// reaching it by its path, as it does a file on a computer; a chosen folder is used where it is,
-/// with its security-scoped access held for as long as the app runs.
+/// with its security-scoped access held for as long as the app runs, and kept as a bookmark that the
+/// next start opens again (ppo_ios_restore_folder_access): the settings keep only its path.
 
 /// Answers the dialog: the chosen paths, one per line, or null when cancelled.
 public typealias PickedCallback = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?) -> Void
@@ -27,6 +28,10 @@ private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        answer(nil)
+    }
+
+    func cancel() {
         answer(nil)
     }
 
@@ -60,8 +65,59 @@ private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
 
     private func useInPlace(_ url: URL) -> String {
         _ = url.startAccessingSecurityScopedResource()
+        rememberFolder(url)
         return url.path
     }
+}
+
+/// The folders picked in place, by path: their bookmarks, which give a later start the access again.
+private var pickedFolders: URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("picked-folders.plist")
+}
+
+private func readPickedFolders() -> [String: Data] {
+    guard let file = pickedFolders else { return [:] }
+    return (NSDictionary(contentsOf: file) as? [String: Data]) ?? [:]
+}
+
+private func writePickedFolders(_ all: [String: Data]) {
+    guard let file = pickedFolders else { return }
+    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    (all as NSDictionary).write(to: file, atomically: true)
+}
+
+private func rememberFolder(_ url: URL) {
+    guard let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else {
+        NSLog("FilePicker: no bookmark for %@: it is reachable until the app quits", url.path)
+        return
+    }
+    var all = readPickedFolders()
+    all[url.path] = bookmark
+    writePickedFolders(all)
+}
+
+/// At the app's start (app/src/mobile/emissary.rs set_up_process): the folders picked in earlier runs
+/// reachable again. A bookmark that no longer resolves is dropped; a stale one is made again.
+@_cdecl("ppo_ios_restore_folder_access")
+public func ppoIosRestoreFolderAccess() {
+    var all = readPickedFolders()
+    var changed = false
+    for (path, bookmark) in all {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else {
+            NSLog("FilePicker: the folder %@ is no longer reachable", path)
+            all[path] = nil
+            changed = true
+            continue
+        }
+        _ = url.startAccessingSecurityScopedResource()
+        if stale, let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            all[path] = fresh
+            changed = true
+        }
+    }
+    if changed { writePickedFolders(all) }
 }
 
 /// The picker on screen (one at a time); it holds its delegate.
@@ -74,7 +130,7 @@ public func ppoIosPick(_ extensions: UnsafePointer<CChar>, _ folders: Bool, _ mu
                        _ context: UnsafeMutableRawPointer?, _ done: @escaping PickedCallback) {
     let endings = String(cString: extensions).split(separator: "\n").map(String.init).filter { !$0.isEmpty && $0 != "*" }
     DispatchQueue.main.async {
-        guard activePicker == nil, let presenter = topViewController() else {
+        guard activePicker == nil else {
             done(context, nil)
             return
         }
@@ -90,14 +146,7 @@ public func ppoIosPick(_ extensions: UnsafePointer<CChar>, _ folders: Bool, _ mu
         let delegate = PickerDelegate(context: context, done: done, folders: folders)
         picker.delegate = delegate
         activePicker = delegate
-        presenter.present(picker, animated: true)
+        // Answered (cancelled) when it can't be shown: the launcher waits for its answer.
+        presentWhenFree(attempts: 20, cancel: { delegate.cancel() }) { _ in picker }
     }
-}
-
-private func topViewController() -> UIViewController? {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
-    var top = window?.rootViewController
-    while let presented = top?.presentedViewController { top = presented }
-    return top
 }
