@@ -37,8 +37,11 @@ targets:
       # otherwise turns the per-configuration libapp.a copies into colliding
       # resources ("Multiple commands produce …/libapp.a"). They are linked
       # via LIBRARY_SEARCH_PATHS, never bundled as resources.
+      # Nor EmissaryRecomp's (Externals/emissary): the library is linked, its record read by
+      # build-rust.sh and engine-assets copied by "Copy Launcher Page"; as resources, its files
+      # landed flat at the bundle's top and collided (two Readme.txt).
       - path: Externals
-        excludes: ["**/*.a"]
+        excludes: ["**/*.a", "emissary/**"]
       - path: brawl-online-launcher_iOS
       - path: assets
         buildPhase: resources
