@@ -24,9 +24,8 @@ public func ppoIosEngineStart(_ scene: UnsafeMutableRawPointer, _ touch: Bool,
         onExit = nil
         return false
     }
-    if touch {
-        DispatchQueue.main.async { TouchControls.attach(to: windowScene) }
-    }
+    // A replay or a spectated game (no `touch`): the overlay's Menu button only, to open the game's menu and quit.
+    DispatchQueue.main.async { TouchControls.attach(to: windowScene, menuOnly: !touch) }
     return true
 }
 
