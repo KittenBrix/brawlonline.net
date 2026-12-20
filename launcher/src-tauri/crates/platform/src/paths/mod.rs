@@ -85,10 +85,14 @@ pub fn default_logs(platform: ppo_core::Platform, home: &Path, user_data: &Path,
 }
 
 /// `process.resourcesPath` of a packaged launcher: `resources` beside the executable, or
-/// `Contents/Resources` of the macOS bundle (the executable is in `Contents/MacOS`).
+/// `Contents/Resources` of the macOS bundle (the executable is in `Contents/MacOS`), or `bundled`
+/// in the iOS app.
 pub fn resources_path(platform: ppo_core::Platform, exe: &Path) -> PathBuf {
     let dir = exe.parent().unwrap_or(exe);
     match platform {
+        // iOS: a top-level `resources` folder makes codesign take the app for a macOS bundle and
+        // refuse it ("code object is not signed at all"), so the Xcode build puts them here.
+        _ if cfg!(target_os = "ios") => dir.join("bundled"),
         ppo_core::Platform::Mac => dir.parent().unwrap_or(dir).join("Resources"),
         _ => dir.join("resources"),
     }

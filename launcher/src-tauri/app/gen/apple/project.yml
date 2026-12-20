@@ -148,9 +148,11 @@ targets:
           rsync -a --delete "$LAUNCHER/release/app/dist/" "$OUT/dist/"
           rsync -a --delete "$LAUNCHER/assets/" "$OUT/launcher-assets/"
           # The game plugin and its manifest (npm run stage:plugin: release/plugins), where the
-          # packaged launcher looks for them (<resources>/plugins, dolphin_install/src/paths.rs).
+          # packaged launcher looks for them (<resources>/plugins, dolphin_install/src/paths.rs; on iOS
+          # <resources> is `bundled`, platform/src/paths: a folder named resources breaks codesign).
           test -f "$LAUNCHER/release/plugins/PPOnline.rel" -a -f "$LAUNCHER/release/plugins/PPOnline.json" || { echo "error: run npm run stage:plugin in launcher/ first"; exit 1; }
-          mkdir -p "$OUT/resources/plugins"
-          rsync -a --delete "$LAUNCHER/release/plugins/" "$OUT/resources/plugins/"
+          rm -rf "$OUT/resources"
+          mkdir -p "$OUT/bundled/plugins"
+          rsync -a --delete "$LAUNCHER/release/plugins/" "$OUT/bundled/plugins/"
         name: Copy Launcher Page
         basedOnDependencyAnalysis: false
