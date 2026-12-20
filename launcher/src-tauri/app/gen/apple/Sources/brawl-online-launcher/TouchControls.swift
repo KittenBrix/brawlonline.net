@@ -1,3 +1,4 @@
+import GameController
 import UIKit
 
 /// An on-screen GameCube controller for an iPad/iPhone with no physical controller: A, B, X, Y, Z, L, R, Start,
@@ -18,8 +19,9 @@ import UIKit
 /// - The control stick and the C stick are fixed circles: each reads the direction from its center. The
 ///   control stick tilts in proportion out to its rim (and stays at the rim past it); the C stick reaches the
 ///   edge a quarter of the way out, as it is flicked. A finger that starts on a stick keeps it wherever it goes.
-/// - They show only while Emissary's settings (Controls, Control device) say Touch, the default; set to
-///   Controller, there are none and every touch goes to the game.
+/// - They show only while Emissary's settings (Controls, Control device) say Touch, the default, and no
+///   controller is connected (GameController: a pad plugged in or paired over Bluetooth); set to Controller,
+///   or with a controller in, there are none and every touch goes to the game. Unplugged, they come back.
 /// - In a portrait (or tall) window, as on Android (GameActivity.fitSurface), the game takes the top third and the
 ///   controls the rest: SDL's own window is resized to that band (SDL sizes its view from its UIWindow's bounds and
 ///   reports the change as a resize, which aurora follows). Unlike Android, only while the controls show: set to
@@ -124,6 +126,12 @@ private final class Finger {
 private final class TouchControlsView: UIView {
     /// How often the settings' control device is checked (the in-game menu changes it).
     private static let selectedPollInterval: TimeInterval = 0.25
+
+    /// A game controller is connected: one with buttons and sticks (an extended or a micro gamepad), not a
+    /// keyboard or a mouse, which GameController lists apart.
+    private static func gamepadConnected() -> Bool {
+        GCController.controllers().contains { $0.extendedGamepad != nil || $0.microGamepad != nil }
+    }
     /// How long Start is held to open the menu.
     private static let menuHold: TimeInterval = 0.8
 
@@ -190,9 +198,10 @@ private final class TouchControlsView: UIView {
         EmissaryBridge_SetTouchEnabled(false)
     }
 
-    /// Follows the settings' control device: Touch shows the controls, Controller removes them.
+    /// Follows the settings' control device: Touch shows the controls, Controller removes them; so does a
+    /// controller being connected, while it is.
     private func pollSelected() {
-        let now = EmissaryBridge_TouchSelected()
+        let now = EmissaryBridge_TouchSelected() && !Self.gamepadConnected()
         if now != selected {
             selected = now
             releaseAll()
