@@ -57,6 +57,7 @@ import { PublicRoomsMessages } from "@/pages/home/overview/public_rooms/public_r
 import type { BrawlbackRoomsViewProps } from "./brawlback_rooms_view";
 import { BrawlbackRoomsView } from "./brawlback_rooms_view";
 import { CodesChip } from "./codes_dialog";
+import { ControllerGamesPicker } from "./controller_games_dialog";
 import { ControllerMenu } from "./controller_menu";
 import { GameArt } from "./game_art";
 import type { GameItem, GameOrder } from "./game_items";
@@ -450,6 +451,15 @@ export const ModsView = (props: ModsViewProps) => {
               {Messages.addBuild()}
             </Button>
           )}
+          <ControllerGamesPicker
+            picked={picked}
+            items={items}
+            coversUrl={coversUrl}
+            onPick={(item) => {
+              setPickedKey(item.key);
+              played(item);
+            }}
+          />
           {state && (
             <ControllerMenu
               controller={state.controller}

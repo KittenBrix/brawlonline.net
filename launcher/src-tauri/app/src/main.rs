@@ -15,6 +15,15 @@ mod dialog;
 mod dropped_files;
 mod env;
 mod file_drag;
+#[cfg(desktop)]
+mod gamecube_adapter;
+/// iOS: no USB adapter access; the page's Gamepad API covers controllers there.
+#[cfg(mobile)]
+mod gamecube_adapter {
+    pub fn set_focused(_focused: bool) {}
+    pub fn stop() {}
+    pub fn start(_window: tauri::WebviewWindow) {}
+}
 mod host;
 mod install_modules;
 mod interface_zoom;

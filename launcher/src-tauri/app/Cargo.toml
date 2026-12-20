@@ -104,6 +104,11 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# Native Wii U / Switch GameCube adapter (WUP-028, 057e:0337) reader for menu navigation (src/gamecube_adapter.rs).
+# Desktop only: nusb has no iOS backend, and iOS reads controllers through GCController (the web view's Gamepad API).
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+nusb = "0.1"
+
 # The system's file dialog (src/dialog.rs), where Windows' own is not used.
 [target.'cfg(not(any(windows, target_os = "ios")))'.dependencies]
 rfd = "0.15"
