@@ -40,7 +40,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
@@ -64,7 +64,7 @@ jobs:
       - name: Did the last run see the same inputs?
         id: memory
         if: inputs.force != true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/preflight-memory
           key: android-preflight-${{ steps.plan.outputs.fingerprint }}
@@ -106,7 +106,7 @@ jobs:
           rm -rf emissary
           echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.update.outputs.upstream != ''
         with:
           node-version: '24'
@@ -174,7 +174,7 @@ jobs:
       - name: Remember these inputs
         if: steps.verdict.outputs.problems != ''
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/preflight-memory
           key: android-preflight-${{ steps.plan.outputs.fingerprint }}
