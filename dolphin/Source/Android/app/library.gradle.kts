@@ -58,6 +58,11 @@ android {
                     "-DDOLPHIN_ANDROID_LIBRARY_NAME=dolphin",
                     "-DBRAWL_ONLINE_APP_VERSION=" + ((project.findProperty("brawlOnlineVersion") as String?) ?: "")
                 )
+                // A compiler cache for Dolphin's native code when the build gives one (android.yml: ccache.exe in
+                // DOLPHIN_CCACHE): its objects come back from the last run's instead of compiling again.
+                System.getenv("DOLPHIN_CCACHE")?.takeIf { file(it).isFile }?.let { ccache ->
+                    arguments("-DCMAKE_C_COMPILER_LAUNCHER=$ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=$ccache")
+                }
                 abiFilters(*((project.findProperty("abis") as String?) ?: "arm64-v8a,x86_64").split(",").toTypedArray())
             }
         }

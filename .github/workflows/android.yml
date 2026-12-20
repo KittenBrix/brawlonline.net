@@ -306,6 +306,46 @@ jobs:
           "y`n" * 20 | & $sdkmanager --install "ndk;$env:NDK_VERSION" 'ndk;30.0.15729638' 'platforms;android-35' 'platforms;android-37.0' 'build-tools;35.0.0' 'build-tools;37.0.0' 'cmake;3.31.6' | Select-Object -Last 3
           if (-not (Test-Path (Join-Path $env:ANDROID_HOME "ndk\$env:NDK_VERSION\build\cmake\android.toolchain.cmake"))) { throw 'NDK not installed' }
 
+      # A compiler cache for Dolphin's native code (library.gradle.kts reads DOLPHIN_CCACHE): Gradle compiled all of
+      # Dolphin in every run (about 18 minutes of the APK job), its .cxx folder being new each time. Dolphin only:
+      # its sources are public, while the game's code is cached encrypted (the build cache above). Like that cache,
+      # only main saves it and every branch starts from main's. Variable ANDROID_CCACHE=off: without.
+      - name: Restore Dolphin's compiler cache
+        id: ccache
+        if: vars.ANDROID_CCACHE != 'off'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: dolphin-ccache-${{ steps.image.outputs.id }}-${{ github.run_id }}
+          restore-keys: dolphin-ccache-${{ steps.image.outputs.id }}-
+      - name: ccache
+        if: vars.ANDROID_CCACHE != 'off'
+        continue-on-error: true
+        env:
+          # ccache 4.14.4's Windows build (github.com/ccache/ccache releases), by its SHA-256.
+          CCACHE_URL: https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip
+          CCACHE_SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/ccache.zip" "$CCACHE_URL"
+          echo "$CCACHE_SHA256  $RUNNER_TEMP/ccache.zip" | sha256sum -c -
+          unzip -q -o "$RUNNER_TEMP/ccache.zip" -d "$RUNNER_TEMP/ccache-bin"
+          exe=$(find "$RUNNER_TEMP/ccache-bin" -name ccache.exe | head -1)
+          [ -n "$exe" ] || { echo "::warning::no ccache.exe in the download: Dolphin compiles without a cache"; exit 0; }
+          mkdir -p "$RUNNER_TEMP/ccache"
+          {
+            echo "DOLPHIN_CCACHE=$(cygpath -w "$exe")"
+            echo "CCACHE_DIR=$(cygpath -w "$RUNNER_TEMP/ccache")"
+            # Paths under the workspace hashed as relative ones, and not the folder compiled in: Gradle's .cxx
+            # folder is named by a hash of the CMake arguments, which hold the version.
+            echo "CCACHE_BASEDIR=$(cygpath -w "$GITHUB_WORKSPACE")"
+            echo "CCACHE_NOHASHDIR=1"
+            # The NDK by its version, not its files' dates (an NDK sdkmanager installs again is the same compiler).
+            echo "CCACHE_COMPILERCHECK=%compiler% --version"
+            echo "CCACHE_MAXSIZE=3G"
+          } >> "$GITHUB_ENV"
+          "$exe" --zero-stats >/dev/null
+          echo "ccache: $("$exe" --version | head -1), $(du -sh "$RUNNER_TEMP/ccache" | cut -f1) restored"
+
       - uses: actions/download-artifact@v4
         with:
           name: launcher-android
@@ -382,6 +422,13 @@ jobs:
           path: build/logs/
           retention-days: 7
 
+      - name: Dolphin's compiler cache, how it did
+        if: always() && env.DOLPHIN_CCACHE != ''
+        continue-on-error: true
+        run: |
+          "$(cygpath -u "$DOLPHIN_CCACHE")" --show-stats | tee "$RUNNER_TEMP/ccache-stats.txt"
+          { echo "### Dolphin's compiler cache"; echo '```'; cat "$RUNNER_TEMP/ccache-stats.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Remove the game's code and the key
         if: always()
         run: python -c "import os, shutil; t=os.environ['RUNNER_TEMP']; shutil.rmtree(os.path.join(t, 'game'), ignore_errors=True); os.path.exists(os.path.join(t, 'release.jks')) and os.remove(os.path.join(t, 'release.jks'))"
@@ -404,6 +451,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
           key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
+      - name: Save Dolphin's compiler cache
+        if: success() && env.DOLPHIN_CCACHE != '' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: dolphin-ccache-${{ steps.image.outputs.id }}-${{ github.run_id }}
 
       - uses: actions/upload-artifact@v4
         with:
