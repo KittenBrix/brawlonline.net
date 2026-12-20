@@ -69,6 +69,9 @@ targets:
       environmentVariables:
         RUST_BACKTRACE: full
         RUST_LOG: info
+      # (Drives the app on a device: UITests/LauncherDriveUITests.swift.)
+      testTargets:
+        - brawl-online-launcher_UITests
     settings:
       base:
         ENABLE_BITCODE: false
@@ -154,5 +157,33 @@ targets:
           rm -rf "$OUT/resources"
           mkdir -p "$OUT/bundled/plugins"
           rsync -a --delete "$LAUNCHER/release/plugins/" "$OUT/bundled/plugins/"
+          # Dolphin's Sys folder, which the engine's online core reads (BRAWL_ONLINE_SYS_DIR,
+          # app/src/mobile/emissary.rs): the rollback data and the online menus' fonts and art.
+          rsync -a --delete "$LAUNCHER/../dolphin/Data/Sys/" "$OUT/bundled/Sys/"
+          # What the engine reads beside the running program, as its desktop builds have it there
+          # (EmissaryRecomp cmake/PublicProducts.cmake): the audio's DSP ROM, a new NAND's first-run
+          # files, and the online menus' own fonts and art, added to Sys/Resources above.
+          # tools/ios/build-engine.sh stages them in Externals/emissary/engine-assets.
+          ASSETS="$SRCROOT/Externals/emissary/engine-assets"
+          if [ ! -f "$ASSETS/dsp_coef.bin" ]; then echo "error: $ASSETS is missing: build the engine (EmissaryRecomp tools/ios/build-engine.sh)"; exit 1; fi
+          cp "$ASSETS/dsp_coef.bin" "$OUT/dsp_coef.bin"
+          rsync -a --delete "$ASSETS/wii_bootstrap/" "$OUT/wii_bootstrap/"
+          rsync -a "$ASSETS/Sys/" "$OUT/bundled/Sys/"
         name: Copy Launcher Page
         basedOnDependencyAnalysis: false
+  # Not product tests: a harness that taps the app on a device and records screenshots
+  # (UITests/LauncherDriveUITests.swift).
+  brawl-online-launcher_UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        PRODUCT_NAME: LauncherDriveUITests
+        SWIFT_VERSION: "5.0"
+        PRODUCT_BUNDLE_IDENTIFIER: net.brawlonline.launcher.uitests
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - target: brawl-online-launcher_iOS

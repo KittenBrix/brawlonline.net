@@ -10,41 +10,80 @@
 		001CEB37A1760680F613C005 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 64778241EE89B7BF47C32BA4 /* assets */; };
 		160CAB9EC1020E01859F4BDD /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = DFB4C914F314AC2DB99DD814 /* libapp.a */; };
 		1D0C854E3D7272F1C648323D /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 56E9DCE80A773D678EEFA27E /* libz.tbd */; };
+		2118EEB6FF6E01404C02F022 /* BarlowCondensed-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D81C5E0ACB15F859E96699DC /* BarlowCondensed-SemiBold.ttf */; };
+		2891072C707BFE7584AC6F1B /* libEmissaryRecomp.json in Resources */ = {isa = PBXBuildFile; fileRef = E8D66A56FACF14079FC3D745 /* libEmissaryRecomp.json */; };
+		2F799148E964B882B50F12C2 /* emissary_wordmark.png in Resources */ = {isa = PBXBuildFile; fileRef = 96134FB00A7D3504A401E39D /* emissary_wordmark.png */; };
 		3F98CC33AD7B9801323F27FC /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2D948F76EFA61ABCB7A346F7 /* CoreVideo.framework */; };
 		46A009980DE6C0EB7B209D72 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D282FE2A2E735728250C33BC /* Security.framework */; };
+		569C2A5FBA74812B676DD6B2 /* wc24send.mbx in Resources */ = {isa = PBXBuildFile; fileRef = BB9F5CC690DEE6B75BF06531 /* wc24send.mbx */; };
 		616CFBB7221CAA5CF4C9FFA5 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C40E9D2C5088F7E4C78E8D4F /* CoreMedia.framework */; };
 		691681D2D94D2BC55E2B93E3 /* libiconv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 74A06F59F34D135DF2954544 /* libiconv.tbd */; };
 		6966A035B0348CAED766971A /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A063636D7577923227680493 /* AVFoundation.framework */; };
+		6C2D766CC5D1F94114470870 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 4BA5AFBBC8C8BF4B2CBAAB1C /* README.md */; };
 		6C492D0E03626EEF0CC835FC /* TouchControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9560A1AA29D39D380B8D2485 /* TouchControls.swift */; };
 		6F2F00E43160F29772572004 /* CoreBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0884007FF149B2EEAA64C1D7 /* CoreBluetooth.framework */; };
 		6F3E1585E4A06CFE8B7C8807 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E6B2E9E54F648DBB8F6E31C6 /* Metal.framework */; };
 		6F61033861F32BF1395C0C25 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B63D4D9FBDC349F11B504A3 /* AudioToolbox.framework */; };
 		709426E325DC653695DE24E3 /* EmissaryGlue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C8CBDB1BBF9FF75799F593B /* EmissaryGlue.swift */; };
+		7624723E4D027922FD5E1A50 /* nwc24fls.bin in Resources */ = {isa = PBXBuildFile; fileRef = 9E33D8F8A2E4ECB9E70DD075 /* nwc24fls.bin */; };
+		78331EA1B0658F7C9F74EBFC /* LauncherDriveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76BA133D15004B47EBC5732A /* LauncherDriveUITests.swift */; };
+		8540185B49AF6E4AC418EB4B /* BarlowCondensed-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9DABDFC3FCE2AC7A5302AEED /* BarlowCondensed-OFL.txt */; };
 		8824E98B1D8F5F04A59DED9A /* EmissaryBridgeSimulator.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */; };
+		8A34113BE5E714651CEF6CDE /* nwc24msg.cbk in Resources */ = {isa = PBXBuildFile; fileRef = EDB263317DD0CDF85A1F38DD /* nwc24msg.cbk */; };
+		8AE44D0AEBA096E2672BE713 /* dsp_coef.bin in Resources */ = {isa = PBXBuildFile; fileRef = 5B3115937EBE3C6FB081AE66 /* dsp_coef.bin */; };
+		92EF5626D064749FA87526A6 /* BarlowCondensed-BlackItalic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 99C168B88F6AF3D872A4F7B6 /* BarlowCondensed-BlackItalic.ttf */; };
 		9549A98DA23B9D7F2948BD44 /* GameController.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 76F351501F2F29CD83343E75 /* GameController.framework */; };
+		9B7F1C6F6EA1F8B85A72666E /* locals_light.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6950069E0B1A1D381C02C61E /* locals_light.jpg */; };
+		9D16EBD7B08010B4007C9C31 /* locals_room.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 8F47717BD95F638580F5CC6A /* locals_room.jpg */; };
 		9F1ED2C19FED2EB26F616D2D /* CoreHaptics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 68CA2C289F44E79799344B57 /* CoreHaptics.framework */; };
+		9FBAA3CDF764478F01B79E3F /* nwc24msg.cfg in Resources */ = {isa = PBXBuildFile; fileRef = 6B99B55A02B08E32C9C2415A /* nwc24msg.cfg */; };
+		9FDD56D86F5EBB61030AE4E1 /* locals_glass.png in Resources */ = {isa = PBXBuildFile; fileRef = 963718E7B06FBBB0FEE626D0 /* locals_glass.png */; };
 		A48BE6F7BABA6DE4E2F9463C /* FilePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B423BA1FBCD66D5A6F74E0A0 /* FilePicker.swift */; };
 		A749C2C35A9E46740BD96085 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 134D0E2358F65E9072051E4A /* QuartzCore.framework */; };
 		B5BE5B57B9D4463570F29BA0 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 555F19885597953495D87515 /* MetalKit.framework */; };
+		B9AA7AC638F423EB1B7F4794 /* locals_crowd.ogg in Resources */ = {isa = PBXBuildFile; fileRef = 1B7EBD3F493212E5437716B4 /* locals_crowd.ogg */; };
 		BE4A99E50D9BF233A77F51FB /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BF8C0763A8EAB0CDA28FAB32 /* UIKit.framework */; };
 		C232CF921BF0CA9686F7EE2E /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = CC45E0913CA88161983F6131 /* libc++.tbd */; };
 		C7D854E2C52359BD462C4FF6 /* CoreMotion.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 781741E3E8A558A07D5BF070 /* CoreMotion.framework */; };
 		CA9C6C59067A76A868DCB9F5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DB4A152826A445958948F0E2 /* Assets.xcassets */; };
 		CD820B2E0A449AF998EDE84E /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 915C5C092EB47BBB2E8D679E /* CoreGraphics.framework */; };
+		CE7220A38AE17E7F3E815127 /* Readme.txt in Resources */ = {isa = PBXBuildFile; fileRef = 681BF8E4E854ED1B04837570 /* Readme.txt */; };
 		D19B7494DAD581FF6D12EB69 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 364F62844776FE899E0F7EB9 /* LaunchScreen.storyboard */; };
+		D3545A6DE8C868A7ED0B33E2 /* nwc24dl.bin in Resources */ = {isa = PBXBuildFile; fileRef = 106EAFA43F390D6E04B94F99 /* nwc24dl.bin */; };
+		D6CD971E4C7C64849F557819 /* wc24recv.mbx in Resources */ = {isa = PBXBuildFile; fileRef = 6DB9254384814A387CC87CCB /* wc24recv.mbx */; };
+		D7F33519989BAE0F4F9055BB /* wc24send.ctl in Resources */ = {isa = PBXBuildFile; fileRef = 6A8C95C9E4C6C781C767957A /* wc24send.ctl */; };
 		DC7C2EA8C07CA327916AD592 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 354BB3C7EC8057A3681B5674 /* WebKit.framework */; };
+		DE05E0F8DAE6DDF70251B7B4 /* emissary.png in Resources */ = {isa = PBXBuildFile; fileRef = 3968E93B7FE8DC1A34856753 /* emissary.png */; };
+		E8FA305E0569EF826E126E79 /* emissary_mask.png in Resources */ = {isa = PBXBuildFile; fileRef = A976A6410E631387F09D2EFB /* emissary_mask.png */; };
+		E96BD02E46FA280433BD6D18 /* misc.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3847CF4FB282B88CAE048B43 /* misc.bin */; };
+		EB9088BD90FA40DB10FCA73D /* nwc24fl.bin in Resources */ = {isa = PBXBuildFile; fileRef = 9BC54F6969A1BC2C7D35B6AF /* nwc24fl.bin */; };
+		F66BD357529B127541817BA8 /* wc24recv.ctl in Resources */ = {isa = PBXBuildFile; fileRef = 7F5C02C9315BD4A5413D8D20 /* wc24recv.ctl */; };
 		F8871B7A2DA06C1964A57015 /* libbz2.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 170A7EA0227325641B43EF36 /* libbz2.tbd */; };
 		FA388D453489189970E81986 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 52007327000144E84A41A387 /* main.mm */; };
+		FFA38AC06DE04F26B7F82391 /* locals_cover.png in Resources */ = {isa = PBXBuildFile; fileRef = 128FC75384D5A44012831CA0 /* locals_cover.png */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		871574F1FA057E16EA8BD075 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 75671B86853A71B94C9A8062 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7A47EF2C654C77FABAA0884F;
+			remoteInfo = "brawl-online-launcher_iOS";
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		000B6BFDE78F29647B5FAF01 /* install_modules.rs */ = {isa = PBXFileReference; path = install_modules.rs; sourceTree = "<group>"; };
 		05D34CD1CE63E3ED488D9296 /* dropped_files.rs */ = {isa = PBXFileReference; path = dropped_files.rs; sourceTree = "<group>"; };
 		0884007FF149B2EEAA64C1D7 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
 		0EC390F57DD8CB611336010E /* notification.rs */ = {isa = PBXFileReference; path = notification.rs; sourceTree = "<group>"; };
+		106EAFA43F390D6E04B94F99 /* nwc24dl.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = nwc24dl.bin; sourceTree = "<group>"; };
+		128FC75384D5A44012831CA0 /* locals_cover.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = locals_cover.png; sourceTree = "<group>"; };
 		134D0E2358F65E9072051E4A /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		170A7EA0227325641B43EF36 /* libbz2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libbz2.tbd; path = usr/lib/libbz2.tbd; sourceTree = SDKROOT; };
 		1A501429C67B052EB95CF126 /* drag.rs */ = {isa = PBXFileReference; path = drag.rs; sourceTree = "<group>"; };
+		1B7EBD3F493212E5437716B4 /* locals_crowd.ogg */ = {isa = PBXFileReference; path = locals_crowd.ogg; sourceTree = "<group>"; };
 		1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = EmissaryBridgeSimulator.c; sourceTree = "<group>"; };
 		2001D01B98A9F79E2C3CFC37 /* window_drag.rs */ = {isa = PBXFileReference; path = window_drag.rs; sourceTree = "<group>"; };
 		2416361A076990DD3B5913E3 /* webview.rs */ = {isa = PBXFileReference; path = webview.rs; sourceTree = "<group>"; };
@@ -57,15 +96,19 @@
 		34428E7FBB4C7D1558D21C7D /* file_drag.rs */ = {isa = PBXFileReference; path = file_drag.rs; sourceTree = "<group>"; };
 		354BB3C7EC8057A3681B5674 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		364F62844776FE899E0F7EB9 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		3847CF4FB282B88CAE048B43 /* misc.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = misc.bin; sourceTree = "<group>"; };
+		3968E93B7FE8DC1A34856753 /* emissary.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = emissary.png; sourceTree = "<group>"; };
 		422F0D54694AFF3E1038CAF5 /* single_instance.rs */ = {isa = PBXFileReference; path = single_instance.rs; sourceTree = "<group>"; };
 		458454B5BE2A2D0F752D356B /* hand_over.rs */ = {isa = PBXFileReference; path = hand_over.rs; sourceTree = "<group>"; };
 		46D850E4B9E7183BC5F317DA /* notify.rs */ = {isa = PBXFileReference; path = notify.rs; sourceTree = "<group>"; };
+		4BA5AFBBC8C8BF4B2CBAAB1C /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		4F17FE4517B0B0CB04CE09DF /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		518BD4CA9E0EE05E2E6B3EB0 /* env.rs */ = {isa = PBXFileReference; path = env.rs; sourceTree = "<group>"; };
 		52007327000144E84A41A387 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		555F19885597953495D87515 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		56E9DCE80A773D678EEFA27E /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		58B040AB40CDBFF808483C17 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		5B3115937EBE3C6FB081AE66 /* dsp_coef.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = dsp_coef.bin; sourceTree = "<group>"; };
 		5B63D4D9FBDC349F11B504A3 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
 		5B9D86DC77D63D041E4ACF85 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		5BCFB92DA461CAD205577777 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
@@ -74,30 +117,46 @@
 		5E919C183D1BCED9785FE3D3 /* system.rs */ = {isa = PBXFileReference; path = system.rs; sourceTree = "<group>"; };
 		64778241EE89B7BF47C32BA4 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		6517C89E8817195F21F2B69D /* Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Bridging-Header.h"; sourceTree = "<group>"; };
+		681BF8E4E854ED1B04837570 /* Readme.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Readme.txt; sourceTree = "<group>"; };
 		68CA2C289F44E79799344B57 /* CoreHaptics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreHaptics.framework; path = System/Library/Frameworks/CoreHaptics.framework; sourceTree = SDKROOT; };
+		6950069E0B1A1D381C02C61E /* locals_light.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = locals_light.jpg; sourceTree = "<group>"; };
+		6A8C95C9E4C6C781C767957A /* wc24send.ctl */ = {isa = PBXFileReference; path = wc24send.ctl; sourceTree = "<group>"; };
+		6B99B55A02B08E32C9C2415A /* nwc24msg.cfg */ = {isa = PBXFileReference; path = nwc24msg.cfg; sourceTree = "<group>"; };
 		6B9E794DE15BC1F95ECAE347 /* system.rs */ = {isa = PBXFileReference; path = system.rs; sourceTree = "<group>"; };
 		6D1AB2096188D9BC19F1E5B4 /* emissary.rs */ = {isa = PBXFileReference; path = emissary.rs; sourceTree = "<group>"; };
+		6DB9254384814A387CC87CCB /* wc24recv.mbx */ = {isa = PBXFileReference; path = wc24recv.mbx; sourceTree = "<group>"; };
 		6EA3A76804B97B37133917ED /* message_box.rs */ = {isa = PBXFileReference; path = message_box.rs; sourceTree = "<group>"; };
 		74A06F59F34D135DF2954544 /* libiconv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libiconv.tbd; path = usr/lib/libiconv.tbd; sourceTree = SDKROOT; };
+		76BA133D15004B47EBC5732A /* LauncherDriveUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherDriveUITests.swift; sourceTree = "<group>"; };
 		76F351501F2F29CD83343E75 /* GameController.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameController.framework; path = System/Library/Frameworks/GameController.framework; sourceTree = SDKROOT; };
 		781741E3E8A558A07D5BF070 /* CoreMotion.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMotion.framework; path = System/Library/Frameworks/CoreMotion.framework; sourceTree = SDKROOT; };
 		7A8BC4D283B7DC50A663D158 /* links.rs */ = {isa = PBXFileReference; path = links.rs; sourceTree = "<group>"; };
 		7EF3BD82A84CA4B31B94D4BA /* dialogs.rs */ = {isa = PBXFileReference; path = dialogs.rs; sourceTree = "<group>"; };
+		7F5C02C9315BD4A5413D8D20 /* wc24recv.ctl */ = {isa = PBXFileReference; path = wc24recv.ctl; sourceTree = "<group>"; };
 		84A1EDA79C8237F3D806C2FB /* browser_windows.rs */ = {isa = PBXFileReference; path = browser_windows.rs; sourceTree = "<group>"; };
 		8A09B0EFAF630BEE48FB9CF7 /* services.rs */ = {isa = PBXFileReference; path = services.rs; sourceTree = "<group>"; };
 		8A9BA8EEAE651F62AACE33EF /* dialogs.rs */ = {isa = PBXFileReference; path = dialogs.rs; sourceTree = "<group>"; };
 		8DC294F7367F0DEBA99B3D38 /* webview2_setup.rs */ = {isa = PBXFileReference; path = webview2_setup.rs; sourceTree = "<group>"; };
+		8F47717BD95F638580F5CC6A /* locals_room.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = locals_room.jpg; sourceTree = "<group>"; };
 		915C5C092EB47BBB2E8D679E /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		923F4D49B886547FB59F986C /* brawl-online-launcher_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "brawl-online-launcher_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		93856CFB1B8BE76943FE0238 /* multiview_window.rs */ = {isa = PBXFileReference; path = multiview_window.rs; sourceTree = "<group>"; };
 		9560A1AA29D39D380B8D2485 /* TouchControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchControls.swift; sourceTree = "<group>"; };
+		96134FB00A7D3504A401E39D /* emissary_wordmark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = emissary_wordmark.png; sourceTree = "<group>"; };
 		9631E1F081EAD1F36F6C0C31 /* protocols.rs */ = {isa = PBXFileReference; path = protocols.rs; sourceTree = "<group>"; };
+		963718E7B06FBBB0FEE626D0 /* locals_glass.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = locals_glass.png; sourceTree = "<group>"; };
+		99C168B88F6AF3D872A4F7B6 /* BarlowCondensed-BlackItalic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BarlowCondensed-BlackItalic.ttf"; sourceTree = "<group>"; };
 		9B5842078719133F333F73C2 /* shutdown.rs */ = {isa = PBXFileReference; path = shutdown.rs; sourceTree = "<group>"; };
+		9BC54F6969A1BC2C7D35B6AF /* nwc24fl.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = nwc24fl.bin; sourceTree = "<group>"; };
+		9DABDFC3FCE2AC7A5302AEED /* BarlowCondensed-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BarlowCondensed-OFL.txt"; sourceTree = "<group>"; };
+		9E33D8F8A2E4ECB9E70DD075 /* nwc24fls.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = nwc24fls.bin; sourceTree = "<group>"; };
 		A063636D7577923227680493 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		A4FC6495D2795DB9F9CDF394 /* interface_zoom.rs */ = {isa = PBXFileReference; path = interface_zoom.rs; sourceTree = "<group>"; };
+		A976A6410E631387F09D2EFB /* emissary_mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = emissary_mask.png; sourceTree = "<group>"; };
 		AF268C784437556334AA8F23 /* shell_ops.rs */ = {isa = PBXFileReference; path = shell_ops.rs; sourceTree = "<group>"; };
 		B155B070C13B53795B01ADEA /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		B423BA1FBCD66D5A6F74E0A0 /* FilePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePicker.swift; sourceTree = "<group>"; };
+		BB9F5CC690DEE6B75BF06531 /* wc24send.mbx */ = {isa = PBXFileReference; path = wc24send.mbx; sourceTree = "<group>"; };
 		BEDB287F4BFFAACEE172922F /* shell.rs */ = {isa = PBXFileReference; path = shell.rs; sourceTree = "<group>"; };
 		BF8C0763A8EAB0CDA28FAB32 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		C37054E69F4DFB6B1835286F /* art.rs */ = {isa = PBXFileReference; path = art.rs; sourceTree = "<group>"; };
@@ -110,6 +169,7 @@
 		D45FACE8ADF0732613847F29 /* life.rs */ = {isa = PBXFileReference; path = life.rs; sourceTree = "<group>"; };
 		D48DCAB22068CC59B5F84FED /* webview.rs */ = {isa = PBXFileReference; path = webview.rs; sourceTree = "<group>"; };
 		D4FD753EC181C8AA16F4CFD3 /* applog.rs */ = {isa = PBXFileReference; path = applog.rs; sourceTree = "<group>"; };
+		D81C5E0ACB15F859E96699DC /* BarlowCondensed-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BarlowCondensed-SemiBold.ttf"; sourceTree = "<group>"; };
 		DAFB4ECE5640E22BDFA9A87C /* window.rs */ = {isa = PBXFileReference; path = window.rs; sourceTree = "<group>"; };
 		DB4A152826A445958948F0E2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DD207327450DF7ABA833EF18 /* save_dialog.rs */ = {isa = PBXFileReference; path = save_dialog.rs; sourceTree = "<group>"; };
@@ -119,8 +179,11 @@
 		DFB4C914F314AC2DB99DD814 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
 		E515208D6BEED2B8DF15F9CE /* process.rs */ = {isa = PBXFileReference; path = process.rs; sourceTree = "<group>"; };
 		E6B2E9E54F648DBB8F6E31C6 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		E8D66A56FACF14079FC3D745 /* libEmissaryRecomp.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = libEmissaryRecomp.json; sourceTree = "<group>"; };
+		EAF3CE540A40DBD6CDF40D4C /* brawl-online-launcher_UITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "brawl-online-launcher_UITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		EC0F3218C0961E9D789F39D2 /* legacy_storage.rs */ = {isa = PBXFileReference; path = legacy_storage.rs; sourceTree = "<group>"; };
 		ECD274348BF42D9053D700FF /* system.rs */ = {isa = PBXFileReference; path = system.rs; sourceTree = "<group>"; };
+		EDB263317DD0CDF85A1F38DD /* nwc24msg.cbk */ = {isa = PBXFileReference; path = nwc24msg.cbk; sourceTree = "<group>"; };
 		EF4937516AC5B2C23F2E7366 /* dolphin_host.rs */ = {isa = PBXFileReference; path = dolphin_host.rs; sourceTree = "<group>"; };
 		F6B72FCD3F59670FA56F69B1 /* EmissaryBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EmissaryBridge.h; sourceTree = "<group>"; };
 		FC589097A7D2F4088ED3812E /* brawl-online-launcher_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "brawl-online-launcher_iOS.entitlements"; sourceTree = "<group>"; };
@@ -182,6 +245,7 @@
 				B876B4A50605C36000157011 /* Externals */,
 				ABD7E7FC225E1CA246E24BAA /* Sources */,
 				EBC3BB7D905442FEAD0E9C4C /* src */,
+				9ED6FA1EDBE43D4B6A4D5D79 /* UITests */,
 				8EEF6C639E53DF050E2C740B /* Frameworks */,
 				ACAF3480819887B3709753E3 /* Products */,
 			);
@@ -198,6 +262,59 @@
 				2416361A076990DD3B5913E3 /* webview.rs */,
 			);
 			path = linux;
+			sourceTree = "<group>";
+		};
+		2029AA2DE512B5C028CF9310 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				99C168B88F6AF3D872A4F7B6 /* BarlowCondensed-BlackItalic.ttf */,
+				9DABDFC3FCE2AC7A5302AEED /* BarlowCondensed-OFL.txt */,
+				D81C5E0ACB15F859E96699DC /* BarlowCondensed-SemiBold.ttf */,
+				A976A6410E631387F09D2EFB /* emissary_mask.png */,
+				96134FB00A7D3504A401E39D /* emissary_wordmark.png */,
+				3968E93B7FE8DC1A34856753 /* emissary.png */,
+				128FC75384D5A44012831CA0 /* locals_cover.png */,
+				1B7EBD3F493212E5437716B4 /* locals_crowd.ogg */,
+				963718E7B06FBBB0FEE626D0 /* locals_glass.png */,
+				6950069E0B1A1D381C02C61E /* locals_light.jpg */,
+				8F47717BD95F638580F5CC6A /* locals_room.jpg */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		2BFACEEED1670BD19836EF35 /* mbox */ = {
+			isa = PBXGroup;
+			children = (
+				681BF8E4E854ED1B04837570 /* Readme.txt */,
+				7F5C02C9315BD4A5413D8D20 /* wc24recv.ctl */,
+				6DB9254384814A387CC87CCB /* wc24recv.mbx */,
+				6A8C95C9E4C6C781C767957A /* wc24send.ctl */,
+				BB9F5CC690DEE6B75BF06531 /* wc24send.mbx */,
+			);
+			path = mbox;
+			sourceTree = "<group>";
+		};
+		43C5DD7BA71D80E3BA46A630 /* emissary */ = {
+			isa = PBXGroup;
+			children = (
+				E8D66A56FACF14079FC3D745 /* libEmissaryRecomp.json */,
+				EF1E24061A681FAB6870F3EB /* engine-assets */,
+			);
+			path = emissary;
+			sourceTree = "<group>";
+		};
+		57E3290C904B3C9F91D1F0DA /* wc24 */ = {
+			isa = PBXGroup;
+			children = (
+				3847CF4FB282B88CAE048B43 /* misc.bin */,
+				106EAFA43F390D6E04B94F99 /* nwc24dl.bin */,
+				9BC54F6969A1BC2C7D35B6AF /* nwc24fl.bin */,
+				9E33D8F8A2E4ECB9E70DD075 /* nwc24fls.bin */,
+				EDB263317DD0CDF85A1F38DD /* nwc24msg.cbk */,
+				6B99B55A02B08E32C9C2415A /* nwc24msg.cfg */,
+				2BFACEEED1670BD19836EF35 /* mbox */,
+			);
+			path = wc24;
 			sourceTree = "<group>";
 		};
 		70E5521BCFB21243AD9863F1 /* brawl-online-launcher */ = {
@@ -242,12 +359,28 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		98CFB6BFD895280B74192649 /* Sys */ = {
+			isa = PBXGroup;
+			children = (
+				2029AA2DE512B5C028CF9310 /* Resources */,
+			);
+			path = Sys;
+			sourceTree = "<group>";
+		};
 		9D474587E8498F18932AACCB /* bindings */ = {
 			isa = PBXGroup;
 			children = (
 				4F17FE4517B0B0CB04CE09DF /* bindings.h */,
 			);
 			path = bindings;
+			sourceTree = "<group>";
+		};
+		9ED6FA1EDBE43D4B6A4D5D79 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				76BA133D15004B47EBC5732A /* LauncherDriveUITests.swift */,
+			);
+			path = UITests;
 			sourceTree = "<group>";
 		};
 		A69FAE518BD0A0BA8D35FD33 /* host */ = {
@@ -281,6 +414,7 @@
 			isa = PBXGroup;
 			children = (
 				923F4D49B886547FB59F986C /* brawl-online-launcher_iOS.app */,
+				EAF3CE540A40DBD6CDF40D4C /* brawl-online-launcher_UITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -288,6 +422,7 @@
 		B876B4A50605C36000157011 /* Externals */ = {
 			isa = PBXGroup;
 			children = (
+				43C5DD7BA71D80E3BA46A630 /* emissary */,
 			);
 			path = Externals;
 			sourceTree = "<group>";
@@ -310,6 +445,15 @@
 				C597C2C5EE86DCB6014921CE /* viewport.js */,
 			);
 			path = mobile;
+			sourceTree = "<group>";
+		};
+		E9496F8BE72DC5B7B0BAF9CC /* wii_bootstrap */ = {
+			isa = PBXGroup;
+			children = (
+				4BA5AFBBC8C8BF4B2CBAAB1C /* README.md */,
+				FDA359E3C73EA946946AE684 /* shared2 */,
+			);
+			path = wii_bootstrap;
 			sourceTree = "<group>";
 		};
 		EBC3BB7D905442FEAD0E9C4C /* src */ = {
@@ -348,18 +492,36 @@
 			path = ../../src;
 			sourceTree = "<group>";
 		};
-		"TEMP_2BF38A00-7917-4E01-8E25-7C27A143DABE" /* x86_64 */ = {
+		EF1E24061A681FAB6870F3EB /* engine-assets */ = {
 			isa = PBXGroup;
 			children = (
+				5B3115937EBE3C6FB081AE66 /* dsp_coef.bin */,
+				98CFB6BFD895280B74192649 /* Sys */,
+				E9496F8BE72DC5B7B0BAF9CC /* wii_bootstrap */,
 			);
-			path = x86_64;
+			path = "engine-assets";
 			sourceTree = "<group>";
 		};
-		"TEMP_C008F451-9094-4733-988D-49B1555ED2BC" /* arm64 */ = {
+		FDA359E3C73EA946946AE684 /* shared2 */ = {
+			isa = PBXGroup;
+			children = (
+				57E3290C904B3C9F91D1F0DA /* wc24 */,
+			);
+			path = shared2;
+			sourceTree = "<group>";
+		};
+		"TEMP_1C8ADD80-B2CB-4165-B7AA-1968563905C5" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_B44B8CED-4B95-4898-A373-371018085260" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -386,6 +548,24 @@
 			productReference = 923F4D49B886547FB59F986C /* brawl-online-launcher_iOS.app */;
 			productType = "com.apple.product-type.application";
 		};
+		AA8462C6552561201A4E8933 /* brawl-online-launcher_UITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2D4FE52FE01F1697542BFDC9 /* Build configuration list for PBXNativeTarget "brawl-online-launcher_UITests" */;
+			buildPhases = (
+				426CB4FF116CACF3BD7D3332 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				9A7F30080E310F58DC05B04C /* PBXTargetDependency */,
+			);
+			name = "brawl-online-launcher_UITests";
+			packageProductDependencies = (
+			);
+			productName = "brawl-online-launcher_UITests";
+			productReference = EAF3CE540A40DBD6CDF40D4C /* brawl-online-launcher_UITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -394,6 +574,11 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					AA8462C6552561201A4E8933 = {
+						TestTargetID = 7A47EF2C654C77FABAA0884F;
+					};
+				};
 			};
 			buildConfigurationList = 6F9146ED81D2B3E4B7764C52 /* Build configuration list for PBXProject "brawl-online-launcher" */;
 			compatibilityVersion = "Xcode 14.0";
@@ -409,6 +594,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				AA8462C6552561201A4E8933 /* brawl-online-launcher_UITests */,
 				7A47EF2C654C77FABAA0884F /* brawl-online-launcher_iOS */,
 			);
 		};
@@ -420,8 +606,33 @@
 			buildActionMask = 2147483647;
 			files = (
 				CA9C6C59067A76A868DCB9F5 /* Assets.xcassets in Resources */,
+				92EF5626D064749FA87526A6 /* BarlowCondensed-BlackItalic.ttf in Resources */,
+				8540185B49AF6E4AC418EB4B /* BarlowCondensed-OFL.txt in Resources */,
+				2118EEB6FF6E01404C02F022 /* BarlowCondensed-SemiBold.ttf in Resources */,
 				D19B7494DAD581FF6D12EB69 /* LaunchScreen.storyboard in Resources */,
+				6C2D766CC5D1F94114470870 /* README.md in Resources */,
+				CE7220A38AE17E7F3E815127 /* Readme.txt in Resources */,
 				001CEB37A1760680F613C005 /* assets in Resources */,
+				8AE44D0AEBA096E2672BE713 /* dsp_coef.bin in Resources */,
+				DE05E0F8DAE6DDF70251B7B4 /* emissary.png in Resources */,
+				E8FA305E0569EF826E126E79 /* emissary_mask.png in Resources */,
+				2F799148E964B882B50F12C2 /* emissary_wordmark.png in Resources */,
+				2891072C707BFE7584AC6F1B /* libEmissaryRecomp.json in Resources */,
+				FFA38AC06DE04F26B7F82391 /* locals_cover.png in Resources */,
+				B9AA7AC638F423EB1B7F4794 /* locals_crowd.ogg in Resources */,
+				9FDD56D86F5EBB61030AE4E1 /* locals_glass.png in Resources */,
+				9B7F1C6F6EA1F8B85A72666E /* locals_light.jpg in Resources */,
+				9D16EBD7B08010B4007C9C31 /* locals_room.jpg in Resources */,
+				E96BD02E46FA280433BD6D18 /* misc.bin in Resources */,
+				D3545A6DE8C868A7ED0B33E2 /* nwc24dl.bin in Resources */,
+				EB9088BD90FA40DB10FCA73D /* nwc24fl.bin in Resources */,
+				7624723E4D027922FD5E1A50 /* nwc24fls.bin in Resources */,
+				8A34113BE5E714651CEF6CDE /* nwc24msg.cbk in Resources */,
+				9FBAA3CDF764478F01B79E3F /* nwc24msg.cfg in Resources */,
+				F66BD357529B127541817BA8 /* wc24recv.ctl in Resources */,
+				D6CD971E4C7C64849F557819 /* wc24recv.mbx in Resources */,
+				D7F33519989BAE0F4F9055BB /* wc24send.ctl in Resources */,
+				569C2A5FBA74812B676DD6B2 /* wc24send.mbx in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -445,7 +656,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nLAUNCHER=\"${SRCROOT:?}/../../../..\"\nOUT=\"${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}\"\ntest -f \"$LAUNCHER/release/app/dist/renderer/index.html\" || { echo \"error: run npm run build in launcher/ first\"; exit 1; }\nmkdir -p \"$OUT/dist\" \"$OUT/launcher-assets\"\nrsync -a --delete \"$LAUNCHER/release/app/dist/\" \"$OUT/dist/\"\nrsync -a --delete \"$LAUNCHER/assets/\" \"$OUT/launcher-assets/\"\n# The game plugin and its manifest (npm run stage:plugin: release/plugins), where the\n# packaged launcher looks for them (<resources>/plugins, dolphin_install/src/paths.rs; on iOS\n# <resources> is `bundled`, platform/src/paths: a folder named resources breaks codesign).\ntest -f \"$LAUNCHER/release/plugins/PPOnline.rel\" -a -f \"$LAUNCHER/release/plugins/PPOnline.json\" || { echo \"error: run npm run stage:plugin in launcher/ first\"; exit 1; }\nrm -rf \"$OUT/resources\"\nmkdir -p \"$OUT/bundled/plugins\"\nrsync -a --delete \"$LAUNCHER/release/plugins/\" \"$OUT/bundled/plugins/\"\n";
+			shellScript = "set -e\nLAUNCHER=\"${SRCROOT:?}/../../../..\"\nOUT=\"${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}\"\ntest -f \"$LAUNCHER/release/app/dist/renderer/index.html\" || { echo \"error: run npm run build in launcher/ first\"; exit 1; }\nmkdir -p \"$OUT/dist\" \"$OUT/launcher-assets\"\nrsync -a --delete \"$LAUNCHER/release/app/dist/\" \"$OUT/dist/\"\nrsync -a --delete \"$LAUNCHER/assets/\" \"$OUT/launcher-assets/\"\n# The game plugin and its manifest (npm run stage:plugin: release/plugins), where the\n# packaged launcher looks for them (<resources>/plugins, dolphin_install/src/paths.rs; on iOS\n# <resources> is `bundled`, platform/src/paths: a folder named resources breaks codesign).\ntest -f \"$LAUNCHER/release/plugins/PPOnline.rel\" -a -f \"$LAUNCHER/release/plugins/PPOnline.json\" || { echo \"error: run npm run stage:plugin in launcher/ first\"; exit 1; }\nrm -rf \"$OUT/resources\"\nmkdir -p \"$OUT/bundled/plugins\"\nrsync -a --delete \"$LAUNCHER/release/plugins/\" \"$OUT/bundled/plugins/\"\n# Dolphin's Sys folder, which the engine's online core reads (BRAWL_ONLINE_SYS_DIR,\n# app/src/mobile/emissary.rs): the rollback data and the online menus' fonts and art.\nrsync -a --delete \"$LAUNCHER/../dolphin/Data/Sys/\" \"$OUT/bundled/Sys/\"\n# What the engine reads beside the running program, as its desktop builds have it there\n# (EmissaryRecomp cmake/PublicProducts.cmake): the audio's DSP ROM, a new NAND's first-run\n# files, and the online menus' own fonts and art, added to Sys/Resources above.\n# tools/ios/build-engine.sh stages them in Externals/emissary/engine-assets.\nASSETS=\"$SRCROOT/Externals/emissary/engine-assets\"\nif [ ! -f \"$ASSETS/dsp_coef.bin\" ]; then echo \"error: $ASSETS is missing: build the engine (EmissaryRecomp tools/ios/build-engine.sh)\"; exit 1; fi\ncp \"$ASSETS/dsp_coef.bin\" \"$OUT/dsp_coef.bin\"\nrsync -a --delete \"$ASSETS/wii_bootstrap/\" \"$OUT/wii_bootstrap/\"\nrsync -a \"$ASSETS/Sys/\" \"$OUT/bundled/Sys/\"\n";
 		};
 		C8DAC448262CAC3192FE63E5 /* Build Rust Code */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -483,7 +694,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		426CB4FF116CACF3BD7D3332 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				78331EA1B0658F7C9F74EBFC /* LauncherDriveUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9A7F30080E310F58DC05B04C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7A47EF2C654C77FABAA0884F /* brawl-online-launcher_iOS */;
+			targetProxy = 871574F1FA057E16EA8BD075 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		00985BF04B0F032AA54640DA /* debug */ = {
@@ -499,6 +726,18 @@
 			buildSettings = {
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				SDKROOT = iphoneos;
+			};
+			name = release;
+		};
+		39780FFAF9C8638FF44E29D6 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = net.brawlonline.launcher.uitests;
+				PRODUCT_NAME = LauncherDriveUITests;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = "brawl-online-launcher_iOS";
 			};
 			name = release;
 		};
@@ -586,6 +825,18 @@
 			};
 			name = debug;
 		};
+		D1BF3B979D7B7DA8328A2105 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = net.brawlonline.launcher.uitests;
+				PRODUCT_NAME = LauncherDriveUITests;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = "brawl-online-launcher_iOS";
+			};
+			name = debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -594,6 +845,15 @@
 			buildConfigurations = (
 				9938284EC33EF1CA7FB0B131 /* debug */,
 				4C61132D7F67CB23F5402158 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		2D4FE52FE01F1697542BFDC9 /* Build configuration list for PBXNativeTarget "brawl-online-launcher_UITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D1BF3B979D7B7DA8328A2105 /* debug */,
+				39780FFAF9C8638FF44E29D6 /* release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = debug;

@@ -197,6 +197,16 @@ impl SettingsManager {
         };
         let fresh_install = key_count(&restored) == 0;
 
+        // iOS gives the app's data folder a new path on reinstalls and updates
+        // (/var/mobile/Containers/Data/Application/<id>/): a path saved in an earlier one is
+        // taken to the same place in this one.
+        #[cfg(target_os = "ios")]
+        if let (Ok(home), JsValue::Object(root)) = (std::env::var("HOME"), &mut restored) {
+            if let Some(settings) = root.get_mut("settings") {
+                in_this_container(settings, &home);
+            }
+        }
+
         // If the ISO file no longer exists, don't restore it
         if let JsValue::Object(root) = &mut restored {
             if let Some(JsValue::Object(settings)) = root.get_mut("settings") {
@@ -957,5 +967,51 @@ pub(crate) mod tests {
             vec![json!([{ "key": "changelogPending", "value": true }]), json!([{ "key": "lastRunVersion", "value": "0.2.49" }])]
         );
         assert_eq!(manager.get().changelog_pending, Some(true));
+    }
+}
+
+/// The same path in the app's present data folder (`home`), for one in an earlier one's.
+pub fn path_in_container(path: &str, home: &str) -> Option<String> {
+    const MARK: &str = "/Containers/Data/Application/";
+    let at = path.find(MARK)? + MARK.len();
+    let rest = &path[at..];
+    let id_end = rest.find('/').unwrap_or(rest.len());
+    let rebased = format!("{}{}", home.trim_end_matches('/'), &rest[id_end..]);
+    (rebased != path && !path.starts_with(home)).then_some(rebased)
+}
+
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+fn in_this_container(value: &mut JsValue, home: &str) {
+    match value {
+        JsValue::String(path) => {
+            if let Some(rebased) = path_in_container(path, home) {
+                *path = rebased;
+            }
+        }
+        JsValue::Array(items) => items.iter_mut().for_each(|item| in_this_container(item, home)),
+        JsValue::Object(object) => {
+            for key in object.keys().cloned().collect::<Vec<_>>() {
+                if let Some(item) = object.get_mut(&key) {
+                    in_this_container(item, home);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod container_tests {
+    use super::path_in_container;
+
+    #[test]
+    fn a_path_in_an_earlier_data_folder_is_taken_to_this_one() {
+        let home = "/private/var/mobile/Containers/Data/Application/NEW";
+        assert_eq!(
+            path_in_container("/var/mobile/Containers/Data/Application/OLD/Documents/Imported/a.iso", home).as_deref(),
+            Some("/private/var/mobile/Containers/Data/Application/NEW/Documents/Imported/a.iso")
+        );
+        assert_eq!(path_in_container(&format!("{home}/Documents/a.iso"), home), None);
+        assert_eq!(path_in_container("/Users/someone/a.iso", home), None);
     }
 }

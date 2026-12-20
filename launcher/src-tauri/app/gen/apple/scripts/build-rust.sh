@@ -14,6 +14,17 @@ if [ "${PPO_IOS_DEVELOPMENT:-}" != 1 ]; then
   export PPO_PACKAGED=1 NODE_ENV=production
 fi
 WORKSPACE="$SRCROOT/../../.."
+# The release this app is, as CI stamps the desktop's (.github/scripts/stamp-version.sh):
+# android.lock's appVersion, the desktop launcher release the phone apps match. Given to the build
+# rather than written into release/app/package.json, which every crate reads (a rebuild of all).
+APP_VERSION=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["appVersion"])' "$WORKSPACE/../../android.lock")
+export PPO_APP_VERSION="$APP_VERSION" TAURI_CONFIG="{\"version\":\"$APP_VERSION\"}"
+# The engine built into the app: its release (tools/ios/build-engine.sh writes libEmissaryRecomp.json
+# beside the library), the version of the launcher's record of it (app/src/mobile/emissary.rs).
+ENGINE_JSON="$SRCROOT/Externals/emissary/libEmissaryRecomp.json"
+if [ -f "$ENGINE_JSON" ]; then
+  export PPO_IOS_EMISSARY_VERSION=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$ENGINE_JSON")
+fi
 PROFILE=debug; FLAG=
 if [ "$CONFIGURATION" = release ]; then PROFILE=release; FLAG=--release; fi
 for arch in $ARCHS; do

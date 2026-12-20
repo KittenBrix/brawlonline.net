@@ -60,8 +60,10 @@ pub fn set_up_process() {
 }
 
 /// The app's version, which the built-in engine's install is named by.
+/// The engine's release (EmissaryRecomp's tag, as a downloaded one's record has it), which the Xcode
+/// build reads from the engine library's libEmissaryRecomp.json.
 fn version() -> String {
-    format!("{}-ios", env!("CARGO_PKG_VERSION"))
+    option_env!("PPO_IOS_EMISSARY_VERSION").map_or_else(|| format!("{}-ios", env!("CARGO_PKG_VERSION")), str::to_owned)
 }
 
 /// `em`'s install of the built-in engine, made once per folder (the netplay folder can move).
@@ -74,6 +76,7 @@ pub fn prepare(em: &EmissaryRecomp) {
     if let Err(err) = write_install(Path::new(&root)) {
         LOG.error(format!("EmissaryRecomp: the built-in engine's install in {root} could not be written: {err}"));
     }
+    follow_container(&Path::new(&root).join("game.json"));
     em.set_probe(Arc::new(|_program: String, image: String, _signal| {
         Box::pin(async move {
             let code = tokio::task::spawn_blocking(move || {
@@ -96,14 +99,36 @@ fn write_install(root: &Path) -> std::io::Result<()> {
     if !program.exists() {
         std::fs::write(&program, b"")?;
     }
+    // Other versions' markers (an earlier build's engine, or the "<app version>-ios" ones before the
+    // engine's release was known): never a downloaded release, which iOS has none of.
+    if let Ok(entries) = std::fs::read_dir(root.join("versions")) {
+        for entry in entries.flatten() {
+            let marker = entry.path().join(PROGRAM);
+            let is_marker = std::fs::metadata(&marker).is_ok_and(|m| m.len() == 0);
+            if entry.file_name().to_string_lossy() != version && is_marker {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    // The portable root the engine's data is under (UserData beside it), as a download's install
+    // makes it (emissary.rs ensure_portable_root): the launcher starts the engine from below it.
+    let portable = root.join("portable.txt");
+    if !portable.exists() {
+        std::fs::write(&portable, "Brawl Online's EmissaryRecomp: settings, saves and logs stay in the UserData folder next to this file.\n")?;
+    }
+    std::fs::create_dir_all(root.join("UserData"))?;
     let current = root.join("current.json");
     let fresh = std::fs::read(&current)
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .is_some_and(|c| c.get("version").and_then(|v| v.as_str()) == Some(version.as_str()));
+        .is_some_and(|c| {
+            c.get("version").and_then(|v| v.as_str()) == Some(version.as_str()) && c.get("v").and_then(|v| v.as_f64()) == Some(1.0)
+        });
     if !fresh {
         // What the engine plays: the features of the release it is built from.
+        // (`v`: the record's format, without which the launcher takes it for no install at all.)
         let record = serde_json::json!({
+            "v": 1,
             "version": version,
             "program": PROGRAM,
             "installedAt": "",
@@ -190,6 +215,15 @@ impl InAppEngine for Engine {
         std::fs::create_dir_all(&user_data).map_err(|e| format!("{}: {e}", user_data.display()))?;
         point_engine_data(&user_data).map_err(|e| format!("the engine's data folder: {e}"))?;
         prune_run_logs(&user_data.join("Logs"), 5);
+        // Dolphin's Sys folder (the rollback data, the online menus' fonts and art), which the core
+        // finds beside the program elsewhere: shipped in the app as <resources>/Sys (gen/apple/project.yml).
+        let mut env = env.to_vec();
+        if !env.iter().any(|(name, _)| name == "BRAWL_ONLINE_SYS_DIR") {
+            if let Some(sys) = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("bundled").join("Sys"))) {
+                env.push(("BRAWL_ONLINE_SYS_DIR".into(), sys.to_string_lossy().into_owned()));
+            }
+        }
+        let env = env.as_slice();
         apply_env(&user_data, env).map_err(|e| format!("launch.env: {e}"))?;
         // No touch controls in a replay or a spectated game, as on Android: nothing is played.
         let touch = !env.iter().any(|(name, _)| name == "BRAWL_ONLINE_REPLAY_COMM");
@@ -236,4 +270,20 @@ impl InAppEngine for Engine {
 /// The engine, for the Dolphin manager's starts.
 pub fn register() {
     ppo_dolphin::in_app::register(Arc::new(Engine));
+}
+
+/// The game files' record names the disc image by its path, which iOS moves with the app's data
+/// folder on each update: it is taken to this one, as Settings' paths are (settings_manager.rs),
+/// or the image would be prepared again at every update.
+fn follow_container(record: &Path) {
+    let Ok(home) = std::env::var("HOME") else { return };
+    let Some(mut value) = std::fs::read(record).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else {
+        return;
+    };
+    let Some(iso) = value.get("iso").and_then(|v| v.as_str()) else { return };
+    let Some(moved) = ppo_settings::settings_manager::path_in_container(iso, &home) else { return };
+    value["iso"] = serde_json::Value::String(moved);
+    if let Ok(bytes) = serde_json::to_vec_pretty(&value) {
+        let _ = std::fs::write(record, bytes);
+    }
 }

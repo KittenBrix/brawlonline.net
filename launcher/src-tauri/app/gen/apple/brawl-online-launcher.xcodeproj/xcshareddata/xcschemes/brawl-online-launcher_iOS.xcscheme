@@ -39,6 +39,17 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "AA8462C6552561201A4E8933"
+               BuildableName = "brawl-online-launcher_UITests.xctest"
+               BlueprintName = "brawl-online-launcher_UITests"
+               ReferencedContainer = "container:brawl-online-launcher.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

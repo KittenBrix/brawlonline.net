@@ -8,6 +8,10 @@ const PACKAGE_JSON: &str = include_str!("../../../../release/app/package.json");
 pub fn app_version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
+        // A build given its release (the iOS app's: gen/apple/scripts/build-rust.sh) reports that one.
+        if let Some(version) = option_env!("PPO_APP_VERSION").filter(|v| !v.is_empty()) {
+            return version.to_owned();
+        }
         let pkg: serde_json::Value = serde_json::from_str(PACKAGE_JSON).expect("release/app/package.json is JSON");
         pkg["version"].as_str().expect("release/app/package.json has a version").to_owned()
     })
