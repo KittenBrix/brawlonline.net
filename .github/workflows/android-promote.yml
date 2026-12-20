@@ -48,6 +48,7 @@ jobs:
           echo "$tag, built from $target"
 
       - name: Release it to every phone
+        id: release
         env:
           TAG: ${{ steps.pick.outputs.tag }}
         run: |
@@ -124,3 +125,24 @@ jobs:
           else
             echo "- $repo master moved on since ${commit::9}: left as it is (merge auto/android-* there by hand)" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # That phones have it now (.github/auto-update/notify.sh, whichever channels are set), and the "needs a person"
+      # issue of that version closed when issues are on.
+      - name: Tell a person it is out
+        if: always() && steps.release.outcome == 'success'
+        continue-on-error: true
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
+          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
+        run: |
+          version=${TAG#android-v}; version=${version%%-*}
+          export ISSUE_TITLE="Android $version needs a person"
+          {
+            echo "- $TAG is the release now: phones download it on Wi-Fi at their next check and ask to install"
+            echo "- release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          } > "$RUNNER_TEMP/body.md"
+          # main as this run left it may not have the script yet (the first promote after it lands): skip quietly.
+          [ -f .github/auto-update/notify.sh ] || { echo "no notify.sh on main yet"; exit 0; }
+          bash .github/auto-update/notify.sh released "Brawl Online $TAG is on phones" "$RUNNER_TEMP/body.md" "$RUN"

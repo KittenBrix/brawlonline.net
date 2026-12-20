@@ -581,3 +581,39 @@ jobs:
         run: |
           gh workflow run android-promote.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
           echo "- $TAG passed its build and start test: Android promote started to release it to every phone" >> "$GITHUB_STEP_SUMMARY"
+
+  # A robot build (auto/android-<version>, review/android-<version>: android-auto-release.yml) that failed to build,
+  # failed its emulator start test or to publish: phones stay on the release before, and the robot doesn't start that
+  # version again (its branch is there). Tell a person (.github/auto-update/notify.sh), once: the run is the robot's.
+  notify:
+    needs: [check, launcher, apk, smoke, publish]
+    if: >-
+      failure() && github.event_name == 'workflow_dispatch' &&
+      (startsWith(github.ref_name, 'auto/android-') || startsWith(github.ref_name, 'review/android-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/auto-update
+          persist-credentials: false
+      - name: Tell a person
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.app_version }}
+          RESULTS: >-
+            check ${{ needs.check.result }}, launcher ${{ needs.launcher.result }}, APK ${{ needs.apk.result }},
+            emulator start test ${{ needs.smoke.result }}, publish ${{ needs.publish.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
+          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
+          ISSUE_TITLE: Android ${{ needs.check.outputs.app_version }} needs a person
+        run: |
+          {
+            echo "- **the robot's build of ${TAG:-$GITHUB_REF_NAME} failed:** $RESULTS"
+            echo "- branch $GITHUB_REF_NAME ($(git rev-parse --short HEAD)); the emulator's logcat is the run's smoke-logcat artifact"
+            echo "- fix it on main or in the branch, then Actions > Android > Run workflow on the branch with Publish and"
+            echo "  Prerelease (or delete the branch: the robot then starts that version again)"
+          } > "$RUNNER_TEMP/body.md"
+          bash .github/auto-update/notify.sh needs "Android ${VERSION:-$GITHUB_REF_NAME}: the robot's build failed" "$RUNNER_TEMP/body.md" "$RUN"
