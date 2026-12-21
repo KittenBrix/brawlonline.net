@@ -174,12 +174,12 @@ describe("Theme Color", () => {
 
   it("has a reset icon by Apply only while a colour is chosen, which saves the default and closes", async () => {
     renderApp("/main/replays/list");
-    fireEvent.click(screen.getByRole("button", { name: "Theme Color" }));
+    fireEvent.click(screen.getByRole("button", { name: "Customize Launcher" }));
     expect(screen.queryByRole("button", { name: "Reset to default" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     setThemeColor("#d33c3c");
-    fireEvent.click(screen.getByRole("button", { name: "Theme Color" }));
+    fireEvent.click(screen.getByRole("button", { name: "Customize Launcher" }));
     fireEvent.keyDown(screen.getByRole("slider", { name: "Color wheel" }), { key: "ArrowLeft" });
     await waitFor(() => expect(shown).not.toBe("#d33c3c"));
     const reset = screen.getByRole("button", { name: "Reset to default" });
@@ -278,7 +278,7 @@ describe("Theme Color", () => {
   it("offers the reset for a font other than Brawl's, and it puts Brawl's back", async () => {
     setLauncherFont("system");
     renderApp("/main/replays/list");
-    fireEvent.click(screen.getByRole("button", { name: "Theme Color" }));
+    fireEvent.click(screen.getByRole("button", { name: "Customize Launcher" }));
     expect(screen.getByRole("radio", { name: "System" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Reset to default" }));
     await waitFor(() => expect(useThemeColorPickerOpen.getState().open).toBe(false));
@@ -309,7 +309,7 @@ describe("Theme Color", () => {
 
   it("opens from the header's palette over the page it is on, and closing it stays there", async () => {
     renderApp("/main/replays/list");
-    fireEvent.click(screen.getByRole("button", { name: "Theme Color" }));
+    fireEvent.click(screen.getByRole("button", { name: "Customize Launcher" }));
     const wheel = screen.getByRole("slider", { name: "Color wheel" });
     expect(path).toBe("/main/replays/list");
 
@@ -320,7 +320,7 @@ describe("Theme Color", () => {
     expect(shown).toBe(DEFAULT_THEME_COLOR);
     expect(screen.queryByRole("slider", { name: "Color wheel" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Theme Color" }));
+    fireEvent.click(screen.getByRole("button", { name: "Customize Launcher" }));
     fireEvent.keyDown(screen.getByRole("slider", { name: "Color wheel" }), { key: "ArrowUp" });
     await waitFor(() => expect(shown).not.toBe(DEFAULT_THEME_COLOR));
     const picked = shown;
@@ -329,7 +329,7 @@ describe("Theme Color", () => {
     expect(path).toBe("/main/replays/list");
     expect(updateSettings).toHaveBeenCalledWith([{ key: "themeColor", value: picked }]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Theme Color" }));
+    fireEvent.click(screen.getByRole("button", { name: "Customize Launcher" }));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(path).toBe("/main/replays/list");
     expect(useThemeColorPickerOpen.getState().open).toBe(false);
