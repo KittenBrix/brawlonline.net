@@ -1,7 +1,7 @@
 {
   "emissary": {
     "repo": "KittenBrix/EmissaryRecomp",
-    "commit": "4517fe560b9fada3ece6024127825471fac39586"
+    "commit": "c170f0a0c8c248d6ea0df8b9c772b402fb9531d2"
   },
   "follows": "android-v0.2.64"
 }
