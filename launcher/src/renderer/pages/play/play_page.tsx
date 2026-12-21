@@ -45,7 +45,7 @@ import { ProjectPunchButton } from "@/pages/home/project_punch_button/project_pu
 import { AddonsSettingsMessages } from "@/pages/settings/addons_settings/addons_settings.messages";
 import { ADDONS_SETTINGS_PATH } from "@/pages/settings/addons_settings/paths";
 import { GameSettingsMessages } from "@/pages/settings/game_settings/game_settings.messages";
-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
+import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
 import { useServices } from "@/services";
 import type { RankedProfile } from "@/services/backend/types";
 
@@ -65,7 +65,7 @@ export const PlayPage = React.memo(function PlayPage() {
   const { query } = useRoomList();
   const online = query.data?.online;
   const phone = usePhoneLayout();
-  const [controllerMode] = useSettingsControllerMode();
+  const controllerMode = useControllerLayout();
   const [playersOpen, setPlayersOpen] = useState(false);
   // The game chips (docs/design/every-game.md §1): the ticked games are what this page is about.
   const home = useHomeGames();

@@ -27,7 +27,7 @@ import type { GameItem } from "@/pages/home/mods/game_items";
 import { needsDownload } from "@/pages/home/mods/game_items";
 import type { OtherGamesLocationState } from "@/pages/home/mods/mods_tab";
 import { OTHER_GAMES_PATH } from "@/pages/home/mods/paths";
-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
+import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
 import { useServices } from "@/services";
 
 import type { ChipMenuAt } from "./game_chip_menu";
@@ -111,7 +111,7 @@ export const GameChips = React.memo(function GameChips({ home }: { home: HomeGam
   };
   const [menu, setMenu] = useState<ChipMenuAt | null>(null);
   const [submenuOpen, setSubmenuOpen] = useState(false);
-  const [controllerMode] = useSettingsControllerMode();
+  const controllerMode = useControllerLayout();
   const play = usePlay();
   const { game: online, setGame } = useOnlineGame();
   const { modsService } = useServices();

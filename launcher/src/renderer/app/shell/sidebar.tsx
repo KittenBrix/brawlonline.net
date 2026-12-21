@@ -54,7 +54,7 @@ import { useShownVersion } from "@/lib/hooks/use_shown_version";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useTournamentsUrl } from "@/lib/hooks/use_tournaments_url";
 import { AddonsSettingsMessages } from "@/pages/settings/addons_settings/addons_settings.messages";
-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
+import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
 import { useServices } from "@/services";
 
 import { FriendsToolButton } from "./friends_tool_button";
@@ -117,7 +117,7 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   const onPlay = (offlineOnly?: boolean) => void play({ offlineOnly });
   const { startGameOpen, activateOnlineOpen, setStartGameOpen, setActivateOnlineOpen } = usePlayDialogs();
   const tournamentsUrl = useTournamentsUrl();
-  const [controllerMode] = useSettingsControllerMode();
+  const controllerMode = useControllerLayout();
   const [choice, setChoice] = useLocalStorage<SidebarChoice>(SIDEBAR_KEY, "auto");
   const narrow = useMediaQuery(NARROW);
   // The Android app held sideways: always open, without the fold button.

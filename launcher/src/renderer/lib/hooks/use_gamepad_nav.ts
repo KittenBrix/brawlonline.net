@@ -1,5 +1,7 @@
 import React from "react";
 
+import { useControllerConnectedStore } from "@/pages/settings/use_settings_controller_mode";
+
 import { useControllerFocus } from "./use_controller_focus";
 
 export type GamepadDirection = "up" | "down" | "left" | "right";
@@ -30,11 +32,20 @@ type NativeGcPort = {
   menu: boolean;
   prevTab: boolean;
   nextTab: boolean;
+  /** The C-Stick moved it (EmissaryRecomp's reader): a list scrolls fast. */
+  fast?: boolean;
 };
 
 type NativeGcState = {
   connected: boolean;
   ports: NativeGcPort[];
+  /** What the controller is (EmissaryRecomp's reader); the desktop's adapter reader only sends GameCube ports. */
+  kind?: GamepadKind;
+  /**
+   * "emissary": the iOS app's controllers, read by the game's own input (the adapter, every pad, the player's
+   * mappings) while no game runs. The web view sees the same pads: its Gamepad API is left out then.
+   */
+  source?: "emissary";
 };
 
 const DEADZONE = 0.5;
@@ -55,13 +66,16 @@ const isGamecubePad = (pad: Gamepad): boolean => GAMECUBE_ID_RE.test(pad.id);
 const isSwitchPad = (pad: Gamepad): boolean => SWITCH_ID_RE.test(pad.id);
 
 const readGamepads = (): Gamepad[] => {
+  if (latestNativeGc.source === "emissary") {
+    return [];
+  }
   if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") {
     return [];
   }
   return Array.from(navigator.getGamepads()).filter((g): g is Gamepad => g !== null && g.connected);
 };
 
-// Shared latest state from the Rust Wii U / Switch GameCube adapter reader (057e:0337).
+// Shared latest state from the Rust Wii U / Switch GameCube adapter reader (057e:0337), or on iOS from EmissaryRecomp.
 let latestNativeGc: NativeGcState = { connected: false, ports: [] };
 if (typeof window !== "undefined") {
   window.addEventListener("ppo-gamecube-adapter", (event) => {
@@ -269,7 +283,7 @@ const readActiveSnapshot = (): PadSnapshot => {
       if (hasActivity) {
         return {
           dir: port.dir,
-          fastScroll: false,
+          fastScroll: Boolean(port.fast),
           confirm: port.confirm,
           back: port.back,
           friends: Boolean(port.friends),
@@ -296,7 +310,9 @@ const currentNavState = (): GamepadNavState => {
   const webPads = readGamepads();
   const connected = webPads.length > 0 || latestNativeGc.connected;
   let kind: GamepadKind = "standard";
-  if (latestNativeGc.connected || webPads.some(isGamecubePad)) {
+  if (latestNativeGc.connected) {
+    kind = latestNativeGc.kind ?? "gamecube";
+  } else if (webPads.some(isGamecubePad)) {
     kind = "gamecube";
   } else if (webPads.some(isSwitchPad)) {
     kind = "switch";
@@ -310,12 +326,16 @@ const currentNavState = (): GamepadNavState => {
  * - Nintendo Switch Pro Controller / Joy-Cons (Bluetooth & USB, hat-switch D-pad, Nintendo A/B layout)
  * - GameCube adapters in PC / DirectInput mode (Mayflash 0079:1843/1844/1846)
  * - GameCube adapters in native Wii U / Switch mode (WUP-028 057e:0337 via Rust nusb reader)
+ * - iOS: every controller through EmissaryRecomp's own input (app/src/mobile/menu_input.rs)
  */
 export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
   const callbacks = React.useRef(options);
   callbacks.current = options;
 
   const [state, setState] = React.useState<GamepadNavState>(currentNavState);
+  React.useEffect(() => {
+    useControllerConnectedStore.getState().setConnected(state.connected);
+  }, [state.connected]);
 
   React.useEffect(() => {
     const onConnect = (event: Event) => {

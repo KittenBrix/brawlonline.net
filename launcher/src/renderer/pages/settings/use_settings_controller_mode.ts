@@ -32,3 +32,21 @@ export const useSettingsControllerMode = (): [boolean, (enabled: boolean) => voi
   const setEnabled = useSettingsControllerModeStore((s) => s.setEnabled);
   return [enabled, setEnabled];
 };
+
+/** A controller is connected (useGamepadNav's reading: the web view's gamepads, or the app's own reader). */
+export const useControllerConnectedStore = create<{ connected: boolean; setConnected: (connected: boolean) => void }>(
+  (set) => ({
+    connected: false,
+    setConnected: (connected) => set((state) => (state.connected === connected ? state : { connected })),
+  }),
+);
+
+/**
+ * The controller layout (the bottom pill bar, the controller dialogs) is on: the setting is on and a controller is
+ * connected. Without one the launcher keeps its usual layout (a phone's sidebar, the mouse and touch one).
+ */
+export const useControllerLayout = (): boolean => {
+  const enabled = useSettingsControllerModeStore((s) => s.enabled);
+  const connected = useControllerConnectedStore((s) => s.connected);
+  return enabled && connected;
+};

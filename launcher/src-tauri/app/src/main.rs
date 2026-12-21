@@ -17,13 +17,10 @@ mod env;
 mod file_drag;
 #[cfg(desktop)]
 mod gamecube_adapter;
-/// iOS: no USB adapter access; the page's Gamepad API covers controllers there.
+/// iOS: the controllers through EmissaryRecomp's own input (the adapter included), not USB.
 #[cfg(mobile)]
-mod gamecube_adapter {
-    pub fn set_focused(_focused: bool) {}
-    pub fn stop() {}
-    pub fn start(_window: tauri::WebviewWindow) {}
-}
+#[path = "mobile/menu_input.rs"]
+mod gamecube_adapter;
 mod host;
 mod install_modules;
 mod interface_zoom;

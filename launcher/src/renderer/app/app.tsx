@@ -22,7 +22,7 @@ import { installReplayVersionDialogPreview, ReplayVersionDialog } from "@/lib/pp
 import { refreshPPlusVersions } from "@/lib/pplus/use_pplus_versions";
 import { ProjectPunchDialog } from "@/lib/project_punch/project_punch_dialog";
 import { WatchDownloadDialog } from "@/lib/spectate/watch_download_dialog";
-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
+import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
 import type { AuthUser } from "@/services/auth/types";
 
 type MenuItem = NavItem & {
@@ -46,7 +46,7 @@ export type MainMenuItem =
 
 export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem[] }) => {
   const defaultRoute = menuItems.find((item) => item.default);
-  const [controllerMode] = useSettingsControllerMode();
+  const controllerMode = useControllerLayout();
   const visibleItems = React.useMemo(() => menuItems.filter((item) => !item.hidden), [menuItems]);
   // Which Project+ releases' replays can play here (the replay rows' version tags).
   React.useEffect(() => {

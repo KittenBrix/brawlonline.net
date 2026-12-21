@@ -6,7 +6,7 @@ import IconButton from "@mui/material/IconButton";
 import { clsx } from "clsx";
 import React, { useEffect, useState } from "react";
 
-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
+import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
 
 import styles from "./controller_games_dialog.module.css";
 import { GameArt } from "./game_art";
@@ -30,7 +30,7 @@ export const ControllerGamesPicker = React.memo(function ControllerGamesPicker({
   coversUrl: string | null;
   onPick: (item: GameItem) => void;
 }) {
-  const controllerMode = useSettingsControllerMode();
+  const controllerMode = useControllerLayout();
   const [open, setOpen] = useState(false);
 
   const installed = items.filter((item) => item.build != null);

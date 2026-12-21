@@ -14,7 +14,7 @@ import { useGamepadNav } from "@/lib/hooks/use_gamepad_nav";
 import { useLastPage } from "@/lib/hooks/use_last_page";
 import { useFriendsModal } from "@/lib/social/use_friends_modal";
 import { OnlinePlayers } from "@/pages/home/overview/online_players/online_players";
-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
+import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
 
 import { ControllerFocusRing } from "./controller_focus_ring";
 import styles from "./global_controller_host.module.css";
@@ -34,7 +34,7 @@ export const GlobalControllerHost = React.memo(function GlobalControllerHost() {
   const closeModal = useFriendsModal((s) => s.closeModal);
   const toggleModal = useFriendsModal((s) => s.toggle);
 
-  const controllerMode = useSettingsControllerMode();
+  const controllerMode = useControllerLayout();
   const inSettings = location.pathname.startsWith("/settings");
 
   const toggleSettings = () => {
