@@ -85,6 +85,29 @@ const MAKER_NO_CONTROLLERS: [(&str, &str); 8] = [
     ("SDL_JOYSTICK_MFI", "0"),
 ];
 
+/// The hidden Dolphin's own settings (`-C Dolphin.<setting>` pairs), over the player's that it copies: unthrottled, no
+/// sound, no controllers, no card writes, its own NAND copy at `wii`. Never fullscreen: `-b --render` shows no window,
+/// but a player's Start in Fullscreen (`[Display] Fullscreen = True`) still put the render window up fullscreen as each
+/// maker's game started (MainWindow's fullscreen request is not render-only's). Bug report #880 (Linux, i3 on X11):
+/// ten makers in 30 s each took the keyboard and covered the launcher, so the global chat lost what was typed, the box
+/// lost its focus and the launcher drew its lists again after each. The clip render Dolphin already passes it.
+fn dolphin_maker_settings(wii: &str) -> Vec<String> {
+    let settings = [
+        "Core.EmulationSpeed=0",
+        "DSP.Backend=No Audio Output",
+        "Display.Fullscreen=False",
+        "Core.WiiSDCardAllowWrites=False",
+        "Core.SIDevice0=0",
+        "Core.SIDevice1=0",
+        "Core.SIDevice2=0",
+        "Core.SIDevice3=0",
+        "BluetoothPassthrough.Enabled=False",
+        "General.UseDiscordPresence=False",
+        &format!("General.NANDRootPath={wii}"),
+    ];
+    settings.iter().flat_map(|c| ["-C".to_owned(), format!("Dolphin.{c}")]).collect()
+}
+
 fn with_no_controllers(env: &mut Vec<(String, String)>) {
     for (name, value) in MAKER_NO_CONTROLLERS {
         match env.iter_mut().find(|(k, _)| k == name) {
@@ -397,7 +420,8 @@ impl DolphinManager {
         // waits for a disc until the maker's time is up and keeps nothing (bug report #769: a player with no disc image
         // set ran two 2-minute makers of Project+). Not trouble: the disc is in the fingerprint, so setting one looks
         // again. EmissaryRecomp's checks its own game files against the disc (prepare_for_snapshot_maker).
-        let dolphin = matches!(self.get_iso_path().await, Ok(Some(iso)) if !iso.is_empty());
+        // (iOS runs no Dolphin.)
+        let dolphin = !cfg!(target_os = "ios") && matches!(self.get_iso_path().await, Ok(Some(iso)) if !iso.is_empty());
         if !dolphin && !recomp {
             self.state().snapshot_setup_trouble = trouble;
             return Ok(Vec::new());
@@ -595,22 +619,7 @@ impl DolphinManager {
         })
         .map_err(super::closing::from_dolphin)?;
         args.extend(["-b", "--render", "-v", "Null"].map(String::from));
-        let wii = node_path::join(&[&user, "Wii"]);
-        for c in [
-            "Core.EmulationSpeed=0",
-            "DSP.Backend=No Audio Output",
-            "Core.WiiSDCardAllowWrites=False",
-            "Core.SIDevice0=0",
-            "Core.SIDevice1=0",
-            "Core.SIDevice2=0",
-            "Core.SIDevice3=0",
-            "BluetoothPassthrough.Enabled=False",
-            "General.UseDiscordPresence=False",
-            &format!("General.NANDRootPath={wii}"),
-        ] {
-            args.push("-C".into());
-            args.push(format!("Dolphin.{c}"));
-        }
+        args.extend(dolphin_maker_settings(&node_path::join(&[&user, "Wii"])));
         let mut env = vec![("BRAWL_ONLINE_SNAPSHOT_MAKER".to_owned(), brawl_save_dir(&nand))];
         with_no_controllers(&mut env);
         let name = target.name.clone();
@@ -785,5 +794,21 @@ impl DolphinManager {
         rename(&format!("{made}.sav"), &format!("{dest}.sav")).await?;
         rename(&format!("{made}.json"), &format!("{dest}.json")).await?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bug report #880: a player's Start in Fullscreen put each hidden maker's window up over the launcher.
+    #[test]
+    fn the_hidden_dolphin_is_never_fullscreen() {
+        let args = dolphin_maker_settings("/u/Wii");
+        assert!(args.chunks(2).all(|pair| pair[0] == "-C"), "{args:?}");
+        let settings: Vec<&str> = args.chunks(2).map(|pair| pair[1].as_str()).collect();
+        assert!(settings.contains(&"Dolphin.Display.Fullscreen=False"), "{settings:?}");
+        assert!(settings.contains(&"Dolphin.General.NANDRootPath=/u/Wii"), "{settings:?}");
+        assert!(settings.contains(&"Dolphin.Core.EmulationSpeed=0"), "{settings:?}");
     }
 }

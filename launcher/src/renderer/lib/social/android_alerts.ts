@@ -5,6 +5,8 @@
 // `android:notify`) posts a notification for these, and only while the launcher isn't on screen; tapping it opens the
 // app. Nothing happens on the desktop (no AndroidLauncherBridge).
 
+import { gameOpenNow } from "@/lib/dolphin/use_dolphin_store";
+
 type AndroidAlert = {
   /** The notification channel: chat (DMs), invites (invites and friend requests), match (a search found someone). */
   channel: "chat" | "invites" | "match";
@@ -16,7 +18,8 @@ type AndroidAlert = {
 
 export function androidAlert(alert: AndroidAlert) {
   const bridge = typeof window !== "undefined" ? window.AndroidLauncherBridge : undefined;
-  if (!bridge) {
+  // None while a game is open: they'd pop up over it (the launcher isn't on screen then).
+  if (!bridge || gameOpenNow()) {
     return;
   }
   try {

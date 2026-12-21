@@ -96,6 +96,7 @@ export const useModCardStorage = () => useSetting("modCardStorage");
 export const useDisableScreenShake = () => useSetting("disableScreenShake");
 export const useRedFlashLCancel = () => useSetting("redFlashLCancel");
 export const useHoldToPause = () => useSetting("holdToPause");
+export const useRankedOpponent = () => useSetting("rankedOpponent");
 export const useEnableStreamGames = () => useSetting("enableStreamGames");
 export const useNetplayNetwork = () => useSetting("netplayNetwork");
 export const useCloseDolphinAfterSpectating = () => useSetting("closeDolphinAfterSpectating");

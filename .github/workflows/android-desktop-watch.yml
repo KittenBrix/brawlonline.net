@@ -14,7 +14,7 @@ on:
     - cron: '7 */6 * * *'
 
 permissions:
-  actions: write   # start the robot and the next watcher
+  actions: write   # start the robots (Android's, iOS's) and the next watcher
   contents: read
 
 concurrency:
@@ -36,6 +36,7 @@ jobs:
           started=""
           started_at=0
           seen="-"
+          ios_at=0
           while [ "$(date +%s)" -lt "$end" ]; do
             v=$(curl -fsSL --retry 3 "$FEED" 2>/dev/null | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1 || true)
             [ "$v" = "$seen" ] || { echo "$(date -u +%H:%M) desktop feed: ${v:-unread}"; seen=$v; }
@@ -60,6 +61,25 @@ jobs:
                 echo "- $(date -u +%H:%M) desktop $v: robot started" >> "$GITHUB_STEP_SUMMARY"
                 started=$v
                 started_at=$(date +%s)
+              fi
+            fi
+            # The iOS app (ios-auto-release.yml) follows each Android release. Its own hourly schedule doesn't fire here
+            # either, so the newest Android release with no iOS release following it is started from here, at most
+            # every 30 minutes (the robot itself decides there's nothing to do, waits for a running build, or stops
+            # for a person after a failed one).
+            if [ $(( $(date +%s) - ios_at )) -ge 1800 ]; then
+              ios_at=$(date +%s)
+              a=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft,isPrerelease \
+                -q '[.[] | select(.tagName | startswith("android-v")) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""')
+              av=${a#android-v}; av=${av%%-*}
+              ios=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft \
+                -q "[.[] | select(.isDraft | not) | select(.tagName == \"ios-v$av\" or (.tagName | startswith(\"ios-v$av-\")))] | length")
+              ios_running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ios-auto-release.yml --limit 5 \
+                --json status -q '[.[] | select(.status != "completed")] | length')
+              if [ -n "$av" ] && [ "$ios" = 0 ] && [ "$ios_running" = 0 ]; then
+                echo "$(date -u +%H:%M) $a has no iOS release: starting iOS auto-release"
+                gh workflow run ios-auto-release.yml --repo "$GITHUB_REPOSITORY" --ref main &&
+                  echo "- $(date -u +%H:%M) $a: iOS auto-release started" >> "$GITHUB_STEP_SUMMARY"
               fi
             fi
             sleep 300

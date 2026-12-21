@@ -19,6 +19,7 @@ on:
 permissions:
   contents: write        # the release, main
   pull-requests: write   # when main moved on
+  actions: write         # starts iOS auto-release
 
 concurrency:
   group: android-promote
@@ -152,3 +153,16 @@ jobs:
           # main as this run left it may not have the script yet (the first promote after it lands): skip quietly.
           [ -f .github/auto-update/notify.sh ] || { echo "no notify.sh on main yet"; exit 0; }
           bash .github/auto-update/notify.sh released "Brawl Online $TAG is on phones" "$RUNNER_TEMP/body.md" "$RUN"
+
+      # The iOS app follows each Android release (ios-auto-release.yml): started now that main has this one's code.
+      - name: Start the iOS build of this release
+        if: always() && steps.pick.outputs.tag != ''
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          version=${TAG#android-v}; version=${version%%-*}
+          if gh workflow run ios-auto-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$version"; then
+            echo "- iOS auto-release started for $version" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- iOS auto-release could not be started (its hourly run takes $version)" >> "$GITHUB_STEP_SUMMARY"
+          fi

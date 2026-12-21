@@ -4,6 +4,7 @@
 //! (state, locks, interleaving), what the app gives it, the decided behaviours and the tests.
 
 pub mod for_others;
+pub mod in_app;
 pub mod instance;
 pub mod ipc;
 pub mod leftover_makers;

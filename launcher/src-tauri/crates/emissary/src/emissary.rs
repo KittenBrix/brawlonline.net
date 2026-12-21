@@ -924,7 +924,8 @@ impl EmissaryRecomp {
 
     /// The latest release for this computer (asked again after 10 minutes, or with `refresh`); None when unknown.
     pub async fn latest(&self, refresh: bool) -> Option<EmissaryRelease> {
-        if !self.supported() {
+        // iOS: the engine is built into the app (its version is the app's), never downloaded.
+        if !self.supported() || cfg!(target_os = "ios") {
             return None;
         }
         {
@@ -2331,6 +2332,12 @@ impl EmissaryRecomp {
     #[doc(hidden)]
     pub async fn test_apply_staged(&self) -> EmissaryResult<()> {
         self.apply_staged().await
+    }
+
+    /// What answers whether the program reads a disc image (`--probe-disc`): iOS's engine,
+    /// built into the app, answers in place of a program started for it.
+    pub fn set_probe(&self, probe: ProbeFn) {
+        *self.0.probe.lock().unwrap() = Some(probe);
     }
 
     #[doc(hidden)]

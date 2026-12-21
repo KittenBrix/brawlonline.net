@@ -29,6 +29,9 @@ export const GAME_NAME = "Project+";
 
 export const BASE_DOMAIN = "brawlonline.net";
 
+/** The repository whose releases carry the iOS app (ios-v<appVersion>[-n], an unsigned .ipa for SideStore). */
+export const IOS_RELEASES_REPO = "KittenBrix/brawlonline.net";
+
 /** The community Discord server, linked from the header and the website. */
 export const DISCORD_INVITE_URL = "https://discord.gg/BsR9xq5bgM";
 

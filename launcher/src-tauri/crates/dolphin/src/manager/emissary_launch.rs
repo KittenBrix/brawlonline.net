@@ -364,6 +364,7 @@ impl DolphinManager {
             return Err(err.into());
         }
         emissary.set_running(true);
+        let closed_early = instance.clone();
         let mut state = self.state();
         state.netplay_dolphin_instance = Some(instance);
         state.netplay_is_emissary = true;
@@ -371,6 +372,18 @@ impl DolphinManager {
         state.netplay_plus_family = game.plus_family.clone();
         state.netplay_catalog_id = game.catalog_id.clone();
         state.netplay_start = Some(NetplayStart { boots_game: true, at: ppo_common::js::date_now() as i64 });
+        // Ended already (a built-in engine's failed boot ends within moments): its close may have run before the
+        // lines above, finding nothing of its to clear. Cleared here, as that close would have.
+        if closed_early.exited() && state.netplay_dolphin_instance.as_ref().is_some_and(|i| i.same(&closed_early)) {
+            state.netplay_dolphin_instance = None;
+            state.netplay_is_emissary = false;
+            state.netplay_other_game = None;
+            state.netplay_plus_family = None;
+            state.netplay_catalog_id = None;
+            state.netplay_start = None;
+            drop(state);
+            emissary.set_running(false);
+        }
         Ok(Ok(()))
     }
 }

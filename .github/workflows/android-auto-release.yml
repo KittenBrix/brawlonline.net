@@ -29,7 +29,8 @@
 # the next run builds; Run workflow with "force" runs it anyway.
 #
 # Needs, besides android.yml's: Settings > Actions > General > Workflow permissions "Read and write" (it pushes the
-# branch, starts android.yml, keeps its notes in the Actions cache and writes the issue). Optional: secret EMISSARY_PUSH_TOKEN (a token with contents:write
+# branch, starts android.yml, keeps its notes in the Actions cache and writes the issue). Optional: secret WORKFLOW_PUSH_TOKEN (a fine-grained token with
+# Contents and Workflows read and write on this repository): needed when a desktop release changes a workflow file. Optional: secret EMISSARY_PUSH_TOKEN (a token with contents:write
 # on android.lock's EmissaryRecomp repository): with it kalomaze's EmissaryRecomp master is merged into KittenBrix's
 # and the merge pushed there as auto/android-<version>; without it KittenBrix's EmissaryRecomp master is taken as it is.
 name: Android auto-release
@@ -75,6 +76,10 @@ jobs:
         with:
           ref: main
           fetch-depth: 0   # the merge needs its base, and rerere main's earlier merges
+          # The push of auto/android-<version>: a desktop release that changes a workflow (0.2.64's client.yml) can't be
+          # pushed with the run's own token, which may not touch workflows. WORKFLOW_PUSH_TOKEN (contents and workflows
+          # write on this repository) can; without it such a release stops at the push for a person.
+          token: ${{ secrets.WORKFLOW_PUSH_TOKEN || github.token }}
 
       - name: What the desktop is on, and what phones have
         id: plan

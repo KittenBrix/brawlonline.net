@@ -11,7 +11,9 @@ import {
   normalizeInputDelay,
   offlineDelayFrames,
 } from "@common/input_delay";
-import { INPUT_DISPLAY_REQUEST_FILE, normalizeInputDisplay } from "@common/input_display";
+import type { InputDisplaySettings } from "@common/input_display";
+import { INPUT_DISPLAY_REQUEST_FILE, inputDisplayInReplays, normalizeInputDisplay } from "@common/input_display";
+import { DOLPHIN_INI_SECTION } from "@common/product";
 import { normalizeQuickChat, QUICK_CHAT_FILE, quickChatFileText } from "@common/quick_chat";
 
 import { setOnlineSettings } from "../dolphin/config/config";
@@ -21,7 +23,7 @@ import { writeInputDelayRequest } from "../dolphin/input_delay_handoff";
 import { onlineDelayOf } from "../dolphin/last_online_delay";
 import { readGameStatus } from "../dolphin/room_handoff";
 import { ipcRenderer } from "./electron_shim";
-import { appPaths, gameRunning } from "./game";
+import { appPaths, gameRunning, onBeforePlayback, playback } from "./game";
 import { mkdir, readFile, rename, writeFile } from "./modules/fs";
 
 type Settings = Record<string, any>;
@@ -65,6 +67,26 @@ async function inputDelays(s: Settings): Promise<{ inputDelay: number; offlineIn
   };
 }
 
+/**
+ * The input display as the game takes it: a game played as Settings > Game > Input Display's switch, a replay or a
+ * spectated game as its Show in replays (not set: as the switch). The desktop's netplay and playback Dolphins each
+ * have their own Dolphin.ini; the phone's one game has one, so a playback is given its own just before it starts
+ * (onBeforePlayback), and writeAll gives a game the switch's again when the app comes back to the front.
+ */
+function inputDisplayFor(s: Settings, replays: boolean): InputDisplaySettings {
+  const d = normalizeInputDisplay(s.inputDisplay);
+  const { replays: _, ...rest } = d;
+  return { ...rest, enabled: replays ? inputDisplayInReplays(d) : d.enabled };
+}
+
+/**
+ * Settings > Game > Ranked Opponent ("full", "nameOnly", "blind") as the game reads it (`[Online] RankedOpponent` and
+ * rank-display.json's "opponent"; the desktop's ranked_opponent_ini): anything else is Full.
+ */
+function rankedOpponentIni(value: unknown): string {
+  return value === "nameOnly" ? "NameOnly" : value === "blind" ? "Blind" : "Full";
+}
+
 /** Every [Online] option the desktop's netplay Dolphin gets, from the settings now. */
 async function allOptions(s: Settings): Promise<Record<string, unknown>> {
   return {
@@ -78,7 +100,8 @@ async function allOptions(s: Settings): Promise<Record<string, unknown>> {
     potatoMode: s.potatoMode,
     disableScreenShake: s.disableScreenShake,
     redFlashLCancel: s.redFlashLCancel,
-    inputDisplay: normalizeInputDisplay(s.inputDisplay),
+    inputDisplay: inputDisplayFor(s, playback.isOpen()),
+    rankedOpponent: rankedOpponentIni(s.rankedOpponent),
     clipHotkey: s.clipOnLrz ? currentClipButtons(s.clipHotkeys) : 0,
     showRank: s.enableRankDisplay,
     enableStreamGames: s.enableStreamGames,
@@ -89,7 +112,12 @@ async function allOptions(s: Settings): Promise<Record<string, unknown>> {
 async function writeIni(options: Record<string, unknown>): Promise<void> {
   const defined = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
   if (Object.keys(defined).length === 0) return;
-  await IniFile.modify(`${appPaths().data}/User/Config/Dolphin.ini`, (ini) => setOnlineSettings(ini, defined as any));
+  const { rankedOpponent, ...synced } = defined;
+  await IniFile.modify(`${appPaths().data}/User/Config/Dolphin.ini`, (ini) => {
+    // (setOnlineSettings, the desktop's TypeScript one, predates it; it saves the file.)
+    if (typeof rankedOpponent === "string") ini.getOrCreateSection(DOLPHIN_INI_SECTION).set("RankedOpponent", rankedOpponent);
+    return setOnlineSettings(ini, synced as any);
+  });
 }
 
 /** A request file in the Online folder, written whole (a reader never sees half of it). */
@@ -160,6 +188,11 @@ async function onChanged(keys: Set<string>): Promise<void> {
     Object.assign(ini, pick("showRank"));
     if (running) await writeOnline("rank-display.json", { version: 1, shown: options.showRank });
   }
+  if (keys.has("rankedOpponent")) {
+    // The next Ranked match's; a running game takes it within a second (the desktop's sendRankedOpponentToGame).
+    Object.assign(ini, pick("rankedOpponent"));
+    if (running) await writeOnline("rank-display.json", { version: 1, opponent: options.rankedOpponent });
+  }
   if (keys.has("quickChat")) await writeQuickChat(s);
   await writeIni(ini);
 }
@@ -198,6 +231,10 @@ const warn = (what: string) => (err: unknown) => console.warn(`[android] could n
 
 export function setupGameSettings(): void {
   void writeAll().catch(warn("write the game's settings"));
+  // A replay or a spectated game: the input display as Show in replays has it.
+  onBeforePlayback(async () => {
+    await writeIni({ inputDisplay: inputDisplayFor(settings(), true) });
+  });
   ipcRenderer.on("settings_settingChanged", (_e: unknown, payload: { updates?: Update[] }) => {
     const keys = new Set((payload?.updates ?? []).map((u) => u.key));
     if (keys.size > 0) void onChanged(keys).catch(warn("give the game its changed settings"));

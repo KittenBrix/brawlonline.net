@@ -107,7 +107,17 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "ios")]
+mod platform {
+    use ppo_main::setup::SaveDialogOptions;
+
+    pub fn show(_options: &SaveDialogOptions, _title: Option<&str>, _owner: isize) -> Option<String> {
+        log::warn!("iOS: the save dialog is not available yet");
+        None
+    }
+}
+
+#[cfg(not(any(windows, target_os = "ios")))]
 mod platform {
     use ppo_main::setup::SaveDialogOptions;
     use std::path::Path;

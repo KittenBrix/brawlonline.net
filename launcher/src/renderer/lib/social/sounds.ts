@@ -1,5 +1,6 @@
 import log from "electron-log";
 
+import { gameOpenNow } from "@/lib/dolphin/use_dolphin_store";
 import { useSettingsStore } from "@/lib/hooks/use_settings";
 import { assetUrl, useGameAssets } from "@/styles/game_theme";
 
@@ -11,13 +12,14 @@ export type SoundRole = "chat-message" | "invite";
 const players = new Map<string, HTMLAudioElement>();
 
 /**
- * Plays a notification sound at the volume from the settings, unless the bell in the header turned
+ * Plays a notification sound at the volume from the settings, unless a game is open, the bell in the header turned
  * them off or the sound isn't extracted (no disc yet, or a cache from before sounds). `preview`
  * (the settings slider) plays even with the bell off, at `volume`.
  */
 export function playSound(role: SoundRole, opts: { preview?: boolean; volume?: number } = {}) {
   const settings = useSettingsStore.getState().settings;
-  if (!opts.preview && !settings.notificationSounds) {
+  // None while a game is open either: they'd play over the game's own sound.
+  if (!opts.preview && (!settings.notificationSounds || gameOpenNow())) {
     return;
   }
   const entry = useGameAssets.getState().state?.manifest?.sounds?.[role];

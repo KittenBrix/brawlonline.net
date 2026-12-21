@@ -21,7 +21,9 @@ use crate::host::Host;
 use ppo_brawlback::transition_window::{HandOverWindow, HandOverWindows, WindowPlace, WorkArea};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, WebviewWindow};
+#[cfg(desktop)]
+use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 /// The page's own background, until it draws.
 const BACKGROUND: (u8, u8, u8) = (0x17, 0x1a, 0x2e);
@@ -153,7 +155,14 @@ fn is_main_thread() -> bool {
     MAIN_THREAD.get() == Some(&std::thread::current().id())
 }
 
+/// iOS: there is no hand-over window (Brawlback's Dolphin is not on a phone).
+#[cfg(mobile)]
+fn build(_app: &AppHandle, _host: &Arc<Host>, _place: WindowPlace) -> Result<AppHandOverWindow, String> {
+    Err("the hand-over window is not available on iOS".into())
+}
+
 /// Makes the window, on the main thread.
+#[cfg(desktop)]
 fn build(app: &AppHandle, host: &Arc<Host>, place: WindowPlace) -> Result<AppHandOverWindow, String> {
     let label = format!("hand-over-{}", NEXT.fetch_add(1, Ordering::SeqCst));
     let destroyed = Arc::new(AtomicBool::new(false));
@@ -374,7 +383,19 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(mobile)]
+mod platform {
+    use ppo_brawlback::transition_window::WorkArea;
+    use tauri::{AppHandle, WebviewWindow};
+
+    pub fn work_area_near(_app: &AppHandle, _point: Option<(f64, f64)>) -> Result<WorkArea, String> {
+        Err("no screens to place a window on iOS".into())
+    }
+
+    pub fn show_inactive(_window: &WebviewWindow) {}
+}
+
+#[cfg(all(desktop, not(windows)))]
 mod platform {
     // Tauri's own screens and window calls; `show()` may take the keyboard.
     use super::dip_work_area;

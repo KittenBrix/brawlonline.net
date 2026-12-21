@@ -60,3 +60,9 @@ export const updateNetplayDownloadProgress = (progress: DolphinProgress | undefi
     useDolphinStore.setState({ netplayDownloadProgress: progress });
   });
 };
+
+/** A game, a replay or a spectated game is open (the launcher stays quiet: no notifications, no controller polling). */
+export const gameOpenNow = (): boolean => {
+  const { netplayOpened, playbackOpened } = useDolphinStore.getState();
+  return netplayOpened || playbackOpened;
+};
