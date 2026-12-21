@@ -345,7 +345,13 @@ pub fn setup(registry: &mut Registry, events: Events, deps: MainSetup) -> Update
             let network = tokio::spawn(bug_report_network_text(d.network.clone()));
             let req = BugReportRequestValues {
                 description,
-                launcher_version: format!("{}{}", d.app.version(), if d.app.is_packaged() { "" } else { " (development)" }),
+                // " (iOS)" as Android's reports say " (Android)" (src/android/main.ts), so the list tells them apart.
+                launcher_version: format!(
+                    "{}{}{}",
+                    d.app.version(),
+                    if cfg!(target_os = "ios") { " (iOS)" } else { "" },
+                    if d.app.is_packaged() { "" } else { " (development)" }
+                ),
                 platform: format!("{} {}", d.app.operating_system(), d.app.arch()),
             };
             let for_logs = d.clone();
@@ -497,7 +503,8 @@ pub async fn log_files(deps: &MainSetup) -> Vec<ArchiveFile> {
         });
     }
     // And on Linux, which program's GPU work hung the GPU (bug report #412: Mesa closed Dolphin, "context is lost").
-    if platform == "linux" {
+    // Not on iOS, whose platform reads "linux" too but has no journalctl or dmesg to run.
+    if platform == "linux" && !cfg!(target_os = "ios") {
         files.push(text("gpu-driver-events.txt", kernel_gpu_events_text().await));
     }
     // What macOS saw of a crash (bug report #366: Dolphin crashed at start, before its log).
@@ -570,8 +577,8 @@ pub async fn system_info(deps: &MainSetup) -> String {
         ("Hardware acceleration", if settings.hardware_acceleration() { "on" } else { "off (Settings > Advanced)" }.to_string()),
         ("Chromium GPU status", describe_gpu_status(app.gpu_feature_status().as_ref())),
     ];
-    // On Linux, Wayland or X11 (bug report #626).
-    if app.platform() == "linux" {
+    // On Linux, Wayland or X11 (bug report #626). Not on iOS (its platform reads "linux" too).
+    if app.platform() == "linux" && !cfg!(target_os = "ios") {
         lines.push(("Display session", describe_display_session(&|name| app.env(name), &|name| app.switch_value(name))));
     }
     lines.push((
