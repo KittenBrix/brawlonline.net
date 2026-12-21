@@ -82,6 +82,8 @@ targets:
         - brawl-online-launcher_UITests
     settings:
       base:
+        # The icon set (the desktop's icon, Assets.xcassets/AppIcon): without this, actool builds no icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_BITCODE: false
         # iPhone and iPad: without it an iPad runs the app in iPhone compatibility mode (375 x 667).
         TARGETED_DEVICE_FAMILY: "1,2"

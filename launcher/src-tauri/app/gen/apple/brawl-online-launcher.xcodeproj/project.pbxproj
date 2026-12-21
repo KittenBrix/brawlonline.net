@@ -616,6 +616,7 @@
 					"-Wl,-U,_func_803F6150_eabi",
 					"-Wl,-force_load,$(EMISSARY_LIB)",
 				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_BUNDLE_IDENTIFIER = net.brawlonline.launcher;
 				PRODUCT_NAME = "Brawl Online";
 				SWIFT_OBJC_BRIDGING_HEADER = "Sources/brawl-online-launcher/Bridging-Header.h";
@@ -660,6 +661,7 @@
 					"-Wl,-U,_func_803F6150_eabi",
 					"-Wl,-force_load,$(EMISSARY_LIB)",
 				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_BUNDLE_IDENTIFIER = net.brawlonline.launcher;
 				PRODUCT_NAME = "Brawl Online";
 				SWIFT_OBJC_BRIDGING_HEADER = "Sources/brawl-online-launcher/Bridging-Header.h";
