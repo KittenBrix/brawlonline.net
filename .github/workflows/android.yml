@@ -334,7 +334,10 @@ jobs:
         run: |
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/ccache.zip" "$CCACHE_URL"
           echo "$CCACHE_SHA256  $RUNNER_TEMP/ccache.zip" | sha256sum -c -
-          unzip -q -o "$RUNNER_TEMP/ccache.zip" -d "$RUNNER_TEMP/ccache-bin"
+          # Git Bash on the Windows runner has no unzip: 7-Zip (on the runner image), else PowerShell's Expand-Archive.
+          7z x -y -o"$RUNNER_TEMP/ccache-bin" "$RUNNER_TEMP/ccache.zip" > /dev/null ||
+            powershell -NoProfile -Command \
+              "Expand-Archive -Force -LiteralPath '$(cygpath -w "$RUNNER_TEMP/ccache.zip")' -DestinationPath '$(cygpath -w "$RUNNER_TEMP/ccache-bin")'"
           exe=$(find "$RUNNER_TEMP/ccache-bin" -name ccache.exe | head -1)
           [ -n "$exe" ] || { echo "::warning::no ccache.exe in the download: Dolphin compiles without a cache"; exit 0; }
           mkdir -p "$RUNNER_TEMP/ccache"
