@@ -53,6 +53,7 @@ import { useSettingsModal } from "@/lib/hooks/use_settings_modal";
 import { useShownVersion } from "@/lib/hooks/use_shown_version";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useTournamentsUrl } from "@/lib/hooks/use_tournaments_url";
+import { openLatestIosRelease } from "@/lib/ios_release";
 import { AddonsSettingsMessages } from "@/pages/settings/addons_settings/addons_settings.messages";
 import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
 import { useServices } from "@/services";
@@ -931,7 +932,10 @@ const EmissarySetupStatus = ({ folded }: { folded: boolean }) => {
   );
 };
 
-/** The product name (folded: the app icon's ball): it checks for launcher and Dolphin updates, as Slippi's logo does. */
+/**
+ * The product name (folded: the app icon's ball): it checks for launcher and Dolphin updates, as Slippi's logo does. On iOS
+ * (no Dolphin, updated through SideStore) it opens the newest iOS release's page.
+ */
 const LogoButton = ({ folded }: { folded: boolean }) => {
   const { dolphinService } = useServices();
   const { updateDolphin } = useDolphinActions(dolphinService);
@@ -939,10 +943,16 @@ const LogoButton = ({ folded }: { folded: boolean }) => {
   const { showInfo, showError } = useToasts();
   const [checking, setChecking] = React.useState(false);
 
+  // iOS updates through SideStore (or by hand): the logo opens the newest iOS release's page instead.
+  const isIos = window.launcher?.bootstrap?.isIos === true;
   const check = useMemo(() => {
     const run = async () => {
       setChecking(true);
       try {
+        if (isIos) {
+          await openLatestIosRelease();
+          return;
+        }
         const updateResult = await checkForAppUpdates();
         if (updateResult && !updateResult.updateAvailable) {
           showInfo(HeaderMessages.noUpdateAvailable());
@@ -956,11 +966,19 @@ const LogoButton = ({ folded }: { folded: boolean }) => {
       }
     };
     return debounce(run, 500);
-  }, [checkForAppUpdates, updateDolphin, showInfo, showError]);
+  }, [isIos, checkForAppUpdates, updateDolphin, showInfo, showError]);
 
   return (
     <Tooltip
-      title={checking ? HeaderMessages.checkingForUpdates() : HeaderMessages.checkForUpdates()}
+      title={
+        isIos
+          ? checking
+            ? HeaderMessages.openingLatestIosRelease()
+            : HeaderMessages.openLatestIosRelease()
+          : checking
+          ? HeaderMessages.checkingForUpdates()
+          : HeaderMessages.checkForUpdates()
+      }
       placement={folded ? "right" : "bottom"}
     >
       <ButtonBase
