@@ -1,5 +1,6 @@
 export const ControllerSettingsMessages = {
   controllerMode: () => "Controller-Focused Menu",
   controllerModeDescription: () =>
-    "Turns the main menu left panel into a centered icon pill bar for controller navigation.",
+    "Big screen mode, off by default. On, the launcher reads connected controllers for navigation, and turns the main " +
+    "menu's left panel into a centered icon pill bar while one is connected.",
 };

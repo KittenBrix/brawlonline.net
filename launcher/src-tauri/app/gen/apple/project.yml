@@ -65,6 +65,10 @@ targets:
         # The Files app shows the app's Documents (a disc image put there, the picker's imports).
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # A game: iOS/iPadOS 18's Game Mode turns on while the app is in front and full screen (background work gets
+        # lower priority, controllers and AirPods are read twice as often). Earlier versions ignore both keys.
+        LSApplicationCategoryType: public.app-category.games
+        GCSupportsGameMode: true
         # Netplay talks to the other players over the local network too.
         NSLocalNetworkUsageDescription: Brawl Online connects to other players on your network for online matches.
         # The release (android.lock's appVersion) and its build number (Android's versionCode scheme),
