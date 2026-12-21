@@ -306,6 +306,13 @@ const readActiveSnapshot = (): PadSnapshot => {
   return emptySnapshot;
 };
 
+/**
+ * The page has the controller. The iOS web view never takes focus as a window does (document.hasFocus() stays false):
+ * there EmissaryRecomp's reader decides, which goes quiet itself while a game runs.
+ */
+const pageHasController = (): boolean =>
+  !document.hidden && (document.hasFocus() || latestNativeGc.source === "emissary");
+
 const currentNavState = (): GamepadNavState => {
   const webPads = readGamepads();
   const connected = webPads.length > 0 || latestNativeGc.connected;
@@ -374,7 +381,7 @@ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
     let nextRepeatAt = 0;
     let ignoreUntil = 0;
     let lastConfirmAt = 0;
-    let wasFocused = document.hasFocus();
+    let wasFocused = pageHasController();
     let prevConfirm = false;
     let prevBack = false;
     let prevFriends = false;
@@ -410,7 +417,7 @@ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
 
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
-      const focused = !document.hidden && document.hasFocus();
+      const focused = pageHasController();
       if (!focused) {
         if (wasFocused) {
           wasFocused = false;

@@ -78,6 +78,7 @@ private func ppoIosEngineExited(_ code: Int32) {
 private var menuInputChanged: (@convention(c) (UnsafePointer<CChar>) -> Void)?
 private var menuInputTimer: Timer?
 private var menuInputLast = ""
+private var menuInputSentAt = Date.distantPast
 
 /// The engine's user folder (point_engine_data's link, app/src/mobile/emissary.rs): the mappings the player saved.
 private let engineUserFolder = NSHomeDirectory() + "/Library/Application Support/WiiCompiled"
@@ -122,8 +123,12 @@ private func readMenuInput() {
     send(String(cString: buffer))
 }
 
+/// Each change, and the same state again every second: a page that loads (or reloads) later hears it too.
 private func send(_ json: String) {
-    guard json != menuInputLast, let changed = menuInputChanged else { return }
+    guard let changed = menuInputChanged,
+          json != menuInputLast || Date().timeIntervalSince(menuInputSentAt) >= 1 else { return }
     menuInputLast = json
+    menuInputSentAt = Date()
     json.withCString { changed($0) }
 }
+
