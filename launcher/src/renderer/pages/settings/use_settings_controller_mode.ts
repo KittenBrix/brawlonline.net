@@ -1,12 +1,14 @@
 import { create } from "zustand";
 
+// Big screen mode (Settings > Appearance > Controller-Focused Menu): the controller layout, and the launcher reading
+// controllers at all. Off until the player turns it on; a choice saved earlier is kept.
 const STORAGE_KEY = "SETTINGS_CONTROLLER_MODE";
 
 const loadInitial = (): boolean => {
   try {
-    return localStorage.getItem(STORAGE_KEY) !== "false";
+    return localStorage.getItem(STORAGE_KEY) === "true";
   } catch {
-    return true;
+    return false;
   }
 };
 
@@ -41,8 +43,11 @@ export const useControllerConnectedStore = create<{ connected: boolean; setConne
   }),
 );
 
+/** Big screen mode is on: the launcher reads controllers (useGamepadNav) and can show the controller layout. */
+export const useBigScreenMode = (): boolean => useSettingsControllerModeStore((s) => s.enabled);
+
 /**
- * The controller layout (the bottom pill bar, the controller dialogs) is on: the setting is on and a controller is
+ * The controller layout (the bottom pill bar, the controller dialogs) is on: big screen mode is on and a controller is
  * connected. Without one the launcher keeps its usual layout (a phone's sidebar, the mouse and touch one).
  */
 export const useControllerLayout = (): boolean => {

@@ -1,6 +1,7 @@
 import React from "react";
 
-import { useControllerConnectedStore } from "@/pages/settings/use_settings_controller_mode";
+import { useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
+import { useBigScreenMode, useControllerConnectedStore } from "@/pages/settings/use_settings_controller_mode";
 
 import { useControllerFocus } from "./use_controller_focus";
 
@@ -338,13 +339,22 @@ const currentNavState = (): GamepadNavState => {
 export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
   const callbacks = React.useRef(options);
   callbacks.current = options;
+  // With big screen mode off the launcher doesn't read controllers at all: no listeners, no polling loop.
+  const bigScreen = useBigScreenMode();
+  // While a game, a replay or a spectated game is open the polling loop stops: the game reads the controller, and the
+  // page behind it (Android's web view isn't paused while the game's process is in front) polled it every frame for
+  // nothing. It starts again when the game closes.
+  const gameOpen = useDolphinStore((store) => store.netplayOpened || store.playbackOpened);
 
   const [state, setState] = React.useState<GamepadNavState>(currentNavState);
   React.useEffect(() => {
-    useControllerConnectedStore.getState().setConnected(state.connected);
-  }, [state.connected]);
+    useControllerConnectedStore.getState().setConnected(bigScreen && state.connected);
+  }, [bigScreen, state.connected]);
 
   React.useEffect(() => {
+    if (!bigScreen) {
+      return;
+    }
     const onConnect = (event: Event) => {
       const pad = (event as GamepadEvent).gamepad;
       if (pad) {
@@ -369,10 +379,10 @@ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
       window.removeEventListener("gamepaddisconnected", sync);
       window.removeEventListener("ppo-gamecube-adapter", sync);
     };
-  }, []);
+  }, [bigScreen]);
 
   React.useEffect(() => {
-    if (!state.connected) {
+    if (!bigScreen || gameOpen || !state.connected) {
       return;
     }
 
@@ -508,7 +518,9 @@ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
     };
-  }, [state.connected]);
+  }, [bigScreen, gameOpen, state.connected]);
 
-  return state;
+  // Off, it reports no controller (the page keeps its usual layout).
+  const off = React.useMemo(() => ({ ...state, connected: false }), [state]);
+  return bigScreen ? state : off;
 }
