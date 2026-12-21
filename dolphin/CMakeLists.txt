@@ -838,10 +838,16 @@ if(BRAWL_ONLINE_APP_VERSION)
   if(NOT BRAWL_ONLINE_APP_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     message(FATAL_ERROR "BRAWL_ONLINE_APP_VERSION must be major.minor.patch, not ${BRAWL_ONLINE_APP_VERSION}")
   endif()
-  add_compile_definitions(BRAWL_ONLINE_APP_VERSION="${BRAWL_ONLINE_APP_VERSION}")
 endif()
 
 add_subdirectory(Source)
+
+# On the core target only (brawl_online_core copies its definitions), not every target: the rest of Dolphin's
+# compile commands stay the same from one release to the next, so a compiler cache (the Android build's ccache)
+# finds their objects by the command alone, without running the preprocessor on each file again.
+if(BRAWL_ONLINE_APP_VERSION AND TARGET core)
+  target_compile_definitions(core PRIVATE BRAWL_ONLINE_APP_VERSION="${BRAWL_ONLINE_APP_VERSION}")
+endif()
 
 ########################################
 # Install shared data files

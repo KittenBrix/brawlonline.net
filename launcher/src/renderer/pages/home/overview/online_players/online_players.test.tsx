@@ -84,7 +84,9 @@ describe("OnlinePlayers mains", () => {
 });
 
 describe("OnlinePlayers flags", () => {
-  const flagOf = (row: HTMLElement) => row.querySelector("[class*=flag] img, [class*=flag] svg, [class*=flag] [title]");
+  // The flag itself, not the slot it shares with the invite button (whose icon is an svg too).
+  const flagOf = (row: HTMLElement) =>
+    row.querySelector(["img", "svg", "[title]"].map((el) => `[class*=flag]:not([class*=flagSlot]) ${el}`).join(", "));
 
   it("shows a flagged player's flag before the invite, however narrow the list", () => {
     // A 220 px row whose name and code in full would take 400 (the rail is 272 px; the old rule hid every flag then).

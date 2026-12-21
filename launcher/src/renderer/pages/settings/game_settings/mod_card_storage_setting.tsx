@@ -9,7 +9,10 @@ import { useModCardStorage } from "@/lib/hooks/use_settings";
 import { useToasts } from "@/lib/hooks/use_toasts";
 
 import { SettingActions, SettingBlock, SettingButton, SettingRow } from "../settings_kit";
-import { GameSettingsMessages as Messages } from "./game_settings.messages";
+import { ForkGameSettingsMessages as ForkMessages } from "./fork_game_settings.messages";
+import { GameSettingsMessages } from "./game_settings.messages";
+
+const Messages = { ...GameSettingsMessages, ...ForkMessages };
 
 /** `openGameFolder` with no game: the folder all the cards are in. */
 const CARDS_FOLDER = "";
@@ -29,7 +32,14 @@ export const ModCardStorageSetting = ({ disabled }: { disabled?: boolean }) => {
       onClick={() => current !== id && void setValue(id)}
       data-testid={`mod-card-storage-${id}`}
       // A sentence: it wraps inside the panel (the button's own look is one line).
-      style={{ whiteSpace: "normal", height: "auto", minHeight: 30, padding: "6px 12px", textAlign: "left", maxWidth: "100%" }}
+      style={{
+        whiteSpace: "normal",
+        height: "auto",
+        minHeight: 30,
+        padding: "6px 12px",
+        textAlign: "left",
+        maxWidth: "100%",
+      }}
     >
       {label}
     </SettingButton>

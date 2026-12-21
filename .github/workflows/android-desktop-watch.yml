@@ -48,7 +48,11 @@ jobs:
                 -q "[.[] | select(.tagName == \"android-v$v\" or (.tagName | startswith(\"android-v$v-\")))] | length")
               # gh api prints a 404's error body on stdout: only its exit status says whether the branch is there.
               branch=""
-              if gh api "repos/$GITHUB_REPOSITORY/branches/auto/android-$v" --silent 2>/dev/null; then branch=yes; fi
+              # auto/android-<v>, or review/android-<v> (pushed for a person when update.sh took the desktop's version
+              # of a page: its build runs about an hour before its prerelease is listed).
+              for b in auto review; do
+                if gh api "repos/$GITHUB_REPOSITORY/branches/$b/android-$v" --silent 2>/dev/null; then branch=yes; fi
+              done
               running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-auto-release.yml --limit 5 \
                 --json status -q '[.[] | select(.status != "completed")] | length')
               if [ "$built" = 0 ] && [ -z "$branch" ] && [ "$running" = 0 ]; then

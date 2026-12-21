@@ -7,7 +7,6 @@ import ErrorIcon from "@mui/icons-material/Error";
 import Help from "@mui/icons-material/Help";
 import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
 import PauseCircleOutlineIcon from "@mui/icons-material/PauseCircleOutline";
-import PhoneAndroidOutlinedIcon from "@mui/icons-material/PhoneAndroidOutlined";
 import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import VolumeUpOutlinedIcon from "@mui/icons-material/VolumeUpOutlined";
@@ -21,7 +20,6 @@ import {
   useEnableMusic,
   useHoldToPause,
   useIsoPath,
-  useMatchMobile,
   usePotatoMode,
   useRankedOpponent,
 } from "@/lib/hooks/use_settings";
@@ -30,9 +28,9 @@ import { DISC_IMAGE_EXTENSIONS } from "../../quick_start/steps/iso_selection_ste
 import { SettingsCreateMessages } from "../create.messages";
 import { DolphinConfigureRow } from "../dolphin_settings/dolphin_settings";
 import { SettingGroup, SettingPath, SettingRow, SettingSegmented, SettingToggle } from "../settings_kit";
+import { ForkGameSettingRows } from "./fork_game_settings";
 import { GameSettingsMessages as Messages } from "./game_settings.messages";
 import { InputDisplaySetting } from "./input_display_setting";
-import { ModCardStorageSetting } from "./mod_card_storage_setting";
 import { PlayProjectPlusWithSetting } from "./play_project_plus_with_setting";
 
 /** iOS has no Dolphin (EmissaryRecomp is its game): its Dolphin settings are hidden. */
@@ -81,7 +79,6 @@ export const GameGroup = React.memo(() => {
   const [enableMusic, setEnableMusic] = useEnableMusic();
   const [backgroundAudio, setBackgroundAudio] = useBackgroundAudio();
   const [potatoMode, setPotatoMode] = usePotatoMode();
-  const [matchMobile, setMatchMobile] = useMatchMobile();
   const [holdToPause, setHoldToPause] = useHoldToPause();
   const [rankedOpponent, setRankedOpponent] = useRankedOpponent();
   const netplayDolphinOpen = useDolphinStore((store) => store.netplayOpened);
@@ -188,15 +185,7 @@ export const GameGroup = React.memo(() => {
         />
       </SettingRow>
       <InputDisplaySetting />
-      {window.launcher?.bootstrap?.isAndroid && !window.launcher.bootstrap.isIos && <ModCardStorageSetting disabled={netplayDolphinOpen} />}
-      {/* Changes a running game's next search too (matchmaking-settings.json). */}
-      <SettingToggle
-        value={matchMobile}
-        onChange={(checked) => setMatchMobile(checked)}
-        icon={<PhoneAndroidOutlinedIcon />}
-        label={Messages.matchMobile()}
-        description={Messages.matchMobileDescription()}
-      />
+      <ForkGameSettingRows disabled={netplayDolphinOpen} />
     </SettingGroup>
   );
 });

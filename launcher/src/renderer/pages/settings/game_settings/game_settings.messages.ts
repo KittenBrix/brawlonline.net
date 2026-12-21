@@ -28,15 +28,6 @@ export const GameSettingsMessages = {
   inputDelayNormal: () => "Normal",
   inputDelaySmooth: () => "Smooth",
   inputDelayFrames: (frames: number) => (frames === 1 ? "1 frame" : `${frames} frames`),
-  matchMobile: () => "Match with mobile players",
-  matchMobileDescription: () =>
-    "Unranked, Ranked and 2v2 can match you with players on phones and tablets. Turn off to play only players on a computer.",
-  modCardStorage: () => "Game SD Cards",
-  modCardStorageDescription: () =>
-    "Cobalt X, REX, vBrawl and the other games each play from an SD card of several GB. Online play needs Brawl Online's plugin on that card.",
-  modCardStorageInPlace: () => "Add the plugin to the downloaded card (uses less space)",
-  modCardStorageCopy: () => "Keep a separate copy for online play (uses twice the space)",
-  openCardsFolder: () => "Open Card Folder",
   // The offline input delay (card 1295): its switch under Input Delay and the first start's question's box.
   howToPlayOfflineToo: () => "Same delay offline",
   enableMusic: () => "Music",

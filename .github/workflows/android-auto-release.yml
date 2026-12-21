@@ -17,12 +17,19 @@
 #      (an IPC handler's type, say) shows here, before the 35-minute build.
 #   3. Pushes the result as auto/android-<version> and starts android.yml on it with "Publish" and "Prerelease": the
 #      APK built, started on an emulator over the newest release, and published as a prerelease android-v<version>.
-# Anything that needs a person (a conflict rerere doesn't know, a type error, a failed step) opens or updates the issue
-# "Android <version> needs a person" with the report, and stops. Nothing here moves main or publishes a release
+# Anything that needs a person (a conflict rerere doesn't know, a type error, a failed step) stops, and the report goes
+# to a person once (.github/auto-update/notify.sh: secret ANDROID_ROBOT_WEBHOOK, a Discord or Slack webhook; secret
+# ANDROID_ROBOT_NTFY, an ntfy topic for a phone push; the issue "Android <version> needs a person" when issues are on),
+# with a second message when that version builds after all. Nothing here moves main or publishes a release
 # phones take: android-promote.yml does that.
 #
+# A failed run is remembered by what it was made of (.github/auto-update/fingerprint.sh: the desktop's commit, main,
+# the queue, EmissaryRecomp, this workflow), and a run with the same inputs stops in seconds instead of failing again
+# (the watcher starts the robot every 10 minutes while a version has no build). A person's fix moves one of them, and
+# the next run builds; Run workflow with "force" runs it anyway.
+#
 # Needs, besides android.yml's: Settings > Actions > General > Workflow permissions "Read and write" (it pushes the
-# branch, starts android.yml and writes the issue). Optional: secret WORKFLOW_PUSH_TOKEN (a fine-grained token with
+# branch, starts android.yml, keeps its notes in the Actions cache and writes the issue). Optional: secret WORKFLOW_PUSH_TOKEN (a fine-grained token with
 # Contents and Workflows read and write on this repository): needed when a desktop release changes a workflow file. Optional: secret EMISSARY_PUSH_TOKEN (a token with contents:write
 # on android.lock's EmissaryRecomp repository): with it kalomaze's EmissaryRecomp master is merged into KittenBrix's
 # and the merge pushed there as auto/android-<version>; without it KittenBrix's EmissaryRecomp master is taken as it is.
@@ -65,6 +72,15 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0   # the merge needs its base, and rerere main's earlier merges
+          # The push of auto/android-<version>: a desktop release that changes a workflow (0.2.64's client.yml) can't be
+          # pushed with the run's own token, which may not touch workflows. WORKFLOW_PUSH_TOKEN (contents and workflows
+          # write on this repository) can; without it such a release stops at the push for a person.
+          token: ${{ secrets.WORKFLOW_PUSH_TOKEN || github.token }}
+
       - name: What the desktop is on, and what phones have
         id: plan
         env:
@@ -100,23 +116,67 @@ jobs:
             echo "queue=$queue"
             echo "go=$go"
           } >> "$GITHUB_OUTPUT"
+          # What this run is made of (.github/auto-update/fingerprint.sh): the same inputs as a run that failed fail
+          # the same way, so the next step stops here rather than fail again every 10 minutes.
+          if [ "$go" = true ]; then
+            DESKTOP=$desktop QUEUE=${queue:-none} bash .github/auto-update/fingerprint.sh
+          fi
+          # The robot's scripts as main has them, for the steps after the merge (which changes the checkout).
+          cp -R .github/auto-update "$RUNNER_TEMP/robot"
 
-      - uses: actions/checkout@v4
-        if: steps.plan.outputs.go == 'true'
+      # A run with the same fingerprint failed: nothing it merges or checks changed since. Remembered in a small cache
+      # entry (android-robot-failed-<fingerprint>, holding that run's link and why) for 7 days; "force" skips this.
+      - name: Did a run with the same inputs already fail?
+        id: memory
+        if: steps.plan.outputs.go == 'true' && inputs.force != true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          ref: main
-          fetch-depth: 0   # the merge needs its base, and rerere main's earlier merges
-          # The push of auto/android-<version>: a desktop release that changes a workflow (0.2.64's client.yml) can't be
-          # pushed with the run's own token, which may not touch workflows. WORKFLOW_PUSH_TOKEN (contents and workflows
-          # write on this repository) can; without it such a release stops at the push for a person.
-          token: ${{ secrets.WORKFLOW_PUSH_TOKEN || github.token }}
+          path: ${{ runner.temp }}/robot-memory
+          key: android-robot-failed-${{ steps.plan.outputs.fingerprint }}
+      # A failure that may pass on its own (a network error, a flaky test) is a strike first, remembered as failed only
+      # the second time.
+      - name: Did a run with the same inputs fail once already?
+        id: strike
+        if: steps.plan.outputs.go == 'true' && steps.memory.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/robot-strike
+          key: android-robot-strike-${{ steps.plan.outputs.fingerprint }}
+          lookup-only: true
+
+      - name: Go, or stop as the last run with these inputs did
+        id: decide
+        if: steps.plan.outputs.go == 'true'
+        env:
+          HIT: ${{ steps.memory.outputs.cache-hit }}
+          FINGERPRINT: ${{ steps.plan.outputs.fingerprint }}
+          MEMORY: ${{ runner.temp }}/robot-memory/failed.md
+        run: |
+          if [ "$HIT" = true ]; then
+            {
+              echo "## Nothing changed since the last failed run: not run again"
+              echo
+              echo "Inputs $FINGERPRINT (desktop, upstream, main, the queue, EmissaryRecomp: see the first step's log)."
+              echo
+              cat "$MEMORY" 2>/dev/null || echo "- (the failed run's note is missing)"
+              echo
+              echo "A push to main, the queue branch or EmissaryRecomp makes the next run try again; or Run workflow with"
+              echo "**force**."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::inputs $FINGERPRINT already failed: $(head -1 "$MEMORY" 2>/dev/null)"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Merge the desktop release, take EmissaryRecomp, set android.lock
         id: update
-        if: steps.plan.outputs.go == 'true'
+        if: steps.decide.outputs.run == 'true'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
-          UPSTREAM_REF: release
+          # The release's commit as fingerprint.sh found it ("unknown": update.sh looks again and reports why not).
+          UPSTREAM_REF: ${{ steps.plan.outputs.upstream_sha != 'unknown' && steps.plan.outputs.upstream_sha || 'release' }}
+          UPSTREAM_WHY: ${{ steps.plan.outputs.upstream_why }}
           EMISSARY_REPO_PUSH_TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN }}
           REPORT: ${{ runner.temp }}/report.md
         run: |
@@ -130,35 +190,22 @@ jobs:
           code=$?
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          # How long phones have waited so far (.github/auto-update/desktop-age.sh: nothing if the feed has no date).
+          age=$(bash "$RUNNER_TEMP/robot/desktop-age.sh" "$DESKTOP")
+          [ -z "$age" ] || echo "- $age" >> "$REPORT"
           [ "$code" = 0 ] || echo "- **stopped: needs a person** (update.sh exit $code)" >> "$REPORT"
+          # Red when it stopped, so the run's page shows the step that did (the steps after it read `code`).
+          exit "$code"
 
-      # The desktop's merge must leave the Android app's own files alone: the build and release workflows and scripts
-      # (they run with the release key and the game's code), the app's bridge to the page and the lock. A change there
-      # from upstream is a person's to look at, not the robot's to build and release.
+      # The desktop's merge must leave the Android app's own files alone (.github/auto-update/guard.sh): the build and
+      # release workflows and scripts, the app's bridge to the page and the lock are a person's to look at.
       - name: Check the desktop's merge leaves the Android app's own files alone
         id: guard
-        if: steps.plan.outputs.go == 'true' && steps.update.outputs.code == '0'
+        if: steps.decide.outputs.run == 'true' && steps.update.outputs.code == '0'
         env:
           UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
           REPORT: ${{ runner.temp }}/report.md
-        run: |
-          base=$(git merge-base origin/main "$UPSTREAM_SHA")
-          touched=$(git diff --name-only "$base" "$UPSTREAM_SHA" -- \
-            '.github/workflows/android*' '.github/auto-update/' '.github/scripts/android*' '.github/android-changelog/' \
-            android.lock 'launcher/src/android/' 'launcher/.erb/configs/webpack.config.android.ts' \
-            'launcher/tsconfig.android.json' | head -40)
-          if [ -n "$touched" ]; then
-            {
-              echo "- **stopped: the desktop's release changes the Android app's own files** (a person checks them):"
-              echo '```'
-              echo "$touched"
-              echo '```'
-            } >> "$REPORT"
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
-          echo "- the desktop's merge leaves the Android app's own files alone" >> "$REPORT"
-          echo "ok=true" >> "$GITHUB_OUTPUT"
+        run: bash "$RUNNER_TEMP/robot/guard.sh"
 
       # The Android changes devs queued for this release, and the release's changelog (.github/auto-update/queue.sh).
       # Whatever goes wrong here leaves the queue out: the desktop update still goes out.
@@ -171,7 +218,8 @@ jobs:
           REPORT: ${{ runner.temp }}/report.md
         run: |
           pre=$(git rev-parse HEAD)
-          export BASE=$(git rev-parse origin/main)
+          BASE=$(git rev-parse origin/main)
+          export BASE
           [ -n "$QUEUE" ] || QUEUE=none
           export QUEUE
           if ! bash .github/auto-update/queue.sh; then
@@ -181,56 +229,26 @@ jobs:
             echo "::warning::queue.sh failed; the queued Android changes and the changelog are left out"
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.guard.outputs.ok == 'true'
         with:
           node-version: '24'
 
+      # .github/auto-update/check-launcher.sh: the Android bundle's type check (each error with the upstream commits
+      # that likely caused it; main's own errors apart), then the launcher's tests. Before the 50-minute build.
       - name: Type-check and test the launcher (the Android bundle as it is built)
         id: types
         if: steps.guard.outputs.ok == 'true'
-        working-directory: launcher
         env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
           REPORT: ${{ runner.temp }}/report.md
+          UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
         run: |
-          npm ci --no-audit --no-fund --ignore-scripts > /dev/null
-          ok=true
-          # The page and the phone's backend as webpack.config.android.ts bundles them (ANDROID.md): an upstream API the
-          # Android code implements changed (an endpoint's type, a setting) shows here, before the 35-minute build.
-          errors=$(npx tsc -p tsconfig.android.json --noEmit --pretty false 2>&1 | grep -E "error TS" || true)
-          if [ -n "$errors" ]; then
-            {
-              echo "- **launcher: type errors in the Android bundle** (an upstream API it uses changed):"
-              echo '```'
-              echo "$errors" | head -40
-              echo '```'
-            } >> "$REPORT"
-            echo "$errors"
-            ok=false
-          else
-            echo "- launcher: type-checked (tsconfig.android.json)" >> "$REPORT"
+          bash "$RUNNER_TEMP/robot/check-launcher.sh"
+          # check-launcher.sh always exits 0 so its outputs are written; the step is red when it found a problem.
+          if grep -qx 'ok=false' "$GITHUB_OUTPUT"; then
+            echo "::error::the launcher's checks failed (type errors or tests): see the report in the run's summary"
+            exit 1
           fi
-          # The tests read what the desktop's page build leaves (.erb/scripts/check-build-exists.ts): its translation
-          # files and renderer.js. The desktop page itself can't be built here (its rank badges need a secret), so the
-          # translations are made, renderer.js is a marker, and the badges are fetch_badges.sh's blank placeholders
-          # (CI unset: in CI it refuses to make them, so a release never ships them; this checkout is never released).
-          (cd .. && env -u CI bash tools/rank-badges/fetch_badges.sh > /dev/null)
-          npm run i18n:convert > /dev/null
-          touch release/app/dist/renderer/renderer.js
-          if ! npx vitest run --reporter=dot > "$RUNNER_TEMP/vitest.txt" 2>&1; then
-            {
-              echo "- **launcher: tests failed:**"
-              echo '```'
-              grep -E "FAIL|Tests " "$RUNNER_TEMP/vitest.txt" | head -30
-              echo '```'
-            } >> "$REPORT"
-            tail -60 "$RUNNER_TEMP/vitest.txt"
-            ok=false
-          else
-            echo "- launcher: $(grep -E "^ +Tests " "$RUNNER_TEMP/vitest.txt" | tr -s ' ' | head -1)" >> "$REPORT"
-          fi
-          echo "ok=$ok" >> "$GITHUB_OUTPUT"
 
       - name: Push EmissaryRecomp's merge
         if: steps.types.outputs.ok == 'true' && steps.update.outputs.emissary_merged == 'true'
@@ -244,6 +262,7 @@ jobs:
           echo "- EmissaryRecomp's merge pushed to $repo auto/android-$DESKTOP" >> "$REPORT"
 
       - name: Push auto/android-<version> and build it as a prerelease
+        id: push
         if: steps.types.outputs.ok == 'true'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
@@ -271,28 +290,111 @@ jobs:
             echo "  **Android promote** after trying it on a phone)."
           } >> "$REPORT"
 
-      - name: Report
-        if: always() && steps.plan.outputs.go == 'true'
+      # A run that didn't get to its build is remembered by its inputs' fingerprint, so the runs after it with the same
+      # inputs stop at once (the memory step above). What fails the same way every time (a conflict, the Android files
+      # guard, type errors) is remembered at once; anything else (a flaky test, the network) the second time.
+      - name: Remember the failure
+        id: remember
+        if: always() && steps.decide.outputs.run == 'true' && steps.push.outcome != 'success'
+        env:
+          CODE: ${{ steps.update.outputs.code }}
+          GUARD: ${{ steps.guard.outputs.ok }}
+          TYPES: ${{ steps.types.outputs.types_ok }}
+          STRUCK: ${{ steps.strike.outputs.cache-hit }}
+          FINGERPRINT: ${{ steps.plan.outputs.fingerprint }}
+          REPORT: ${{ runner.temp }}/report.md
+          MEMORY: ${{ runner.temp }}/robot-memory
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          why=$(grep -E '^- \*\*' "$REPORT" 2>/dev/null | head -3 | sed -E 's/\*\*//g; s/^- //' | tr '\n' ' ' | cut -c1-400)
+          if [ "$CODE" = 2 ] || [ "$CODE" = 3 ] || [ "$GUARD" = false ] || [ "$TYPES" = false ]; then
+            kind=failed
+          elif [ "$STRUCK" = true ]; then
+            kind=failed
+            why="failed twice with these inputs: ${why:-see the run}"
+          else
+            kind=strike
+          fi
+          mkdir -p "$MEMORY"
+          {
+            echo "- failed: $RUN ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            echo "- why: ${why:-see the run}"
+          } > "$MEMORY/failed.md"
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          if [ "$kind" = failed ]; then
+            echo "- **remembered:** the runs after this one with the same inputs ($FINGERPRINT) stop at once, until main," \
+              "the queue or EmissaryRecomp moves (or Run workflow with force)" >> "$REPORT"
+          else
+            echo "- this may pass on its own: the next run tries once more with the same inputs ($FINGERPRINT)" >> "$REPORT"
+          fi
+      - name: Save the failure
+        if: always() && steps.remember.outputs.kind == 'failed'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/robot-memory
+          key: android-robot-failed-${{ steps.plan.outputs.fingerprint }}
+      - name: Save the strike
+        if: always() && steps.remember.outputs.kind == 'strike'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/robot-memory
+          key: android-robot-strike-${{ steps.plan.outputs.fingerprint }}
+
+      # Once per failure: the runs after this one with the same inputs stop before they get here (the memory step).
+      # .github/auto-update/notify.sh: the webhook, ntfy and/or the issue, whichever are set.
+      - name: Tell a person
+        if: always() && steps.remember.outputs.kind == 'failed'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
-          OK: ${{ steps.types.outputs.ok == 'true' }}
+          REPORT: ${{ runner.temp }}/report.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
+          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
+          ISSUE_TITLE: Android ${{ steps.plan.outputs.desktop }} needs a person
+          TOLD: ${{ runner.temp }}/robot-told
+        run: |
+          bash "$RUNNER_TEMP/robot/notify.sh" needs "Android $DESKTOP needs a person" "$REPORT" "$RUN"
+          mkdir -p "$TOLD" && echo "$RUN" > "$TOLD/run"
+      # That a person was told about this version, so the run that gets it building says so too ("fixed" below).
+      - name: Remember a person was told
+        if: always() && steps.remember.outputs.kind == 'failed'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/robot-told
+          key: android-robot-told-${{ steps.plan.outputs.desktop }}
+      - name: Was a person told about this version?
+        id: told
+        if: always() && steps.push.outcome == 'success'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/robot-told
+          key: android-robot-told-${{ steps.plan.outputs.desktop }}
+          lookup-only: true
+      - name: Tell them it builds now
+        if: always() && steps.told.outputs.cache-hit == 'true'
+        continue-on-error: true
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          REPORT: ${{ runner.temp }}/report.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
+          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
+          ISSUE_TITLE: Android ${{ steps.plan.outputs.desktop }} needs a person
+        run: |
+          bash "$RUNNER_TEMP/robot/notify.sh" fixed "Android $DESKTOP: merged and building" "$REPORT" "$RUN"
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=android-robot-told-$DESKTOP" --silent || true
+
+      - name: Report
+        if: always() && steps.decide.outputs.run == 'true'
+        env:
+          OK: ${{ steps.push.outcome == 'success' }}
           REPORT: ${{ runner.temp }}/report.md
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -f "$REPORT" ] || echo "- the run stopped before its report: see $RUN" > "$REPORT"
           echo "- run: $RUN" >> "$REPORT"
           cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
-          title="Android $DESKTOP needs a person"
-          # Issues are off in this repository: the run's red mark and its summary are then the "needs a person" note.
-          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != true ]; then
-            [ "$OK" = true ]; exit
-          fi
-          issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number -q '.[0].number // ""')
-          if [ "$OK" = true ]; then
-            [ -z "$issue" ] || gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Merged and building: $RUN"
-          elif [ -n "$issue" ]; then
-            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$REPORT"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$REPORT"
-          fi
           [ "$OK" = true ]

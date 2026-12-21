@@ -83,7 +83,7 @@ jobs:
       emissary_commit: ${{ steps.version.outputs.emissary_commit }}
       published: ${{ steps.version.outputs.published }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - id: version
@@ -142,14 +142,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: client
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/ci-cache/toolchains
           key: gamecode-toolchain-${{ hashFiles('client/tools/gamecode/setup_toolchain.py') }}
@@ -168,7 +168,7 @@ jobs:
           python3 tools/gamecode/setup_toolchain.py
           sh game-code/build.sh
           ls -l game-code/PPOnline/PPOnline.rel
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Stamp version ${{ needs.check.outputs.app_version }}
@@ -193,13 +193,13 @@ jobs:
           npm run build:android
           test -f release/android/index.html
           echo "launcher: $(git rev-parse HEAD)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: launcher-android
           path: client/launcher/release/android/
           retention-days: 3
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: plugins
           path: client/launcher/release/plugins/
@@ -218,15 +218,15 @@ jobs:
     env:
       TAG: ${{ needs.check.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ needs.check.outputs.emissary_repo }}
           ref: ${{ needs.check.outputs.emissary_commit }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '17'
@@ -267,7 +267,7 @@ jobs:
       - name: Restore the build cache
         id: cache
         if: vars.EMISSARY_BUILD_CACHE != 'off'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
           key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
@@ -281,7 +281,7 @@ jobs:
           rm -f "$RUNNER_TEMP/cache/build-android-arm64.tar.gz.gpg"
 
       - name: Windows toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             toolchain
@@ -290,7 +290,7 @@ jobs:
 
       # This repository: the core EmissaryRecomp links in, and Dolphin, with Dolphin's submodules but the Windows-only
       # ones (Qt, FFmpeg's binaries, WIL); stamped with appVersion as the launcher job's.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.check.outputs.sha }}
           path: brawlonline
@@ -312,11 +312,54 @@ jobs:
           "y`n" * 20 | & $sdkmanager --install "ndk;$env:NDK_VERSION" 'ndk;30.0.15729638' 'platforms;android-35' 'platforms;android-37.0' 'build-tools;35.0.0' 'build-tools;37.0.0' 'cmake;3.31.6' | Select-Object -Last 3
           if (-not (Test-Path (Join-Path $env:ANDROID_HOME "ndk\$env:NDK_VERSION\build\cmake\android.toolchain.cmake"))) { throw 'NDK not installed' }
 
-      - uses: actions/download-artifact@v4
+      # A compiler cache for Dolphin's native code (library.gradle.kts reads DOLPHIN_CCACHE): Gradle compiled all of
+      # Dolphin in every run (about 18 minutes of the APK job), its .cxx folder being new each time. Dolphin only:
+      # its sources are public, while the game's code is cached encrypted (the build cache above). Like that cache,
+      # only main saves it and every branch starts from main's. Variable ANDROID_CCACHE=off: without.
+      - name: Restore Dolphin's compiler cache
+        id: ccache
+        if: vars.ANDROID_CCACHE != 'off'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: dolphin-ccache-${{ steps.image.outputs.id }}-${{ github.run_id }}
+          restore-keys: dolphin-ccache-${{ steps.image.outputs.id }}-
+      - name: ccache
+        if: vars.ANDROID_CCACHE != 'off'
+        continue-on-error: true
+        env:
+          # ccache 4.14.4's Windows build (github.com/ccache/ccache releases), by its SHA-256.
+          CCACHE_URL: https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip
+          CCACHE_SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/ccache.zip" "$CCACHE_URL"
+          echo "$CCACHE_SHA256  $RUNNER_TEMP/ccache.zip" | sha256sum -c -
+          # Git Bash on the Windows runner has no unzip: 7-Zip (on the runner image), else PowerShell's Expand-Archive.
+          7z x -y -o"$RUNNER_TEMP/ccache-bin" "$RUNNER_TEMP/ccache.zip" > /dev/null ||
+            powershell -NoProfile -Command \
+              "Expand-Archive -Force -LiteralPath '$(cygpath -w "$RUNNER_TEMP/ccache.zip")' -DestinationPath '$(cygpath -w "$RUNNER_TEMP/ccache-bin")'"
+          exe=$(find "$RUNNER_TEMP/ccache-bin" -name ccache.exe | head -1)
+          [ -n "$exe" ] || { echo "::warning::no ccache.exe in the download: Dolphin compiles without a cache"; exit 0; }
+          mkdir -p "$RUNNER_TEMP/ccache"
+          {
+            echo "DOLPHIN_CCACHE=$(cygpath -w "$exe")"
+            echo "CCACHE_DIR=$(cygpath -w "$RUNNER_TEMP/ccache")"
+            # Paths under the workspace hashed as relative ones, and not the folder compiled in: Gradle's .cxx
+            # folder is named by a hash of the CMake arguments, which hold the version.
+            echo "CCACHE_BASEDIR=$(cygpath -w "$GITHUB_WORKSPACE")"
+            echo "CCACHE_NOHASHDIR=1"
+            # The NDK by its version, not its files' dates (an NDK sdkmanager installs again is the same compiler).
+            echo "CCACHE_COMPILERCHECK=%compiler% --version"
+            echo "CCACHE_MAXSIZE=3G"
+          } >> "$GITHUB_ENV"
+          "$exe" --zero-stats >/dev/null
+          echo "ccache: $("$exe" --version | head -1), $(du -sh "$RUNNER_TEMP/ccache" | cut -f1) restored"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: launcher-android
           path: ${{ runner.temp }}/launcher-android
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: plugins
           path: ${{ runner.temp }}/plugins
@@ -382,11 +425,18 @@ jobs:
           Get-ChildItem out | Format-Table Name, Length
       - name: Build logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-logs
           path: build/logs/
           retention-days: 7
+
+      - name: Dolphin's compiler cache, how it did
+        if: always() && env.DOLPHIN_CCACHE != ''
+        continue-on-error: true
+        run: |
+          "$(cygpath -u "$DOLPHIN_CCACHE")" --show-stats | tee "$RUNNER_TEMP/ccache-stats.txt"
+          { echo "### Dolphin's compiler cache"; echo '```'; cat "$RUNNER_TEMP/ccache-stats.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the game's code and the key
         if: always()
@@ -406,12 +456,19 @@ jobs:
       - name: Upload the build cache
         if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
           key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
+      - name: Save Dolphin's compiler cache
+        if: success() && env.DOLPHIN_CCACHE != '' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: dolphin-ccache-${{ steps.image.outputs.id }}-${{ github.run_id }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: apk
           path: |
@@ -440,7 +497,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: apk
           path: new
@@ -506,7 +563,7 @@ jobs:
           exit $fail
           SH
       - name: Start it in an emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -515,7 +572,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: bash smoke.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: smoke-logcat
@@ -530,7 +587,7 @@ jobs:
       contents: write  # gh release create
       actions: write   # starts Android promote for a robot build (ANDROID_AUTO_RELEASE)
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: apk
           path: out
@@ -587,3 +644,39 @@ jobs:
         run: |
           gh workflow run android-promote.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
           echo "- $TAG passed its build and start test: Android promote started to release it to every phone" >> "$GITHUB_STEP_SUMMARY"
+
+  # A robot build (auto/android-<version>, review/android-<version>: android-auto-release.yml) that failed to build,
+  # failed its emulator start test or to publish: phones stay on the release before, and the robot doesn't start that
+  # version again (its branch is there). Tell a person (.github/auto-update/notify.sh), once: the run is the robot's.
+  notify:
+    needs: [check, launcher, apk, smoke, publish]
+    if: >-
+      failure() && github.event_name == 'workflow_dispatch' &&
+      (startsWith(github.ref_name, 'auto/android-') || startsWith(github.ref_name, 'review/android-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/auto-update
+          persist-credentials: false
+      - name: Tell a person
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.app_version }}
+          RESULTS: >-
+            check ${{ needs.check.result }}, launcher ${{ needs.launcher.result }}, APK ${{ needs.apk.result }},
+            emulator start test ${{ needs.smoke.result }}, publish ${{ needs.publish.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
+          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
+          ISSUE_TITLE: Android ${{ needs.check.outputs.app_version }} needs a person
+        run: |
+          {
+            echo "- **the robot's build of ${TAG:-$GITHUB_REF_NAME} failed:** $RESULTS"
+            echo "- branch $GITHUB_REF_NAME ($(git rev-parse --short HEAD)); the emulator's logcat is the run's smoke-logcat artifact"
+            echo "- fix it on main or in the branch, then Actions > Android > Run workflow on the branch with Publish and"
+            echo "  Prerelease (or delete the branch: the robot then starts that version again)"
+          } > "$RUNNER_TEMP/body.md"
+          bash .github/auto-update/notify.sh needs "Android ${VERSION:-$GITHUB_REF_NAME}: the robot's build failed" "$RUNNER_TEMP/body.md" "$RUN"

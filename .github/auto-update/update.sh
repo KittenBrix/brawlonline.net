@@ -20,7 +20,8 @@
 #     EMISSARY_UPSTREAM=kalomaze/EmissaryRecomp .github/auto-update/update.sh
 #
 # UPSTREAM_REF, EMISSARY_REF and EMISSARY_UPSTREAM_REF (a branch or a commit; default main, master, master) pin what is
-# merged: to replay an earlier update as a test. UPSTREAM_REF=release: DESKTOP's own commit. RERERE_TRAIN (default 15):
+# merged: to replay an earlier update as a test. UPSTREAM_REF=release: DESKTOP's own commit (or that commit, looked up
+# already, with UPSTREAM_WHY: release-commit.sh's note on it for the report). RERERE_TRAIN (default 15):
 # how many recent merges rerere learns from; RERERE_FROM: other branches whose merges it learns from too.
 set -euo pipefail
 : "${DESKTOP:?desktop version}" "${UPSTREAM_REPO:?}" "${EMISSARY_REPO:?}" "${EMISSARY_UPSTREAM:?}"
@@ -51,6 +52,9 @@ if [ "$UPSTREAM_REF" = release ]; then
     exit 4
   fi
   echo "- Brawl Online: $(tr '\n' ' ' <"$report.why")" >>"$report"
+elif [ -n "${UPSTREAM_WHY:-}" ]; then
+  # The release's commit looked up before (android-auto-release.yml: fingerprint.sh), passed as UPSTREAM_REF.
+  echo "- Brawl Online: $UPSTREAM_WHY" >>"$report"
 fi
 rm -f "$report.why"
 git fetch -q upstream "$UPSTREAM_REF"
@@ -72,6 +76,7 @@ if [ -n "$merges" ]; then
   bash "$here/rerere-train.sh" $merges 2>/dev/null | tail -1 | sed 's/^/- /' >>"$report"
 fi
 behind=$(git rev-list --count HEAD.."$up")
+main_before=$(git rev-parse HEAD)
 # The merge again, each of FILES (the conflicting ones) as the desktop has it.
 ui_fallback() {
   local up=$1 files=$2 msg=$3 f
@@ -106,6 +111,23 @@ else
     if [ "${UI_FALLBACK:-1}" != 0 ] && [ -z "$outside" ] && ui_fallback "$up" "$files" "$msg"; then
       echo "- **Brawl Online: merged with the desktop's own version of:** $files" >>"$report"
       echo "  The phone layout there needs a person to put it back (the merge before this one shows how); the build goes on as a prerelease." >>"$report"
+      # What was left out, file by file: the fork's own edits of each (the merge base to the fork's side, which
+      # main still has), so the person puts back exactly that.
+      fork_base=$(git merge-base HEAD^1 "$up")
+      max=${UI_FALLBACK_DIFF_LINES:-80}
+      for f in $files; do
+        n=$(git diff --numstat "$fork_base" HEAD^1 -- "$f" | awk '{print $1 + $2}')
+        hunks=$(git diff "$fork_base" HEAD^1 -- "$f" | sed -n '/^@@/,$p')
+        {
+          echo "  <details><summary>$f: the phone's edits left out (${n:-0} lines; git diff ${fork_base::9} ${main_before::9} -- $f)</summary>"
+          echo
+          echo '  ```diff'
+          head -"$max" <<<"$hunks" | sed 's/^/  /'
+          [ "$(wc -l <<<"$hunks")" -le "$max" ] || echo "  ... (the rest: the command above)"
+          echo '  ```'
+          echo "  </details>"
+        } >>"$report"
+      done
       echo "::warning::conflicts in the launcher's pages, the desktop's side taken (phone layout to put back): $files"
       echo "ui_fallback=$files" >>"$out"
     else
