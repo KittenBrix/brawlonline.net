@@ -83,7 +83,7 @@ const MessageRow = ({ conversation, onOpen }: { conversation: Conversation; onOp
 };
 
 /** The bell in the sidebar on a phone: a badge with the rows' count, a tap opens the menu. */
-export const NotificationsBell = ({ placement }: { placement?: "right" }) => {
+export const NotificationsBell = ({ placement }: { placement?: "right" | "top" }) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [on, setOn] = useState(androidAlertsOn);
   const [, setSounds] = useNotificationSounds();

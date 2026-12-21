@@ -18,10 +18,13 @@ public func ppoIosEngineStart(_ scene: UnsafeMutableRawPointer, _ touch: Bool,
     if EmissaryBridge_IsRunning() || onExit != nil { return false }
     let windowScene = Unmanaged<UIWindowScene>.fromOpaque(scene).takeUnretainedValue()
     onExit = exit
+    // The game reads the controllers itself from here (EmissaryBridge_Start ends the menus' input too).
+    pauseMenuInput()
     guard EmissaryBridge_Start(scene, { code in
         DispatchQueue.main.async { ppoIosEngineExited(Int32(code)) }
     }) else {
         onExit = nil
+        resumeMenuInput()
         return false
     }
     // A replay or a spectated game (no `touch`): the overlay's Menu button only, to open the game's menu and quit.
@@ -64,4 +67,68 @@ private func ppoIosEngineExited(_ code: Int32) {
     let exit = onExit
     onExit = nil
     exit?(code)
+    resumeMenuInput()
 }
+
+// MARK: - The launcher's controller mode
+
+/// The controllers for the launcher's menus while no game runs, read by EmissaryRecomp itself (aurora's PADRead:
+/// the GameCube adapter, every pad SDL knows, the player's mappings) and handed to Rust (app/src/mobile/menu_input.rs)
+/// whenever they change, as the page's `ppo-gamecube-adapter` event's JSON.
+private var menuInputChanged: (@convention(c) (UnsafePointer<CChar>) -> Void)?
+private var menuInputTimer: Timer?
+private var menuInputLast = ""
+private var menuInputSentAt = Date.distantPast
+
+/// The engine's user folder (point_engine_data's link, app/src/mobile/emissary.rs): the mappings the player saved.
+private let engineUserFolder = NSHomeDirectory() + "/Library/Application Support/WiiCompiled"
+
+@_cdecl("ppo_ios_menu_input_start")
+public func ppoIosMenuInputStart(_ onChange: @escaping @convention(c) (UnsafePointer<CChar>) -> Void) {
+    DispatchQueue.main.async {
+        menuInputChanged = onChange
+        resumeMenuInput()
+    }
+}
+
+@_cdecl("ppo_ios_menu_input_stop")
+public func ppoIosMenuInputStop() {
+    DispatchQueue.main.async {
+        pauseMenuInput()
+        menuInputChanged = nil
+    }
+}
+
+/// On (the launcher shows, no game runs), polled at the page's frame rate.
+private func resumeMenuInput() {
+    guard menuInputChanged != nil, menuInputTimer == nil, onExit == nil, !EmissaryBridge_IsRunning() else { return }
+    EmissaryBridge_MenuInputBegin(engineUserFolder)
+    let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { _ in readMenuInput() }
+    RunLoop.main.add(timer, forMode: .common)  // also while the page scrolls
+    menuInputTimer = timer
+}
+
+/// Off (a game starts): SDL's input is the game's. The page hears no controller until the game is over.
+private func pauseMenuInput() {
+    guard let timer = menuInputTimer else { return }
+    timer.invalidate()
+    menuInputTimer = nil
+    EmissaryBridge_MenuInputEnd()
+    send(#"{"ports":[],"connected":false,"kind":"standard","source":"emissary"}"#)
+}
+
+private func readMenuInput() {
+    var buffer = [CChar](repeating: 0, count: 2048)
+    guard EmissaryBridge_MenuInputRead(&buffer, Int32(buffer.count)) > 0 else { return }
+    send(String(cString: buffer))
+}
+
+/// Each change, and the same state again every second: a page that loads (or reloads) later hears it too.
+private func send(_ json: String) {
+    guard let changed = menuInputChanged,
+          json != menuInputLast || Date().timeIntervalSince(menuInputSentAt) >= 1 else { return }
+    menuInputLast = json
+    menuInputSentAt = Date()
+    json.withCString { changed($0) }
+}
+

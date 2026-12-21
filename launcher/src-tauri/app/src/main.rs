@@ -15,6 +15,12 @@ mod dialog;
 mod dropped_files;
 mod env;
 mod file_drag;
+#[cfg(desktop)]
+mod gamecube_adapter;
+/// iOS: the controllers through EmissaryRecomp's own input (the adapter included), not USB.
+#[cfg(mobile)]
+#[path = "mobile/menu_input.rs"]
+mod gamecube_adapter;
 mod host;
 mod install_modules;
 mod interface_zoom;
