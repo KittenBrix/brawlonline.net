@@ -5,6 +5,7 @@ package org.dolphinemu.dolphinemu.features.settings.ui
 import android.os.Bundle
 import android.text.TextUtils
 import androidx.appcompat.app.AppCompatActivity
+import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
 import org.dolphinemu.dolphinemu.features.settings.model.Settings
 import org.dolphinemu.dolphinemu.utils.AfterDirectoryInitializationRunner
 import org.dolphinemu.dolphinemu.utils.Log
@@ -57,8 +58,27 @@ class SettingsActivityPresenter(
                 settings!!.loadSettings(isWii)
             }
         }
-        activityView.showSettingsFragment(menuTag!!, null, false, gameId!!)
+        showFirstMenu()
         activityView.onSettingsFileLoaded(settings!!)
+    }
+
+    // Brawl Online: a GameCube port's page opened directly (the launcher's Configure button) gets the
+    // port's controller type, as onMenuTagAction gives it from the list of ports; without it the page
+    // is empty. A disabled port has no page: the list of ports instead.
+    private fun showFirstMenu() {
+        val tag = menuTag!!
+        if (!tag.isGCPadMenu) {
+            activityView.showSettingsFragment(tag, null, false, gameId!!)
+            return
+        }
+        val type = IntSetting.getSettingForSIDevice(tag.subType).int
+        if (type == 0) {
+            activityView.showSettingsFragment(MenuTag.GCPAD_TYPE, null, false, gameId!!)
+            return
+        }
+        val bundle = Bundle()
+        bundle.putInt(SettingsFragmentPresenter.ARG_CONTROLLER_TYPE, type)
+        activityView.showSettingsFragment(tag, bundle, false, gameId!!)
     }
 
     private fun prepareDolphinDirectoriesIfNeeded() {
