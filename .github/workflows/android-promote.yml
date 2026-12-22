@@ -60,6 +60,10 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          # Main's move and the next queue branch are pushed with this checkout's token. A release whose commit changes
+          # a workflow (the desktop's client.yml in 0.2.64, the robot's own files) can't be pushed with the run's own
+          # token, which may not touch workflows: WORKFLOW_PUSH_TOKEN can, as in android-auto-release.yml.
+          token: ${{ secrets.WORKFLOW_PUSH_TOKEN || github.token }}
 
       - name: Main moves to the release's commit
         env:
