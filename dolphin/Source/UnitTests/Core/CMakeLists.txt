@@ -67,6 +67,9 @@ target_include_directories(OnlineSecurityTest PRIVATE
 )
 target_compile_definitions(OnlineSecurityTest PRIVATE GEKKONET_STATIC GEKKONET_NO_ASIO)
 
+# How much a link's round trip swings and the delay picked for it (Android, Rollback/LinkSwing.h).
+add_dolphin_test(LinkSwingTest Rollback/LinkSwingTest.cpp)
+
 # Input suggestions in GekkoNet's input buffer (Core/Rollback/InputSuggest).
 add_dolphin_test(InputSuggestTest Rollback/InputSuggestTest.cpp)
 target_include_directories(InputSuggestTest PRIVATE

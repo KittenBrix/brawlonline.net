@@ -34,6 +34,7 @@ add_library(brawl_online_core STATIC
   include/BrawlOnline/Online/User.h
   include/BrawlOnline/Rollback/GameplayRollback.h
   include/BrawlOnline/Rollback/GameplaySession.h
+  include/BrawlOnline/Rollback/LinkSwing.h
   include/BrawlOnline/Rollback/LoopWatch.h
   include/BrawlOnline/Rollback/PeerData.h
   include/BrawlOnline/Rollback/ReplayFile.h
