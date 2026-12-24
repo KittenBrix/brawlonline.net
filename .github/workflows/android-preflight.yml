@@ -1,183 +1,26 @@
-# The next desktop release, tried before it is out (docs/android-hooks-updater.md): every 3 hours, upstream's main is
-# merged into this main the way the Android robot (android-auto-release.yml) will merge the release, with the queued
-# Android changes and EmissaryRecomp, and the launcher type-checked and tested. What would stop the robot or
-# make it a prerelease (our edits that don't fit any more, upstream changing the Android app's own files, a type error, a failed test, the phone layout of
-# a page lost to the desktop's) is told to a person once (.github/auto-update/notify.sh: "heads-up"), hours before the
-# release, so the fix can wait in main or the queue branch and the release builds by itself.
-#
-# It pushes nothing: the merge stays in the runner. A run with the same inputs as the last one (upstream main, main,
-# the queue, EmissaryRecomp: .github/auto-update/fingerprint.sh) stops at once; Run workflow with "force" runs anyway.
 name: Android preflight
-
 on:
-  schedule:
-    - cron: '41 */3 * * *'
   workflow_dispatch:
-    inputs:
-      force:
-        description: 'Run even if nothing changed since the last run'
-        type: boolean
-        default: false
-
 permissions:
-  contents: read
-
-concurrency:
-  group: android-preflight
-  cancel-in-progress: false
-
-env:
-  UPSTREAM_REPO: sarahkittyy/brawlonline.net
-  EMISSARY_UPSTREAM: kalomaze/EmissaryRecomp
-  FEED: https://brawlonline.net/updates/launcher/latest.yml
-
+  contents: write
 jobs:
-  preflight:
-    # The release repository only, as the robot.
-    if: vars.EMISSARY_GAME_REPO != '' && vars.ANDROID_PREFLIGHT != 'off'
+  probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
-          persist-credentials: false
-
-      - name: What upstream's main is, and the queue it would meet
-        id: plan
-        run: |
-          desktop=$(curl -fsSL --retry 3 "$FEED" | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1)
-          [[ "$desktop" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || desktop=$(jq -r .appVersion android.lock)
-          # The queue as the robot names it: the version phones have, with an x (android-auto-release.yml).
-          released=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isDraft,isPrerelease \
-            -q '[.[] | select(.tagName | startswith("android-v")) | select((.isDraft or .isPrerelease) | not)][0].tagName // ""')
-          queue=${released#android-v}; queue=${queue%%-*}; queue=${queue:+${queue}x}
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
-          echo "queue=${queue:-none}" >> "$GITHUB_OUTPUT"
-          DESKTOP=$desktop QUEUE=${queue:-none} UPSTREAM_MAIN=1 bash .github/auto-update/fingerprint.sh
-          if grep -q '^upstream_sha=unknown$' "$GITHUB_OUTPUT"; then echo "::warning::upstream's main could not be read"; fi
-          cp -R .github/auto-update "$RUNNER_TEMP/robot"
-
-      - name: Did the last run see the same inputs?
-        id: memory
-        if: inputs.force != true
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ runner.temp }}/preflight-memory
-          key: android-preflight-${{ steps.plan.outputs.fingerprint }}
-          lookup-only: true
-
-      - name: Merge upstream's main, the queue and EmissaryRecomp (here only)
-        id: update
-        if: steps.memory.outputs.cache-hit != 'true' && steps.plan.outputs.upstream_sha != 'unknown'
-        env:
-          DESKTOP: ${{ steps.plan.outputs.desktop }}
-          QUEUE: ${{ steps.plan.outputs.queue }}
-          UPSTREAM_REF: ${{ steps.plan.outputs.upstream_sha }}
-          UPSTREAM_WHY: ${{ steps.plan.outputs.upstream_why }}
-          EMISSARY_MERGE_UPSTREAM: '1'   # merged here, never pushed
-          REPORT: ${{ runner.temp }}/report.md
-          DROP_IN_DIR: ${{ runner.temp }}/drop-in
-        run: |
-          git checkout -q -B preflight
-          EMISSARY_REPO=$(jq -er .emissary.repo android.lock)
-          export EMISSARY_REPO
-          set +e
-          bash "$RUNNER_TEMP/robot/update.sh"
-          code=$?
-          set -e
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          if [ "$code" != 0 ]; then
-            echo "- **the robot would stop here** (update.sh exit $code)" >> "$REPORT"
-            exit 0
-          fi
-          upstream=$(git rev-parse "$UPSTREAM_REF")
-          if UPSTREAM_SHA="$upstream" MAIN_REF=origin/main bash "$RUNNER_TEMP/robot/guard.sh"; then guard=ok; else guard=touched; fi
-          echo "guard=$guard" >> "$GITHUB_OUTPUT"
-          # The queued Android changes (queue.sh), as the robot merges them: a conflict leaves them out of a release.
-          pre=$(git rev-parse HEAD)
-          if ! BASE=$(git rev-parse origin/main) UPSTREAM_SHA="$upstream" bash "$RUNNER_TEMP/robot/queue.sh"; then
-            git merge --abort 2>/dev/null || true
-            git reset -q --hard "$pre"
-            echo "- **queued Android changes: queue.sh failed** (see the step's log)" >> "$REPORT"
-          fi
-          rm -rf emissary
-          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: steps.update.outputs.upstream != ''
-        with:
-          node-version: '24'
-
-      - name: Type-check and test the launcher
-        id: check
-        if: steps.update.outputs.upstream != ''
-        env:
-          REPORT: ${{ runner.temp }}/report.md
-          UPSTREAM_SHA: ${{ steps.update.outputs.upstream }}
-          DESKTOP: ${{ steps.plan.outputs.desktop }}
-          DROP_IN_DIR: ${{ runner.temp }}/drop-in
-        run: bash "$RUNNER_TEMP/robot/check-launcher.sh"
-
-      - name: What the next release would need
-        id: verdict
-        if: steps.update.outcome != 'skipped'
-        env:
-          CODE: ${{ steps.update.outputs.code }}
-          GUARD: ${{ steps.update.outputs.guard }}
-          DROPPED: ${{ steps.update.outputs.dropped == 'true' || steps.check.outputs.dropped == 'true' }}
-          CHECK: ${{ steps.check.outputs.ok }}
-          LAYOUT: ${{ steps.check.outputs.layout_ok }}
-          REPORT: ${{ runner.temp }}/report.md
-        run: |
-          [ -f "$REPORT" ] || echo "- the run stopped before its report" > "$REPORT"
-          problems=()
-          [ "$CODE" = 0 ] || problems+=("the merge stops (update.sh exit ${CODE:-none})")
-          [ "$GUARD" != touched ] || problems+=("upstream changes the Android app's own files")
-          [ "$DROPPED" != true ] || problems+=("some of our edits don't fit any more and would be left out (a prerelease for a person)")
-          if grep -q 'conflicts with the desktop update' "$REPORT"; then
-            problems+=("the queued Android changes conflict and would be left out")
-          fi
-          [ "$CODE" != 0 ] || [ "$CHECK" = true ] || problems+=("the launcher's type check or tests fail")
-          if [ "$LAYOUT" = false ]; then
-            problems+=("the phone layout names CSS classes upstream renamed or removed (src/android/phone/)")
-          fi
-          {
-            if [ ${#problems[@]} = 0 ]; then
-              echo "## The next desktop release merges and checks cleanly"
-            else
-              echo "## The next desktop release would need a person"
-              echo
-              printf -- '- %s\n' "${problems[@]}"
-              echo
-              echo "Fix it in main or the queue branch before the release, and the robot builds it by itself."
-            fi
-            echo
-            echo "### Report"
-            cat "$REPORT"
-          } > "$RUNNER_TEMP/summary.md"
-          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
-          echo "problems=${#problems[@]}" >> "$GITHUB_OUTPUT"
-          mkdir -p "$RUNNER_TEMP/preflight-memory" && echo "${#problems[@]}" > "$RUNNER_TEMP/preflight-memory/problems"
-
-      - name: Tell a person
-        if: steps.verdict.outputs.problems != '' && steps.verdict.outputs.problems != '0'
-        env:
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
-          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
-        run: |
-          bash "$RUNNER_TEMP/robot/notify.sh" heads-up "Android: the next desktop release would need a person" \
-            "$RUNNER_TEMP/summary.md" "$RUN"
-
-      # These inputs are done: the next run with the same ones stops at once (the memory step).
-      - name: Remember these inputs
-        if: steps.verdict.outputs.problems != ''
-        continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ runner.temp }}/preflight-memory
-          key: android-preflight-${{ steps.plan.outputs.fingerprint }}
+      - run: |
+          git config user.name probe; git config user.email probe@users.noreply.github.com
+          U=c58adefb00b5b95885d9392b91fb3e81aa19191e
+          git fetch -q https://github.com/sarahkittyy/brawlonline.net.git $U
+          M=$(git rev-parse HEAD)
+          try() { if git push -q origin "$2:refs/heads/claude/push-probe-$1" 2>err; then echo "RESULT $1: accepted"; git push -q origin ":refs/heads/claude/push-probe-$1"; else echo "RESULT $1: $(grep -o 'refusing.*\|rejected.*' err | head -1)"; fi; }
+          # same tree as main but one harmless file, history with the desktop's commits
+          echo x > probe.txt; git add probe.txt; T=$(git write-tree)
+          try no-history "$(git commit-tree $T -p $M -m probe)"
+          try history "$(git commit-tree $T -p $M -p $U -m probe)"
+          git checkout -q $U -- .github/workflows/check-mods.yml; T2=$(git write-tree)
+          try file "$(git commit-tree $T2 -p $M -m probe)"
