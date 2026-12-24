@@ -1,7 +1,7 @@
 # The next desktop release, tried before it is out (docs/android-hooks-updater.md): every 3 hours, upstream's main is
 # merged into this main the way the Android robot (android-auto-release.yml) will merge the release, with the queued
-# Android changes and EmissaryRecomp, and the launcher type-checked and tested. What would stop the robot (a conflict
-# rerere doesn't know, upstream changing the Android app's own files, a type error, a failed test, the phone layout of
+# Android changes and EmissaryRecomp, and the launcher type-checked and tested. What would stop the robot or
+# make it a prerelease (our edits that don't fit any more, upstream changing the Android app's own files, a type error, a failed test, the phone layout of
 # a page lost to the desktop's) is told to a person once (.github/auto-update/notify.sh: "heads-up"), hours before the
 # release, so the fix can wait in main or the queue branch and the release builds by itself.
 #
@@ -80,6 +80,7 @@ jobs:
           UPSTREAM_WHY: ${{ steps.plan.outputs.upstream_why }}
           EMISSARY_MERGE_UPSTREAM: '1'   # merged here, never pushed
           REPORT: ${{ runner.temp }}/report.md
+          DROP_IN_DIR: ${{ runner.temp }}/drop-in
         run: |
           git checkout -q -B preflight
           EMISSARY_REPO=$(jq -er .emissary.repo android.lock)
@@ -117,6 +118,8 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/report.md
           UPSTREAM_SHA: ${{ steps.update.outputs.upstream }}
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          DROP_IN_DIR: ${{ runner.temp }}/drop-in
         run: bash "$RUNNER_TEMP/robot/check-launcher.sh"
 
       - name: What the next release would need
@@ -125,7 +128,7 @@ jobs:
         env:
           CODE: ${{ steps.update.outputs.code }}
           GUARD: ${{ steps.update.outputs.guard }}
-          UI_FALLBACK: ${{ steps.update.outputs.ui_fallback }}
+          DROPPED: ${{ steps.update.outputs.dropped == 'true' || steps.check.outputs.dropped == 'true' }}
           CHECK: ${{ steps.check.outputs.ok }}
           LAYOUT: ${{ steps.check.outputs.layout_ok }}
           REPORT: ${{ runner.temp }}/report.md
@@ -134,7 +137,7 @@ jobs:
           problems=()
           [ "$CODE" = 0 ] || problems+=("the merge stops (update.sh exit ${CODE:-none})")
           [ "$GUARD" != touched ] || problems+=("upstream changes the Android app's own files")
-          [ -z "$UI_FALLBACK" ] || problems+=("the phone layout of $UI_FALLBACK would be lost (a prerelease for a person)")
+          [ "$DROPPED" != true ] || problems+=("some of our edits don't fit any more and would be left out (a prerelease for a person)")
           if grep -q 'conflicts with the desktop update' "$REPORT"; then
             problems+=("the queued Android changes conflict and would be left out")
           fi

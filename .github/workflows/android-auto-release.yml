@@ -12,13 +12,15 @@
 # android-v* release and no prerelease of that version is waiting:
 #   1. .github/auto-update/update.sh on main: merges the upstream commit the desktop release was built from
 #      (release-commit.sh), with the conflicts people resolved in earlier merges resolved the same way (git rerere,
-#      learned from main's recent merges), takes EmissaryRecomp, sets android.lock.
-#   2. Type-checks the launcher's renderer and Android code: an upstream API the Android code implements changed
-#      (an IPC handler's type, say) shows here, before the 35-minute build.
+#      learned from main's recent merges), takes EmissaryRecomp, sets android.lock. A new conflict doesn't stop it: the
+#      desktop's files are the base and our edits are dropped onto them (drop_in.py), what doesn't fit left out as a
+#      patch in .github/android-left-out/<version>/.
+#   2. Repairs what that broke in the launcher (repair-launcher.sh), type-checks and tests it.
 #   3. Pushes the result as auto/android-<version> and starts android.yml on it with "Publish" and "Prerelease": the
 #      APK built, started on an emulator over the newest release, and published as a prerelease android-v<version>.
-# Anything that needs a person (a conflict rerere doesn't know, a type error, a failed step) stops, and the report goes
-# to a person once (.github/auto-update/notify.sh: secret ANDROID_ROBOT_WEBHOOK, a Discord or Slack webhook; secret
+# A release with edits left out, or with type errors or failed tests its bundle still builds with, is pushed as
+# review/android-<version> instead: built and published the same way, but it stays a prerelease until a person has put
+# the edits back or run Android promote. What can't be built stops. Either way the report goes to a person once (.github/auto-update/notify.sh: secret ANDROID_ROBOT_WEBHOOK, a Discord or Slack webhook; secret
 # ANDROID_ROBOT_NTFY, an ntfy topic for a phone push; the issue "Android <version> needs a person" when issues are on),
 # with a second message when that version builds after all. Nothing here moves main or publishes a release
 # phones take: android-promote.yml does that.
@@ -179,6 +181,7 @@ jobs:
           UPSTREAM_WHY: ${{ steps.plan.outputs.upstream_why }}
           EMISSARY_REPO_PUSH_TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN }}
           REPORT: ${{ runner.temp }}/report.md
+          DROP_IN_DIR: ${{ runner.temp }}/drop-in
         run: |
           git checkout -q -B "auto/android-$DESKTOP"
           EMISSARY_REPO=$(jq -er .emissary.repo android.lock)
@@ -210,6 +213,7 @@ jobs:
       # The Android changes devs queued for this release, and the release's changelog (.github/auto-update/queue.sh).
       # Whatever goes wrong here leaves the queue out: the desktop update still goes out.
       - name: Merge the queued Android changes, write the changelog
+        id: queue
         if: steps.guard.outputs.ok == 'true'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
@@ -222,6 +226,7 @@ jobs:
           export BASE
           [ -n "$QUEUE" ] || QUEUE=none
           export QUEUE
+          echo "sha=$(git rev-parse -q --verify "refs/remotes/origin/$QUEUE^{commit}" || true)" >> "$GITHUB_OUTPUT"
           if ! bash .github/auto-update/queue.sh; then
             git merge --abort 2>/dev/null || true
             git reset -q --hard "$pre"
@@ -234,24 +239,31 @@ jobs:
         with:
           node-version: '24'
 
-      # .github/auto-update/check-launcher.sh: the Android bundle's type check (each error with the upstream commits
+      # .github/auto-update/check-launcher.sh: repairs what the merge broke, then the Android bundle's type check (each error with the upstream commits
       # that likely caused it; main's own errors apart), then the launcher's tests. Before the 50-minute build.
-      - name: Type-check and test the launcher (the Android bundle as it is built)
+      - name: Repair, type-check and test the launcher (the Android bundle as it is built)
         id: types
         if: steps.guard.outputs.ok == 'true'
         env:
           REPORT: ${{ runner.temp }}/report.md
           UPSTREAM_SHA: ${{ steps.update.outputs.upstream_sha }}
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          QUEUE_SHA: ${{ steps.queue.outputs.queue_merged == 'true' && steps.queue.outputs.sha || '' }}
+          DROP_IN_DIR: ${{ runner.temp }}/drop-in
         run: |
           bash "$RUNNER_TEMP/robot/check-launcher.sh"
-          # check-launcher.sh always exits 0 so its outputs are written; the step is red when it found a problem.
-          if grep -qx 'ok=false' "$GITHUB_OUTPUT"; then
-            echo "::error::the launcher's checks failed (type errors or tests): see the report in the run's summary"
+          # check-launcher.sh always exits 0 so its outputs are written. Only a bundle that can't be built stops the
+          # release; type errors or failed tests make it a prerelease for a person (the push step).
+          if grep -qx 'bundle_ok=false' "$GITHUB_OUTPUT"; then
+            echo "::error::the launcher's Android bundle doesn't build: see the report in the run's summary"
             exit 1
+          fi
+          if grep -qx 'ok=false' "$GITHUB_OUTPUT"; then
+            echo "::warning::the launcher's checks failed (type errors or tests): it stays a prerelease; see the report"
           fi
 
       - name: Push EmissaryRecomp's merge
-        if: steps.types.outputs.ok == 'true' && steps.update.outputs.emissary_merged == 'true'
+        if: steps.types.outcome == 'success' && steps.update.outputs.emissary_merged == 'true'
         env:
           TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN }}
           DESKTOP: ${{ steps.plan.outputs.desktop }}
@@ -263,43 +275,45 @@ jobs:
 
       - name: Push auto/android-<version> and build it as a prerelease
         id: push
-        if: steps.types.outputs.ok == 'true'
+        if: steps.types.outcome == 'success'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
-          UI_FALLBACK: ${{ steps.update.outputs.ui_fallback }}
+          # Some of our edits left out (update.sh, repair-launcher.sh), or type errors or failed tests.
+          REVIEW: ${{ steps.update.outputs.dropped == 'true' || steps.types.outputs.dropped == 'true' || steps.types.outputs.ok != 'true' }}
           REPORT: ${{ runner.temp }}/report.md
         run: |
           rm -rf emissary
-          # Merged with the desktop's own version of some pages (update.sh's fallback): their phone layout is missing,
-          # so this build stays a prerelease for a person (android.yml releases only auto/android-* builds by itself).
+          # Not all of the Android app is in it, or a check failed: this build stays a prerelease for a person
+          # (android.yml releases only auto/android-* builds by itself).
           branch="auto/android-$DESKTOP"
-          if [ -n "$UI_FALLBACK" ]; then
-            branch="review/android-$DESKTOP"
-            {
-              echo "- **pushed as $branch: it stays a prerelease** (the phone layout of $UI_FALLBACK to put back,"
-              echo "  then **Android promote**)"
-            } >> "$REPORT"
-          fi
+          [ "$REVIEW" != true ] || branch="review/android-$DESKTOP"
+          echo "review=$REVIEW" >> "$GITHUB_OUTPUT"
           git push -q -f origin "HEAD:refs/heads/$branch"
           gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" \
             -f build=0 -f publish=true -f prerelease=true
           {
             echo "- pushed $branch ($(git rev-parse --short HEAD)); android.yml started on it: build,"
-            echo "  emulator test over the newest release, the prerelease android-v$DESKTOP, then Android promote"
-            echo "  releases it to every phone and moves main (unless ANDROID_AUTO_RELEASE is off: then run"
-            echo "  **Android promote** after trying it on a phone)."
+            if [ "$REVIEW" = true ]; then
+              echo "  emulator test over the newest release, then the prerelease android-v$DESKTOP: **phones don't get it by"
+              echo "  themselves**. Try its APK, then either run **Android promote**, or put back what was left out on"
+              echo "  $branch and run **Android** on it (build 1, Publish, Prerelease) first."
+            else
+              echo "  emulator test over the newest release, the prerelease android-v$DESKTOP, then Android promote"
+              echo "  releases it to every phone and moves main (unless ANDROID_AUTO_RELEASE is off: then run"
+              echo "  **Android promote** after trying it on a phone)."
+            fi
           } >> "$REPORT"
 
       # A run that didn't get to its build is remembered by its inputs' fingerprint, so the runs after it with the same
-      # inputs stop at once (the memory step above). What fails the same way every time (a conflict, the Android files
-      # guard, type errors) is remembered at once; anything else (a flaky test, the network) the second time.
+      # inputs stop at once (the memory step above). What fails the same way every time (a merge git can't make, the Android
+      # files guard, a bundle that doesn't build) is remembered at once; anything else (a flaky test, the network) the second time.
       - name: Remember the failure
         id: remember
         if: always() && steps.decide.outputs.run == 'true' && steps.push.outcome != 'success'
         env:
           CODE: ${{ steps.update.outputs.code }}
           GUARD: ${{ steps.guard.outputs.ok }}
-          TYPES: ${{ steps.types.outputs.types_ok }}
+          BUNDLE: ${{ steps.types.outputs.bundle_ok }}
           STRUCK: ${{ steps.strike.outputs.cache-hit }}
           FINGERPRINT: ${{ steps.plan.outputs.fingerprint }}
           REPORT: ${{ runner.temp }}/report.md
@@ -307,7 +321,8 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           why=$(grep -E '^- \*\*' "$REPORT" 2>/dev/null | head -3 | sed -E 's/\*\*//g; s/^- //' | tr '\n' ' ' | cut -c1-400)
-          if [ "$CODE" = 2 ] || [ "$CODE" = 3 ] || [ "$GUARD" = false ] || [ "$TYPES" = false ]; then
+          if [ "$CODE" = 2 ] || [ "$CODE" = 3 ] || [ "$GUARD" = false ] ||
+             { [ "$BUNDLE" = false ] && grep -q "bundle doesn't build" "$REPORT"; }; then
             kind=failed
           elif [ "$STRUCK" = true ]; then
             kind=failed
@@ -342,6 +357,20 @@ jobs:
           path: ${{ runner.temp }}/robot-memory
           key: android-robot-strike-${{ steps.plan.outputs.fingerprint }}
 
+      # Built, but for a person to look at before phones get it: the same message, once (the review branch stops the
+      # watcher from starting this version again). Android promote closes its issue.
+      - name: Tell a person it waits for them
+        if: always() && steps.push.outcome == 'success' && steps.push.outputs.review == 'true'
+        continue-on-error: true
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          REPORT: ${{ runner.temp }}/report.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
+          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
+          ISSUE_TITLE: Android ${{ steps.plan.outputs.desktop }} needs a person
+        run: bash "$RUNNER_TEMP/robot/notify.sh" needs "Android $DESKTOP is building; try it before phones get it" "$REPORT" "$RUN"
+
       # Once per failure: the runs after this one with the same inputs stop before they get here (the memory step).
       # .github/auto-update/notify.sh: the webhook, ntfy and/or the issue, whichever are set.
       - name: Tell a person
@@ -367,7 +396,7 @@ jobs:
           key: android-robot-told-${{ steps.plan.outputs.desktop }}
       - name: Was a person told about this version?
         id: told
-        if: always() && steps.push.outcome == 'success'
+        if: always() && steps.push.outcome == 'success' && steps.push.outputs.review != 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/robot-told

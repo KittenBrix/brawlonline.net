@@ -11,6 +11,8 @@ git config rerere.enabled true
 learned=0
 for m in "$@"; do
   p2=$(git rev-parse -q --verify "$m^2") || continue
+  # The robot's own (update.sh's drop_in): it left edits out where they conflicted, which is nothing to learn.
+  case $(git log -1 --format=%s "$m") in *"our edits dropped onto"*) continue ;; esac
   git checkout -q --detach "$m^1" || continue
   if git -c user.name=train -c user.email=train@localhost merge -q --no-ff --no-edit "$p2" >/dev/null 2>&1; then
     :

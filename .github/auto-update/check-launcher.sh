@@ -5,9 +5,11 @@
 #
 #   REPORT=report.md UPSTREAM_SHA=<the upstream commit merged> .github/auto-update/check-launcher.sh
 #
-# In the merged checkout's root. MAIN_REF (default origin/main): main without the merge, type-checked too when there are
+# DROP_IN_DIR (update.sh's records) and DESKTOP set: repair-launcher.sh first fixes what the merge broke.
+# With type errors left the bundle is built: they don't always stop it, and then the release still goes to a person's
+# phone as a prerelease. In the merged checkout's root. MAIN_REF (default origin/main): main without the merge, type-checked too when there are
 # errors, so the report keeps main's own apart (explain-types.sh, beside this script, explains the rest). Appends to
-# REPORT; writes ok, and types_ok=false / tests_ok=false / layout_ok=false, to GITHUB_OUTPUT (layout_ok, the phone
+# REPORT; writes ok, bundle_ok=false when the bundle can't be built, and types_ok=false / tests_ok=false / layout_ok=false, to GITHUB_OUTPUT (layout_ok, the phone
 # layout's check, does not make ok false). Exits 0 either way: the caller reads ok.
 set -uo pipefail
 : "${REPORT:?}" "${UPSTREAM_SHA:?}"
@@ -22,12 +24,15 @@ export ELECTRON_SKIP_BINARY_DOWNLOAD=1
 if ! npm ci --no-audit --no-fund --ignore-scripts >"$tmp/npm-ci.txt" 2>&1; then
   tail -30 "$tmp/npm-ci.txt"
   echo "- **launcher: npm ci failed** (see the step's log)" >>"$REPORT"
-  echo "ok=false" >>"$out"
+  { echo "ok=false"; echo "bundle_ok=false"; } >>"$out"
   exit 0
 fi
 
+if [ -n "${DROP_IN_DIR:-}" ]; then (cd "$root" && bash "$here/repair-launcher.sh"); fi
+
 # The page and the phone's backend as webpack.config.android.ts bundles them (ANDROID.md).
-errors=$(npx tsc -p tsconfig.android.json --noEmit --pretty false 2>&1 | grep -E "error TS" || true)
+errors=$(npx tsc -p tsconfig.android.json --noEmit --pretty false 2>&1 | grep -E "error TS" |
+  grep -vE 'error TS(6133|6192|6196):' || true) # an unused name breaks nothing
 if [ -n "$errors" ]; then
   echo "$errors"
   printf '%s\n' "$errors" >"$tmp/tsc-merged.txt"
@@ -78,6 +83,16 @@ fi
 (cd "$root" && env -u CI bash tools/rank-badges/fetch_badges.sh >/dev/null)
 npm run i18n:convert >/dev/null
 mkdir -p release/app/dist/renderer && touch release/app/dist/renderer/renderer.js
+if [ "$ok" = false ]; then
+  # webpack doesn't check types: only a missing module or export stops the bundle.
+  if npm run build:android >"$tmp/bundle.txt" 2>&1; then
+    echo "- launcher: the Android bundle still builds with them" >>"$REPORT"
+  else
+    { echo "- **launcher: the Android bundle doesn't build:**"; echo '```'; grep -E 'ERROR|rror:' "$tmp/bundle.txt" | head -20; echo '```'; } >>"$REPORT"
+    tail -60 "$tmp/bundle.txt"
+    echo "bundle_ok=false" >>"$out"
+  fi
+fi
 if ! NO_COLOR=1 FORCE_COLOR=0 npx vitest run --reporter=dot >"$tmp/vitest.raw" 2>&1; then
   tests_failed=true
 else

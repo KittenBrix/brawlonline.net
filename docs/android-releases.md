@@ -54,8 +54,10 @@ same way (git rerere, `.github/auto-update/rerere-train.sh`), takes EmissaryReco
 launcher, pushes `auto/android-<version>` and starts **Android** on it with "Publish" and "Prerelease". The APK goes
 through the smoke job and is published as a **prerelease**, which phones don't take. Install it on a phone, play, then
 run **Android promote** (`android-promote.yml`): the prerelease becomes the release every phone updates to, and main
-moves to its commit (or a pull request, if main moved on). Whatever needs a person (a new conflict, a type error, a
-failed step) is an issue "Android <version> needs a person" with the report.
+moves to its commit (or a pull request, if main moved on). A new conflict doesn't stop it: the desktop's lines
+win, our edits that don't fit are kept as patches in `.github/android-left-out/<version>/`, and the build comes from
+`review/android-<version>` and stays a prerelease until a person promotes it. That, and whatever can't be built, is an
+issue "Android <version> needs a person" with the report.
 
 Meanwhile the app itself (EmissaryRecomp's `AppUpdate.java`) sees the desktop ahead of it, tells the player once why
 matchmaking waits, and looks for the release every 2 minutes, so phones update minutes after the promote.

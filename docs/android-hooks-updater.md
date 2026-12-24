@@ -84,6 +84,16 @@ The fork's `android-auto-update` (tested on lanehdh1-lab's fork) becomes the rel
    before relying on it: 0.2.44 should resolve to 3dbb0a4, the commit KittenBrix merged for 0.2.44.
 3. **Merge with memory.** `git rerere` with its resolutions committed (`.github/auto-update/rerere/`): a conflict a
    person resolved once is resolved the same way the next time it comes back.
+   **A conflict nobody resolved before doesn't stop it (since 0.2.65).** The desktop's files are the base and our edits
+   are dropped onto them, in EmissaryRecomp too (`.github/auto-update/drop_in.py`):
+   - Both sides only added lines at one place: both are kept. Else the desktop's lines win. A file it deleted is gone.
+   - `repair-launcher.sh` then type-checks the bundle, and each of upstream's files left broken steps down to fewer of
+     our edits, at last to the desktop's own file, until it passes.
+   - Nothing is lost: our edits of each file that lost some are a patch in `.github/android-left-out/<version>/`
+     (`git apply --3way` puts back what fits), and the report lists them.
+   - Such a build is pushed as `review/android-<version>` and stays a prerelease: a person tries it, then promotes it
+     or puts the edits back first. So is one with type errors or failed tests, as long as its bundle builds.
+   - The C++ (EmissaryRecomp, Dolphin, the core) has no quick check: a wrong merge there shows in the APK's build.
 4. **EmissaryRecomp** as today (`update.sh` step 2), pinned in `android.lock`; `appVersion` set to the desktop's.
 5. **Build and check.** Launcher type-check, the APK (about 35 minutes with the cache), the emulator smoke test
    (installs over the newest release, starts twice, fails on any crash; exists), and new: a matchmaking handshake
@@ -93,8 +103,8 @@ The fork's `android-auto-update` (tested on lanehdh1-lab's fork) becomes the rel
    below). A "Promote" workflow (Run workflow from the GitHub app on a phone) makes it the release, and every phone
    updates itself. This keeps "nothing goes out to players without a yes" while everything before the yes runs by
    itself. Auto-promote after the smoke test and the handshake pass is a switch for later.
-7. **When it can't.** A conflict or a failed check opens an issue with the report (which step, which files, the
-   seams involved) and stops. With the seams small, that should mean a few lines to move.
+7. **When it can't.** A bundle or APK that doesn't build, or a failed start test, opens an issue with the report (which
+   step, which files) and stops.
 
 ## The phone side (Android-only: EmissaryRecomp's app)
 

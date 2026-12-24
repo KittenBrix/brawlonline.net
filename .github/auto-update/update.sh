@@ -13,8 +13,12 @@
 #   3. android.lock: appVersion the desktop release (DESKTOP), emissary.commit that EmissaryRecomp commit.
 #   4. Commit.
 #
-# It stops at the first conflict (exit 2: Brawl Online, exit 3: EmissaryRecomp): that update needs a person. Writes
-# report.md (what it merged) and, when GITHUB_OUTPUT is set, emissary_sha, emissary_merged, upstream_sha and changed.
+# It doesn't stop on a conflict: the desktop's files are the base and our edits are dropped onto them (drop_in.py). Both
+# sides' lines are kept where both only added some; else the desktop's win, and our edits of that file are kept as a
+# patch in .github/android-left-out/<version>/ and listed in the report, to put back once the release builds.
+# check-launcher.sh then fixes what the merge broke (repair-launcher.sh). Exit 2 or 3: git could not merge at all.
+# Writes report.md (what it merged) and, when GITHUB_OUTPUT is set, emissary_sha, emissary_merged, upstream_sha, changed
+# and dropped (true: some of our edits were left out). DROP_IN_DIR: where drop_in.py's records go, for that repair.
 #
 #   DESKTOP=0.2.45 UPSTREAM_REPO=sarahkittyy/brawlonline.net EMISSARY_REPO=KittenBrix/EmissaryRecomp \
 #     EMISSARY_UPSTREAM=kalomaze/EmissaryRecomp .github/auto-update/update.sh
@@ -76,66 +80,50 @@ if [ -n "$merges" ]; then
   bash "$here/rerere-train.sh" $merges 2>/dev/null | tail -1 | sed 's/^/- /' >>"$report"
 fi
 behind=$(git rev-list --count HEAD.."$up")
-main_before=$(git rev-parse HEAD)
-# The merge again, each of FILES (the conflicting ones) as the desktop has it.
-ui_fallback() {
-  local up=$1 files=$2 msg=$3 f
-  git "${who[@]}" merge -q --no-ff --no-commit "$up" >/dev/null 2>&1 || true
-  for f in $files; do
-    git checkout -q "$up" -- "$f" || return 1
-  done
+# Our edits dropped onto the other side's files (drop_in.py) in a merge that stopped on conflicts: it never waits for a
+# person. RECORD: what was left out. Run in the merging repository.
+drop_in() {
+  local record=$1 msg=$2
+  python3 "$here/drop_in.py" resolve --record "$record"
   [ -z "$(git diff --name-only --diff-filter=U)" ] || return 1
-  git "${who[@]}" commit -q -m "$msg (conflicts in the launcher's pages: the desktop's version taken of $files)"
+  # Without rerere: it would record these as a person's resolutions and leave the same edits out again, unsaid.
+  # "clear" forgets the merge's conflicts: a later git command would record them otherwise.
+  # rerere-train.sh skips these merges by the words "our edits dropped onto" in their title.
+  git rerere clear
+  git "${who[@]}" -c rerere.enabled=false commit -q -m "$msg"
 }
+# The report's lines on RECORD: each file that lost some of our edits.
+left_out_report() {
+  python3 "$here/drop_in.py" list --record "$1" | while IFS=$'\t' read -r f how n; do
+    case $how in
+      deleted) echo "  - $f: deleted there, and our edits of it with it" ;;
+      file) echo "  - $f: their whole file" ;;
+      *) echo "  - $f: $n of our edits (they changed the same lines)" ;;
+    esac
+  done
+}
+records=${DROP_IN_DIR:-$(mktemp -d)}
+mkdir -p "$records"
+rm -f "$records"/*.json
 msg="Merge upstream ($UPSTREAM_REPO ${up::9}, launcher $DESKTOP) into the Android fork (automatic)"
 if [ "$behind" = 0 ]; then
   echo "- Brawl Online: already has $UPSTREAM_REPO ${up::9}" >>"$report"
 elif git "${who[@]}" merge -q --no-ff -m "$msg" "$up"; then
   echo "- Brawl Online: merged $UPSTREAM_REPO ${up::9} ($behind commits), no conflict" >>"$report"
+elif [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
+  # Not a conflict: git could not start the merge at all.
+  echo "- **Brawl Online: $UPSTREAM_REPO ${up::9} could not be merged** (see the log)" >>"$report"
+  echo "::error::git could not merge $UPSTREAM_REPO ${up::9}"
+  exit 2
+elif [ -z "$(git diff --name-only --diff-filter=U)" ]; then
+  # Every conflict was one resolved before: rerere put its resolution in.
+  git "${who[@]}" commit -q --no-edit -m "$msg (conflicts resolved as before: git rerere)"
+  echo "- Brawl Online: merged $UPSTREAM_REPO ${up::9} ($behind commits); its conflicts resolved as a person resolved them before (rerere)" >>"$report"
 else
-  files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
-  if [ -z "$files" ]; then
-    # Every conflict was one resolved before: rerere put its resolution in.
-    git "${who[@]}" commit -q --no-edit -m "$msg (conflicts resolved as before: git rerere)"
-    echo "- Brawl Online: merged $UPSTREAM_REPO ${up::9} ($behind commits); its conflicts resolved as a person resolved them before (rerere)" >>"$report"
-  else
-    git merge --abort || true
-    echo "- **Brawl Online: $UPSTREAM_REPO ${up::9} conflicts in:** $files" >>"$report"
-    echo "  (once a person resolves them with rerere on, commit .git/rr-cache to $rerere: the next time they're resolved by themselves)" >>"$report"
-    # Conflicts only in the launcher's pages (the phone layout inside the desktop's UI files, which the desktop
-    # redesigns often): the update still goes out as a prerelease, with the desktop's own version of each of those
-    # files, whole (only its conflicting lines would leave the phone's code there half merged: names it declared
-    # gone). Every other Android change is kept. The type check and tests after this still gate it, phones get it only
-    # once a person promotes it, and the report says which files' phone layout to put back. UI_FALLBACK=0: stop.
-    outside=$(tr ' ' '\n' <<<"$files" | grep -v '^$' | grep -v '^launcher/src/renderer/' || true)
-    if [ "${UI_FALLBACK:-1}" != 0 ] && [ -z "$outside" ] && ui_fallback "$up" "$files" "$msg"; then
-      echo "- **Brawl Online: merged with the desktop's own version of:** $files" >>"$report"
-      echo "  The phone layout there needs a person to put it back (the merge before this one shows how); the build goes on as a prerelease." >>"$report"
-      # What was left out, file by file: the fork's own edits of each (the merge base to the fork's side, which
-      # main still has), so the person puts back exactly that.
-      fork_base=$(git merge-base HEAD^1 "$up")
-      max=${UI_FALLBACK_DIFF_LINES:-80}
-      for f in $files; do
-        n=$(git diff --numstat "$fork_base" HEAD^1 -- "$f" | awk '{print $1 + $2}')
-        hunks=$(git diff "$fork_base" HEAD^1 -- "$f" | sed -n '/^@@/,$p')
-        {
-          echo "  <details><summary>$f: the phone's edits left out (${n:-0} lines; git diff ${fork_base::9} ${main_before::9} -- $f)</summary>"
-          echo
-          echo '  ```diff'
-          head -"$max" <<<"$hunks" | sed 's/^/  /'
-          [ "$(wc -l <<<"$hunks")" -le "$max" ] || echo "  ... (the rest: the command above)"
-          echo '  ```'
-          echo "  </details>"
-        } >>"$report"
-      done
-      echo "::warning::conflicts in the launcher's pages, the desktop's side taken (phone layout to put back): $files"
-      echo "ui_fallback=$files" >>"$out"
-    else
-      git merge --abort 2>/dev/null || true
-      echo "::error::upstream conflicts in: $files"
-      exit 2
-    fi
-  fi
+  n=$(git diff --name-only --diff-filter=U | grep -c .)
+  drop_in "$records/brawlonline.json" "$msg (our edits dropped onto the desktop's files)" ||
+    { echo "::error::drop_in.py left conflicts"; exit 2; }
+  echo "- Brawl Online: merged $UPSTREAM_REPO ${up::9} ($behind commits); both changed the same places in $n files: the desktop's kept, ours added where both fit" >>"$report"
 fi
 
 # 2. EmissaryRecomp
@@ -154,11 +142,17 @@ git clone -q --filter=blob:none --branch master "https://github.com/$EMISSARY_RE
     echo "- EmissaryRecomp: $EMISSARY_REPO $(git rev-parse --short HEAD) already has $EMISSARY_UPSTREAM ${eu::9}" >>"$report"
   elif git "${who[@]}" merge -q --no-ff -m "Merge upstream master ($EMISSARY_UPSTREAM) into the Android fork for $DESKTOP (automatic)" "$eu"; then
     echo "- EmissaryRecomp: merged $EMISSARY_UPSTREAM master ${eu::9} ($ebehind commits) into $EMISSARY_REPO master, no conflict" >>"$report"
+  elif [ -f .git/MERGE_HEAD ] && drop_in "$records/emissary.json" \
+    "Merge upstream master ($EMISSARY_UPSTREAM) into the Android fork for $DESKTOP (automatic; our edits dropped onto theirs)"; then
+    echo "- EmissaryRecomp: merged $EMISSARY_UPSTREAM master ${eu::9} ($ebehind commits) into $EMISSARY_REPO master; both changed the same places: theirs kept, ours added where both fit" >>"$report"
+    lost=$(left_out_report "$records/emissary.json")
+    if [ -n "$lost" ]; then
+      { echo "- **EmissaryRecomp: our edits left out, to put back:**"; echo "$lost"; } >>"$report"
+      python3 "$here/drop_in.py" patch --record "$records/emissary.json" --out "$records/emissary.patch"
+    fi
   else
-    files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
-    git merge --abort || true
-    echo "- **EmissaryRecomp: $EMISSARY_UPSTREAM master ${eu::9} conflicts in:** $files" >>"$report"
-    echo "::error::EmissaryRecomp's upstream conflicts in: $files"
+    echo "- **EmissaryRecomp: $EMISSARY_UPSTREAM master ${eu::9} could not be merged** (see the log)" >>"$report"
+    echo "::error::EmissaryRecomp's upstream could not be merged"
     exit 3
   fi
   echo "  $(git log -1 --format='%h %s' | cut -c1-140)" >>"$report"
@@ -169,6 +163,28 @@ emerged=false
 [ "$(git -C emissary log -1 --format=%an)" = "Android auto-update" ] && emerged=true
 if [ -f emissary/VERSION ]; then
   echo "- EmissaryRecomp version: $(tr -d '[:space:]' <emissary/VERSION)" >>"$report"
+fi
+
+# What was left out, to put back later (a patch each): .github/android-left-out/<version>/.
+left_out=.github/android-left-out/$DESKTOP
+dropped=false
+if [ -f "$records/brawlonline.json" ]; then
+  lost=$(left_out_report "$records/brawlonline.json")
+  if [ -n "$lost" ]; then
+    { echo "- **Brawl Online: our edits left out, to put back:**"; echo "$lost"; } >>"$report"
+    mkdir -p "$left_out"
+    python3 "$here/drop_in.py" patch --record "$records/brawlonline.json" --out "$left_out/brawlonline.patch"
+  fi
+fi
+if [ -s "$records/emissary.patch" ]; then
+  mkdir -p "$left_out"
+  cp "$records/emissary.patch" "$left_out/emissary.patch"
+fi
+if [ -d "$left_out" ]; then
+  dropped=true
+  echo "  Each file's edits: $left_out/ (git apply --3way puts back what still fits)" >>"$report"
+  git add "$left_out"
+  git "${who[@]}" commit -q -m "Android $DESKTOP: our edits the desktop's changes replaced, as patches (automatic)"
 fi
 
 # 3. android.lock
@@ -199,5 +215,6 @@ fi
   echo "emissary_merged=$emerged"
   echo "upstream_sha=$up"
   echo "changed=$changed"
+  echo "dropped=$dropped"
 } >>"$out"
 cat "$report"
