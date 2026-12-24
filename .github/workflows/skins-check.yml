@@ -1,0 +1,45 @@
+# Temporary: the published prerelease's Skins page on an emulator, by a push to this branch.
+name: Skins check
+on:
+  push:
+    branches: [claude/pensive-ptolemy-5nbslj]
+    paths: ['.github/workflows/skins-check.yml', '.github/scripts/android-skins-check.py']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PKG: net.brawlonline.emissary
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          gh release download android-v0.2.69-1 -p '*-Android-arm64.apk' -O new.apk
+          python3 -m venv venv && venv/bin/pip -q install websocket-client
+          cat > run.sh <<'SH'
+          set -u
+          adb install -g new.apk
+          adb logcat -c
+          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
+          sleep 40
+          venv/bin/python .github/scripts/android-skins-check.py --install; code=$?
+          adb logcat -d -v time > log.txt
+          grep -E "BrawlOnlineLauncher|UnsatisfiedLink|dlopen|FATAL|Fatal signal|chromium" log.txt | cut -c1-300 | tail -60
+          exit $code
+          SH
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disk-size: 6G
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash run.sh
