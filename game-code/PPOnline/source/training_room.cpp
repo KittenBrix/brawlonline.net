@@ -77,6 +77,10 @@ namespace TrainingRoom {
     // others not), and nothing on the way into the match sets them back: the match then made no
     // fighters at all. So they are kept from before the room and put back after it.
     static const u32 SLOT_FLAGS = 0x5D, SLOT_USED = 0x04, SLOT_UNUSED = 0x08;
+    // What a slot has loaded: its state (0 nothing, 2 loading, 3 loaded), the fighter and the
+    // costume's file number, which the game compares with the match's player to keep it or load again
+    // (0x809463BC..0x80946444).
+    static const u32 SLOT_STATE = 0x44, SLOT_KIND = 0x5A, SLOT_COLOUR = 0x5B;
     static u8 s_slotFlags[7];
     static bool s_haveSlotFlags;
 
@@ -93,6 +97,12 @@ namespace TrainingRoom {
             return isPtr(p) ? (u8*)p : NULL;
         }
         return NULL;
+    }
+
+    bool slotHolds(int slot, u8 kind, u8 file)
+    {
+        const u8* p = meleeSlot(slot);
+        return p && (p[SLOT_STATE] == 2 || p[SLOT_STATE] == 3) && p[SLOT_KIND] == kind && (p[SLOT_COLOUR] & 0x7F) == file;
     }
 
     static void keepSlotFlags()
@@ -536,7 +546,11 @@ namespace TrainingRoom {
         u8* rec = (u8*)selp + 0xB8;
         rec[0x00] = li.charKind;
         rec[0x01] = 0;                                   // human
-        rec[0x05] = li.costume & PPOM::COSTUME_COLOUR;   // colour
+        // The colour. In a skin (Skins) its own extra slot, which the CSS's fighter already is and
+        // only this machine sees here: the lock-in has the stock slot it stands in for, so the
+        // room showed that one and the skin looked as if it did not load (bug reports #992, #993).
+        const u8 own = PPOM::g_block.skins.ownSlot;
+        rec[0x05] = own && !(li.costume & PPOM::COSTUME_ALTS) ? own : li.costume & PPOM::COSTUME_COLOUR;
         // P+'s alt (hold Z / R on the search's START) from the lock-in, and none in the other
         // slots: P+ sets the costume from its alt words every frame, and the room's fighter (slot
         // 0) wore whatever alt the last online match had left on that slot (bug report #38).
@@ -727,7 +741,8 @@ namespace TrainingRoom {
     // 5, before ST_SETUP; the scene asks again later with that id in r6) every entry but X07's
     // has frequency 0 during the pick, so P+ itself draws X07; as a vanilla song (no file name) it
     // streams from the disc, which every player has. The frequencies are put back after it. A
-    // card whose tracklist has no X07 keeps its own pick. Brawl's Music setting and ours (the
+    // card whose tracklist has no X07 keeps its own pick, and songs the player chose for the room
+    // are drawn by their own frequencies (roomOdds). Brawl's Music setting and ours (the
     // volume) still apply; the match after the room picks from its stage's list (s_state is none
     // by then). (The stage's song is started from the pick, not through sndSystem::playBGM.)
     static const u32 ROOM_BGM = 0x26FF;   // snd_bgm_X07_ONLINE
@@ -735,6 +750,23 @@ namespace TrainingRoom {
     typedef int (*PickBgmFn)(void* rate, int a, int b, int c);
     static PickBgmFn s_origPickBgm = NULL;
     static u8 s_tlstFrequency[TLST_MAX];
+
+    // The player's own songs for the room (bug report #1021, 2026-12-24: "cant change music of
+    // training room/online waiting room"). The launcher's Music tab has a list for the room beside
+    // the stage Training Room's, and the game reads one file for both: after the names it has the
+    // room's frequency of each song, one byte each, and "ROOM" as the last bytes of the file (+8:
+    // its size, u16). Null: nothing was changed, and the room plays X07.
+    static const u8* roomOdds(const u8* tl, u32 n)
+    {
+        const u32 size = *(const u16*)(tl + 8);
+        if (n == 0 || size > 0x1000 || size < 0xC + 17 * n + 4) return NULL;
+        const u8* end = tl + size - 4;
+        if (end[0] != 'R' || end[1] != 'O' || end[2] != 'O' || end[3] != 'M') return NULL;
+        const u8* odds = end - n;
+        for (u32 i = 0; i < n; i++)
+            if (odds[i] != 0) return odds;
+        return NULL;
+    }
 
     // A list's hidden songs (P+ hides ids of 0xFE00 and more; 2026-12-22). Brawl's pick skips the
     // songs its gmCheckBGMIDUseEnable refuses, both as it adds up the frequencies and as it walks
@@ -754,11 +786,13 @@ namespace TrainingRoom {
         bool forced = false;
         // (A 2v2 party's pair room is the room played together: its song too.)
         const bool room = (s_state != ST_NONE && s_end == END_NONE) || OnlineMatch::pairRoom();
-        for (u32 i = 0; room && i < n && !forced; i++) forced = *(u32*)(tl + 0xC + 16 * i) == ROOM_BGM && tl[0xC + 16 * i + 7] != 0;
+        const u8* const odds = room ? roomOdds(tl, n) : NULL;
+        for (u32 i = 0; room && !odds && i < n && !forced; i++) forced = *(u32*)(tl + 0xC + 16 * i) == ROOM_BGM && tl[0xC + 16 * i + 7] != 0;
         for (u32 i = 0; i < n; i++) {
             u8* e = tl + 0xC + 16 * i;
             const u32 song = *(u32*)e;
             s_tlstFrequency[i] = e[7];
+            if (odds) e[7] = odds[i];
             if ((forced && song != ROOM_BGM) || !((BgmEnabledFn)0x8004F978)(song)) e[7] = 0;
         }
         const int id = s_origPickBgm(rate, a, b, c);

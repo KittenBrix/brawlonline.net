@@ -28,6 +28,7 @@
 // Fields and helpers parts B and C use (launching, cards, snapshot makers) are here already.
 #![allow(dead_code)]
 
+mod adapter_let_go;
 mod bundled;
 mod card_migration;
 mod cards;
@@ -206,8 +207,14 @@ pub enum CardListUse {
     /// Online. `running`: for the Dolphin that is open already.
     Play { running: bool },
     Offline,
+    /// Training Mode's own card.
+    Training,
+    /// Replays and watched games. `running`: a playback Dolphin is open already.
+    Replays { running: bool },
+    /// Videos of replays.
+    Renders,
     Snapshot,
-    /// The builds' texture folders alone (replays, Other Games rooms).
+    /// The builds' texture folders alone (skin previews, older releases' replays, Other Games rooms).
     Textures,
 }
 /// The player's skins on the cards of the Brawl builds, and each build's own textures (ppo-skins).
@@ -338,6 +345,10 @@ pub(crate) struct State {
     pub bundled_install: Option<Promise<Result<(), InstallError>>>,
     /// Whether bundledInstall finished: one that did is redone when the executable has gone since.
     pub bundled_install_done: bool,
+    /// Whether an install of the bundled Dolphin has failed since the launcher started.
+    pub bundled_install_failed: bool,
+    /// Whether the page was told that the bundled Dolphin installs (see `bundled_dolphin_ready`).
+    pub bundled_install_shown: bool,
     /// Whether the bundled Dolphin of another release (_otherReleaseBundledDolphin) was logged.
     pub other_release_logged: bool,
     pub project_plus_install: Option<Promise<Result<(), InstallError>>>,
@@ -401,6 +412,8 @@ impl State {
             version_probes: HashMap::new(),
             bundled_install: None,
             bundled_install_done: false,
+            bundled_install_failed: false,
+            bundled_install_shown: false,
             other_release_logged: false,
             project_plus_install: None,
             mod_boot_install: None,
@@ -722,13 +735,23 @@ impl DolphinManager {
     /// What the game saved in the last netplay Dolphin goes on its card (with skins on, it was kept
     /// beside): when it closes, and before the next one's card is made ready, for a launcher that was
     /// closed first.
-    pub(crate) async fn keep_card_writes(&self) {
+    pub async fn keep_card_writes(&self) {
         let cards = {
             let state = self.state();
             state.build_cards.clone().filter(|_| state.netplay_dolphin_instance.is_none())
         };
         if let Some(cards) = cards {
             cards.keep_written().await;
+        }
+    }
+
+    /// A Play press has begun: no snapshot maker runs or starts from here on, not only from its launch (the steps
+    /// before it prepare the same cards, and a maker that started meanwhile held the launch up).
+    pub(crate) fn hold_snapshot_makers(&self) {
+        // (The lock is let go first: a look asks for it.)
+        let makers = self.state().snapshot_makers.clone();
+        if let Some(makers) = makers {
+            makers.hold();
         }
     }
 

@@ -15,10 +15,16 @@ const DISC_SONGS_ONLY: [&str; 1] = ["vbrawl"];
 const HIDE_SONGS: [&str; 2] = ["pplus", "cobalt-x"];
 pub const HIDDEN_FROM: u32 = 0xFE00;
 
-/// The menu's list; the only one of no stage that the tab shows.
+/// The menu's list. This one and [`ROOM`] are the only ones of no stage that the tab shows.
 pub const MENU: &str = "Menu";
-/// Lists whose songs the game, or our plugin, also asks for by id: a song that is off stays in them, at odds 0.
-pub const KEEP_ALL: [&str; 3] = ["Results", "Credits", "Training_Room"];
+/// Lists whose songs the game also asks for by id: a song that is off stays in them, at odds 0.
+pub const KEEP_ALL: [&str; 2] = ["Results", "Credits"];
+/// The online waiting room's list. The room is the stage Training Room, so the game reads [`ROOM_STAGE`] for both: this
+/// one is no file of its own but a second set of odds in that one ([`tlst::write_with_room`]), which our plugin draws by.
+pub const ROOM: &str = "Waiting_Room";
+pub const ROOM_STAGE: &str = "Training_Room";
+/// "Online Training Room": what the plugin plays there while the player has changed nothing (training_room.cpp).
+const ROOM_SONG: u32 = 0x26FF;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Layout {
@@ -54,9 +60,17 @@ pub struct CardMusic {
     pub stages: Vec<Stage>,
     /// By the names the stages have for them.
     pub lists: BTreeMap<String, List>,
+    /// Where a song of the build is, by its key (changes.rs): the first list that has it, and its place there.
+    first: BTreeMap<String, (String, usize)>,
 }
 
 impl CardMusic {
+    /// A song of the build by its key, from any of its lists.
+    pub fn song(&self, key: &str) -> Option<&Entry> {
+        let (list, at) = self.first.get(key)?;
+        self.lists.get(list)?.shipped.get(*at)
+    }
+
     /// The build has this song in a list, but never plays it from there.
     pub fn hides(&self, id: u32) -> bool {
         self.hides && id >= HIDDEN_FROM
@@ -65,7 +79,7 @@ impl CardMusic {
 
 /// The buttons of an `.asl` entry: the GameCube controller's bits. None for the entries no button picks alone (0x4000
 /// and up: random, events).
-fn keys_of(flags: u16) -> Option<String> {
+pub fn keys_of(flags: u16) -> Option<String> {
     const BUTTONS: [(u16, &str); 8] =
         [(0x800, "Y"), (0x400, "X"), (0x200, "B"), (0x100, "A"), (0x1000, "Start"), (0x40, "L"), (0x20, "R"), (0x10, "Z")];
     if flags >= 0x4000 {
@@ -78,13 +92,13 @@ fn u16_at(b: &[u8], at: usize) -> Option<usize> {
     Some(usize::from(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?)))
 }
 
-fn text_at(b: &[u8], at: usize) -> Option<String> {
+pub fn text_at(b: &[u8], at: usize) -> Option<String> {
     let text = b.get(at..)?;
     Some(String::from_utf8_lossy(&text[..text.iter().position(|&c| c == 0)?]).into_owned())
 }
 
 /// `pf/stage/stageslot/<id>.asl`: (buttons, the layout's `.param`).
-fn parse_asl(b: &[u8]) -> Option<Vec<(u16, String)>> {
+pub fn parse_asl(b: &[u8]) -> Option<Vec<(u16, String)>> {
     let (count, names) = (u16_at(b, 4)?, u16_at(b, 6)?);
     (0..count).map(|i| Some((u16_at(b, 8 + i * 4)? as u16, text_at(b, names + u16_at(b, 10 + i * 4)?)?))).collect()
 }
@@ -96,7 +110,7 @@ fn list_of_param(b: &[u8]) -> Option<String> {
 }
 
 /// A folder's files with this ending, by their names in lower case without it: the name, the bytes.
-fn read_folder(vol: &Fat32Volume, dir: &str, ending: &str) -> Result<BTreeMap<String, (String, Vec<u8>)>, String> {
+pub fn read_folder(vol: &Fat32Volume, dir: &str, ending: &str) -> Result<BTreeMap<String, (String, Vec<u8>)>, String> {
     let text = |e: ppo_brawl_assets::js::Error| e.to_string();
     let mut out = BTreeMap::new();
     let Some(d) = vol.lookup(dir).map_err(text)?.filter(|d| d.is_directory) else { return Ok(out) };
@@ -107,6 +121,12 @@ fn read_folder(vol: &Fat32Volume, dir: &str, ending: &str) -> Result<BTreeMap<St
         }
     }
     Ok(out)
+}
+
+/// The waiting room's songs by the odds of its stage: Brawl's own alone, where that one is on.
+fn room_list(stage: &[Entry]) -> Vec<Entry> {
+    let own = stage.iter().any(|e| e.id == ROOM_SONG && e.odds != 0);
+    stage.iter().map(|e| Entry { odds: if own && e.id != ROOM_SONG { 0 } else { e.odds }, ..e.clone() }).collect()
 }
 
 /// Reads the music of the build in `/<folder>` on the card.
@@ -154,8 +174,18 @@ pub fn read(vol: &Fat32Volume, build: &str, folder: &str) -> Result<CardMusic, S
         }
     }
     add(MENU);
+    add(ROOM_STAGE);
+    if let Some(l) = lists.get(ROOM_STAGE) {
+        lists.insert(ROOM.to_owned(), List { shipped: room_list(&l.shipped), card: room_list(&l.card) });
+    }
     let custom = !DISC_SONGS_ONLY.contains(&build) && has(&format!("{sound}/strm"));
-    Ok(CardMusic { sound, folders, custom, hides: HIDE_SONGS.contains(&build), stages, lists })
+    let mut first = BTreeMap::new();
+    for (name, list) in &lists {
+        for (at, key) in crate::changes::keys(&list.shipped).into_iter().enumerate() {
+            first.entry(key).or_insert_with(|| (name.clone(), at));
+        }
+    }
+    Ok(CardMusic { sound, folders, custom, hides: HIDE_SONGS.contains(&build), stages, lists, first })
 }
 
 #[cfg(test)]
@@ -213,9 +243,10 @@ pub(crate) mod tests {
         let melee = [song(0x26fb, "Menu 2", 40), Entry { id: 0xFE00, hidden: 1, ..card_song(0, "Hidden", 40) }];
         let story = [card_song(0xF001, "DK/Fear Factory", 40), card_song(0xF002, "Story", 20)];
         let menu = [song(0x26fa, "Menu 1", 40)];
-        for (name, list) in [("Battlefield", &battlefield[..]), ("Battlefield_Melee", &melee), ("Story", &story), ("Menu", &menu)] {
+        let room = [card_song(0xF000, "Launcher", 40), song(0x26ff, "Online Training Room", 40), song(0x270d, "Coin Launcher", 40)];
+        for (name, list) in [("Battlefield", &battlefield[..]), ("Battlefield_Melee", &melee), ("Story", &story), ("Menu", &menu), ("Training_Room", &room)] {
             for f in ["tracklist", "netplaylist"] {
-                put(&format!("sound/{f}/{name}.tlst"), &tlst::write(list).unwrap());
+                put(&format!("sound/{f}/{name}.tlst"), &tlst::write(list));
             }
         }
         put("sound/strm/DK/Fear Factory.brstm", &[1; 5000]);
@@ -241,7 +272,10 @@ pub(crate) mod tests {
             Stage { id: 1, layouts: vec![layout(&["", "R"], "Battlefield"), layout(&["L"], "Battlefield_Melee")] },
             Stage { id: 0x2a, layouts: vec![layout(&[""], "Story")] },
         ]);
-        assert_eq!(music.lists.keys().collect::<Vec<_>>(), ["Battlefield", "Battlefield_Melee", "Menu", "Story"]);
+        assert_eq!(music.lists.keys().collect::<Vec<_>>(), ["Battlefield", "Battlefield_Melee", "Menu", "Story", "Training_Room", "Waiting_Room"]);
+        assert_eq!(music.lists[ROOM].shipped.iter().map(|e| e.odds).collect::<Vec<_>>(), [0, 40, 0]);
+        // (A list without that song, as Cobalt's: all of it plays there.)
+        assert_eq!(room_list(&[song(0x270d, "Coin Launcher", 40)])[0].odds, 40);
         assert!(music.custom && music.folders == ["tracklist", "netplaylist"]);
         assert!(!read(&Fat32Volume::open(&card).unwrap(), "vbrawl", "Project+").unwrap().custom);
         assert!(music.hides(0xFE00) && !music.hides(0xF001));

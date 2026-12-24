@@ -398,6 +398,11 @@ impl PunchDolphin for DolphinManager {
         .boxed()
     }
 
+    fn keep_card_writes(&self) -> BoxFuture<'static, ()> {
+        let m = self.clone();
+        async move { DolphinManager::keep_card_writes(&m).await }.boxed()
+    }
+
     fn launch_project_punch(&self, card: String, on_closed: Box<dyn FnOnce() + Send>) -> BoxFuture<'static, Result<Value, IpcError>> {
         let m = self.clone();
         async move {
@@ -573,6 +578,10 @@ impl ppo_skins::setup::SkinsDolphin for DolphinManager {
 
     fn render_busy(&self) -> bool {
         DolphinManager::render_busy(self)
+    }
+
+    fn is_playing(&self) -> bool {
+        DolphinManager::is_netplay_running(self)
     }
 
     fn disc(&self) -> Option<(String, String)> {

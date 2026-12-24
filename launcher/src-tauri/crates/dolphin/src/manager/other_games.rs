@@ -209,6 +209,7 @@ impl DolphinManager {
             }
             return Err(err.into());
         }
+        super::adapter_let_go::follow(&dolphin_instance, self.netplay_online_dir());
         let mut state = self.state();
         state.netplay_dolphin_instance = Some(dolphin_instance);
         state.netplay_other_game = Some(build.name.clone());
@@ -288,6 +289,8 @@ impl DolphinManager {
             test_mode: netplay_test_mode(&test_mode),
         })
         .map_err(from_dolphin)?;
+        let mut params = params;
+        params.extend(self.build_cards_args(CardListUse::Training, Some((PPLUS_ONLINE_GAME.to_owned(), sd_card_image.to_owned()))).await);
         LOG.info(format!("Launching dolphin for Project Punch at path: {dolphin_path} {}", params.join(" ")));
         let dolphin_instance = DolphinInstance::new(&dolphin_path, params, SpawnOptions::default());
         let weak = self.weak();
@@ -321,6 +324,8 @@ impl DolphinManager {
                 })));
                 LOG.warn(format!("Dolphin (Project Punch) exit code: {}, signal: {}", exit_code_hex(exit_code), signal_text(signal.as_deref())));
                 manager.netplay_exit_logged(&closed);
+                // (Before it may play again: that changes the card.)
+                manager.keep_card_writes().await;
                 run_on_close(on_close.as_ref(), true).await;
                 manager.keep_crash_log(&user_folder, exit_code, signal.as_deref()).await;
             }
@@ -334,6 +339,7 @@ impl DolphinManager {
             }
             return Err(err.into());
         }
+        super::adapter_let_go::follow(&dolphin_instance, self.netplay_online_dir());
         let mut state = self.state();
         state.netplay_dolphin_instance = Some(dolphin_instance);
         state.netplay_is_emissary = false;
@@ -462,6 +468,7 @@ impl DolphinManager {
     /// and its character select's games button changes. A game that can't be set up is left out. Returns the names of
     /// the games in the list. Empty `ids`: the list is cleared (a Launch or a search of one game).
     pub async fn prepare_search_games(&self, ids: &[String], looks: &HashMap<String, SearchGameLook>) -> ManagerResult<Vec<String>> {
+        self.hold_snapshot_makers();
         let mut games: Vec<serde_json::Value> = Vec::new();
         let mut names: Vec<String> = Vec::new();
         let dir = self.netplay_online_dir();
@@ -673,6 +680,7 @@ impl DolphinManager {
             }
             return Err(err.into());
         }
+        super::adapter_let_go::follow(&dolphin_instance, self.netplay_online_dir());
         let mut state = self.state();
         state.netplay_dolphin_instance = Some(dolphin_instance);
         state.netplay_other_game = Some(card.build.name.clone());

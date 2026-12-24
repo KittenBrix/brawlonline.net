@@ -26,6 +26,7 @@ extern "C" struct SkinPicsDebug {
 namespace Skins {
 
     static u8 s_pendingSlot = 0;
+    static u8 s_pendingOffline = 0;   // (one that may not show online: for Dolphin's log)
 
     static void flush(void* p, u32 n)
     {
@@ -38,12 +39,13 @@ namespace Skins {
     int lockCostume(u8 kind, int slot)
     {
         s_pendingSlot = 0;
+        s_pendingOffline = 0;
         const PPOM::Skins& k = PPOM::g_block.skins;
         int n = k.count < PPOM::SKIN_MAP ? k.count : PPOM::SKIN_MAP;
         for (int i = 0; i < n && slot >= 0; i++) {
             const PPOM::SkinSlot& e = k.map[i];
             if (e.kind != kind || e.slot != slot || e.baseSlot >= 0x20) continue;
-            s_pendingSlot = (e.flags & PPOM::SKIN_SHOWN_ONLINE) ? (u8)slot : 0;
+            ((e.flags & PPOM::SKIN_SHOWN_ONLINE) ? s_pendingSlot : s_pendingOffline) = (u8)slot;
             return e.baseSlot;
         }
         return (slot >= 0 && slot < 0x20) ? slot : 0;
@@ -53,7 +55,8 @@ namespace Skins {
     {
         PPOM::Skins& k = PPOM::g_block.skins;
         k.ownSlot = ready ? s_pendingSlot : 0;
-        flush(&k.ownSlot, 1);
+        k.offlineSlot = ready ? s_pendingOffline : 0;
+        flush(&k.offlineSlot, 2);
     }
 
     bool tagName(u16* out)
@@ -64,6 +67,23 @@ namespace Skins {
         out[0] = PPOM::SKIN_MARK_LOCAL;
         out[1] = (u16)(0xE000 | slot);
         return true;
+    }
+
+    bool portTagName(int port, u16* out)
+    {
+        memset(out, 0, (PPOM::TAG_CHARS + 1) * 2);
+        const u8 slot = port >= 0 && port < PPOM::SESSION_PLAYERS ? PPOM::g_block.skins.ports[port] : 0;
+        if (!slot) return false;
+        out[0] = PPOM::SKIN_MARK_LOCAL;
+        out[1] = (u16)(0xE000 | slot);
+        return true;
+    }
+
+    u8 panelCostume(int port, u8 costume)
+    {
+        if (port < 0 || port >= PPOM::SESSION_PLAYERS || (costume & ~PPOM::COSTUME_COLOUR)) return costume & PPOM::COSTUME_COLOUR;
+        const u8 slot = PPOM::g_block.skins.panels[port];
+        return slot ? (u8)(slot - 1) : costume;
     }
 
     // ---- Pictures (docs/design/skins-library.md §8) ------------------------------------------

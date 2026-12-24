@@ -12,9 +12,12 @@ other machine plays the base slot, and the game stays the same on both.
   the card, skins.json, the pictures file), so it needs no skin from outside. In an Unranked game the
   owner's machine shows the skin with its battle portrait and stock icons on its own port; the other
   machine's game has nothing of it.
+- test_own_skin_in_the_waiting_room_and_every_game: the skin in the waiting room, and as P2 in games 1 and 2.
 - test_skins_across_a_game_switch: a search that switches from Project+ to Cobalt in place; each build
   reads its own card, with its own skins.
 - test_the_card_stays_as_it_is_with_a_skin_on: the game's writes are kept beside the card.
+- test_a_replay_shows_the_skin: the replay of a game played in the skin, in a playback Dolphin with the launcher's
+  list for replays: the player is in it, with its pictures, and every checksum is the recorded one.
 - test_skin_in_another_build: vBrawl alone with a skin in the place of one of its costumes.
 
 The skin: PPHARNESS_SKIN_ONLINE (an archive or costume file of Fox; default the Adventure Fox RAR of the
@@ -140,12 +143,12 @@ def _skin() -> Path:
     return Path(p)
 
 
-def _play_setup(user_data: Path, card: Path, online: Path, skin: Path, *more: str) -> str:
+def _play_setup(user_data: Path, card: Path, online: Path, skin: Path | None, *more: str) -> str:
     tool = os.environ.get("PPHARNESS_PLAY_SETUP_TOOL")
     cmd = [tool] if tool else ["cargo", "run", "-q", "-p", "ppo-skins", "--example", "play_setup", "--"]
     disc = os.environ.get("PPHARNESS_DISC_FOLDER")
     extra = ["--disc", disc] if disc else []
-    r = subprocess.run([*cmd, str(user_data), str(card), str(online), *extra, *more, str(skin)], cwd=LAUNCHER,
+    r = subprocess.run([*cmd, str(user_data), str(card), str(online), *extra, *more, *([str(skin)] if skin else [])], cwd=LAUNCHER,
                        capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stderr + r.stdout
     return r.stdout
@@ -311,6 +314,102 @@ def test_own_skin_and_its_pictures(backend: OnlineBackend, dolphin: Callable[...
     assert game["checksums"]["mismatches"] == 0 and game["checksums"]["compared"] > 300, game["checksums"]
     for g in (a, b):
         assert not online_set.gstatus(g.c)["desyncs_detected"], g.inst.name
+        g.c.mm_cancel()
+
+
+def _files_read(g: Any, folder: str) -> list[str]:
+    """The fighter files of `folder` the game read from the card, in order."""
+    return re.findall(rf"File Read  \(SD\): \S*/fighter/{folder}/(\S+\.pac)", game_output(g.inst))
+
+
+def test_a_replay_shows_the_skin(backend: OnlineBackend, dolphin: Callable[..., DolphinInstance], gpu_backend: str,
+                                 tmp_path: Path) -> None:
+    """Bug report #1019. The skin is a costume of the card's own, so the launcher's checks find it safe online."""
+    test = "skin-replay"
+    user_data = tmp_path / "launcher"
+    skin = tmp_path / "FitFox06.pac"
+    with open(patch_sd.TEMPLATE_SD, "rb") as f:
+        skin.write_bytes(fat32.Fat32(f).read_file(SKIN_SOURCE))
+    cards = user_data / "skins" / "cards"
+    own: list[dict[str, Any]] = []
+
+    def set_up(d: Path) -> None:
+        print(_play_setup(user_data, d / "Wii" / "sd.raw", d / "Online", skin))
+        own.extend(json.loads((d / "Online" / "skins.json").read_text())["own"])
+        assert len(own) == 1 and own[0]["online"], own
+
+    a, b, _, _ = _connected_direct(
+        backend, dolphin, gpu_backend, test, ("skrp", "skrq"), stocks=1,
+        dolphin_ini=({"Core": {"WiiSDCardList": str(cards / "play.json")}}, None),
+        before_launch=(set_up, None), on_css=(lambda g: pick_slot(g, own[0]["slot"]), None))
+    online_set.play_set([a, b], games=1, mode="direct", panels={g.name: g.panel for g in (a, b)})
+    _wait(lambda: not a.c.call("replay_recording")["recording"], 60, "the recording to end")
+    replay = Path(a.c.call("replay_recording", flush=True)["path"])
+    port = online_set.local(a.c)["local_port"]
+    for g in (a, b):
+        g.c.mm_cancel()
+
+    def replays_card(d: Path) -> None:
+        print(_play_setup(user_data, d / "Wii" / "sd.raw", d / "Online", None, "--replays"))
+
+    v = _boot(dolphin, "skin-viewer", backend, backend.create_user("skrv", "SKRV"), gpu_backend, test, "gameplay",
+              dolphin_ini={"Core": {"WiiSDCardList": str(cards / "replays.json")}}, before_launch=replays_card)
+    v.to_main_menu()
+    v.to_online_page()
+    v.to_css("direct", 0)
+    B.write_rules(v.c, stocks=1, minutes=2, items_off=True)
+    ppom.allow_test_rules(v.c)
+    v.c.call("replay_play", path=str(replay))
+    _wait(lambda: v.c.call("replay_status").get("shown", -1) >= 300, 300, "the replay's fight")
+    v.shot("replay")
+    skins = ppom.read_skins(v.c, ppom.find_block(v.c))
+    marked = [t < 0x78 for t in v.c.read_mem(TAG_COSTUME_TAG, 4)]
+    print("port", port, "skins", skins, "marked", marked)
+    want = [i == port for i in range(4)]
+    assert [s != 0 for s in skins["ports"]] == want and marked == want, (port, skins, marked)
+    st = _wait(lambda: (lambda s: s if s["finished"] or s["phase"] == "error" else None)(v.c.call("replay_status")), 600,
+               "the replay's end")
+    assert st["phase"] != "error" and st["desync_frame"] == -1 and st["frames_checked"] > 300, st
+
+
+def test_own_skin_in_the_waiting_room_and_every_game(backend: OnlineBackend, dolphin: Callable[..., DolphinInstance],
+                                                     gpu_backend: str) -> None:
+    """Bug reports #992 and #993 (2026-12-23): a Mario skin in an extra slot showed plain Mario in the waiting
+    room, and as P2 from the set's second game on. The room was given the lock-in's costume, the stock one the
+    slot stands in for. From game 2 on the game loads the last match's P2 into slot 1 as the CSS is left, in the
+    stock costume; the match kept that fighter, as only slot 0 was known to have one by then."""
+    test = "skin-online-room"
+    ua, ub = backend.create_user("skia", "SKIA"), backend.create_user("skib", "SKIB")
+    with open(patch_sd.TEMPLATE_SD, "rb") as f:
+        skin = fat32.Fat32(f).read_file("/Project+/pf/fighter/mario/FitMario05.pac")
+    marker = f"FitMario${ppom.own_skin_hex(OWN_SLOT)}.pac"
+    # Both have it: which of them is P2 is not the test's to choose.
+    a, b = (_boot(dolphin, name, backend, u, gpu_backend, test, "gameplay",
+                  before_launch=own_skin_setup(skin, 0, "mario", "Mario", OWN_SLOT, BASE_SLOT, _pictures_bytes()))
+            for name, u in (("sk-a", ua), ("sk-b", ub)))
+    _both(a.to_main_menu, b.to_main_menu)
+    _both(a.to_online_page, b.to_online_page)
+    _both(lambda: a.to_css("unranked"), lambda: b.to_css("unranked"))
+    for g in (a, b):
+        B.write_rules(g.c, stocks=1, minutes=1, items_off=True)
+        ppom.allow_test_rules(g.c)
+        B.css_pick_character(g.c, 0, B.CSS_ID["mario"])
+        pick_slot(g, OWN_SLOT)
+    _search(a, 1)
+    a.shot("room")
+    # The room's fighter is the CSS's, in the extra slot: nothing is loaded over it.
+    room = [f for f in _files_read(a, "mario") if re.fullmatch(r"FitMario\d+\.pac", f)]
+    sel = a.c.read_u32(a.c.read_u32(0x805A00E0) + 0x10)
+    assert a.c.read_mem(sel + 0xB8, 6)[5] == OWN_SLOT and len(room) == 1, room
+    _search(b, 1)
+    _peer_shown(a, ub)
+    _peer_shown(b, ua)
+    _wait(lambda: all(online_set.gstatus(g.c)["phase"] == "running" for g in (a, b)), 240, "game 1 running")
+    rep = online_set.play_set([a, b], games=2, mode="unranked")
+    assert all(g["checksums"]["mismatches"] == 0 for g in rep["games"]), rep["games"]
+    for g in (a, b):
+        files = _files_read(g, "mario")
+        assert files.count(marker) == 2, (g.name, files)
         g.c.mm_cancel()
 
 

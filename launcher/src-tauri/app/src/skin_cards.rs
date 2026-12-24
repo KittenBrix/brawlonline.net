@@ -1,4 +1,4 @@
-//! The player's skins and music on the Brawl builds' cards: ppo-skins' card lists (card_list.rs) as the
+//! The player's skins, stages and music on the Brawl builds' cards: ppo-skins' card lists (card_list.rs) as the
 //! Dolphin manager asks for them.
 
 use futures::future::BoxFuture;
@@ -7,6 +7,8 @@ use ppo_dolphin::manager::{BuildCards, CardListUse, DolphinManager};
 use ppo_music::setup::{Build, Music};
 use ppo_skins::card_list::{BuildCard, ListUse, PlayerFiles};
 use ppo_skins::library_setup::BuildsSource;
+use ppo_stages::library::For;
+use ppo_stages::setup::Stages;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -34,22 +36,28 @@ const LOG: ppo_core::Scope = ppo_core::Scope::new("skins/cards");
 pub struct SkinCards {
     user_data: PathBuf,
     online_dir: PathBuf,
+    playback_online_dir: PathBuf,
+    render_online_dir: PathBuf,
     pplus_card: PathBuf,
     netplay_user: String,
     builds: BuildsSource,
     music: Arc<Music>,
+    stages: Arc<Stages>,
     turn: Arc<std::sync::Mutex<()>>,
 }
 
 impl SkinCards {
-    pub fn new(user_data: PathBuf, dolphin: &DolphinManager, builds: BuildsSource, music: Arc<Music>) -> SkinCards {
+    pub fn new(user_data: PathBuf, dolphin: &DolphinManager, builds: BuildsSource, music: Arc<Music>, stages: Arc<Stages>) -> SkinCards {
         SkinCards {
             user_data,
             online_dir: PathBuf::from(dolphin.netplay_online_dir()),
+            playback_online_dir: PathBuf::from(dolphin.playback_online_dir()),
+            render_online_dir: PathBuf::from(dolphin.render_user_folder()).join("Online"),
             pplus_card: PathBuf::from(dolphin.plain_sd_card_image()),
             netplay_user: dolphin.netplay_user_folder(),
             builds,
             music,
+            stages,
             turn: Arc::default(),
         }
     }
@@ -76,23 +84,45 @@ impl BuildCards for SkinCards {
         let for_ = match for_ {
             CardListUse::Play { running } => ListUse::Play { running },
             CardListUse::Offline => ListUse::Offline,
+            CardListUse::Training => ListUse::Training,
+            CardListUse::Replays { running } => ListUse::Replays { running },
+            CardListUse::Renders => ListUse::Renders,
             CardListUse::Snapshot => ListUse::Snapshot,
             CardListUse::Textures => ListUse::Textures,
         };
-        let (user_data, online_dir, turn, others) = (self.user_data.clone(), self.online_dir.clone(), self.turn.clone(), self.builds.clone());
-        let music = self.music.clone();
+        let online_dir = match for_ {
+            ListUse::Replays { .. } => &self.playback_online_dir,
+            ListUse::Renders => &self.render_online_dir,
+            _ => &self.online_dir,
+        };
+        let (user_data, online_dir, turn, others) = (self.user_data.clone(), online_dir.clone(), self.turn.clone(), self.builds.clone());
+        let (music, stages) = (self.music.clone(), self.stages.clone());
         let pplus = self.pplus();
         async move {
             tokio::task::spawn_blocking(move || {
                 let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
-                let builds = builds_with(pplus, others(), card);
+                // (One card plays a replay, and Training Mode has its own.)
+                let replay = matches!(for_, ListUse::Replays { .. } | ListUse::Renders);
+                let only = card.as_ref().map(|c| c.0.clone()).filter(|_| replay || for_ == ListUse::Training);
+                let mut builds = builds_with(pplus, others(), card);
+                builds.retain(|b| only.as_ref().is_none_or(|id| b.id == *id));
                 let more = |b: &BuildCard| {
                     let build = Build { id: b.id.clone(), name: b.name.clone(), card: b.card.clone(), folder: b.folder.clone() };
-                    // (Music that can't be read leaves the game's own.)
-                    let (files, hosted) = music.card_files(&build).unwrap_or_else(|e| {
-                        LOG.error(format!("{}: the music was left out: {e}", b.name));
-                        Default::default()
-                    });
+                    // (Music that can't be read leaves the game's own, and a replay plays with that.)
+                    let (files, mut hosted) = if replay { Default::default() } else {
+                        music.card_files(&build).unwrap_or_else(|e| {
+                            LOG.error(format!("{}: the music was left out: {e}", b.name));
+                            Default::default()
+                        })
+                    };
+                    if b.id == ppo_skins::library::PPLUS && for_ != ListUse::Textures {
+                        // (Online only those that play as the stock stage does.)
+                        let of = if matches!(for_, ListUse::Offline | ListUse::Training) { For::Offline } else { For::Online };
+                        hosted.extend(stages.card_files(&b.card, of).unwrap_or_else(|e| {
+                            LOG.error(format!("{}: the stages were left out: {e}", b.name));
+                            Vec::new()
+                        }));
+                    }
                     PlayerFiles { files, hosted }
                 };
                 ppo_skins::library_setup::card_list(&user_data, &online_dir, &builds, for_, &more).map(|f| f.to_string_lossy().into_owned())
@@ -142,13 +172,14 @@ impl BuildCards for SkinCards {
 
     fn stamp(&self) -> BoxFuture<'static, String> {
         let file = self.user_data.join("skins").join("library.json").to_string_lossy().into_owned();
-        let music = self.music.stamp();
+        let (music, stages) = (self.music.stamp(), self.stages.stamp());
         async move {
             let skins = match ppo_common::fs_stat::is_file(&file) {
                 true => ppo_dolphin_base::snapshot_makers::file_stamp(&file).await,
                 false => String::new(),
             };
-            if music.is_empty() { skins } else { format!("{skins} music {music}") }
+            let skins = if music.is_empty() { skins } else { format!("{skins} music {music}") };
+            if stages.is_empty() { skins } else { format!("{skins} stages {stages}") }
         }
         .boxed()
     }
