@@ -142,7 +142,9 @@ jobs:
         if: steps.plan.outputs.go == 'true' && steps.memory.outputs.cache-hit != 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ${{ runner.temp }}/robot-strike
+          # The path the strike is saved with (below): the cache finds an entry only by the same path. Another one here
+          # never found it, so a run that failed every time was tried for ever and told nobody (0.2.68).
+          path: ${{ runner.temp }}/robot-memory
           key: android-robot-strike-${{ steps.plan.outputs.fingerprint }}
           lookup-only: true
 
@@ -288,7 +290,11 @@ jobs:
           branch="auto/android-$DESKTOP"
           [ "$REVIEW" != true ] || branch="review/android-$DESKTOP"
           echo "review=$REVIEW" >> "$GITHUB_OUTPUT"
-          git push -q -f origin "HEAD:refs/heads/$branch"
+          if ! git push -q -f origin "HEAD:refs/heads/$branch" 2>"$RUNNER_TEMP/push.txt"; then
+            cat "$RUNNER_TEMP/push.txt"
+            echo "- **the push of $branch failed:** $(grep -m1 -iE 'refusing|rejected|fatal|error' "$RUNNER_TEMP/push.txt" || echo 'see the log')" >> "$REPORT"
+            exit 1
+          fi
           gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" \
             -f build=0 -f publish=true -f prerelease=true
           {

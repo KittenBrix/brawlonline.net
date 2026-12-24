@@ -80,6 +80,7 @@ if [ -n "$merges" ]; then
   bash "$here/rerere-train.sh" $merges 2>/dev/null | tail -1 | sed 's/^/- /' >>"$report"
 fi
 behind=$(git rev-list --count HEAD.."$up")
+main_before=$(git rev-parse HEAD)
 # Our edits dropped onto the other side's files (drop_in.py) in a merge that stopped on conflicts: it never waits for a
 # person. RECORD: what was left out. Run in the merging repository.
 drop_in() {
@@ -102,13 +103,47 @@ left_out_report() {
     esac
   done
 }
+# This repository's workflows stay as they are, in a merge that isn't committed yet: the desktop's are for its own
+# repository, and GitHub refuses a push of a changed workflow from the run's own token (0.2.68's check-mods.yml stopped
+# every run at the push). Only the files at the end count for that, not the desktop's commits behind them.
+keep_our_workflows() {
+  local dir=.github/workflows theirs f
+  theirs=$(git diff --cached --name-only --no-renames "$main_before" -- "$dir" | sort -u)
+  [ -n "$theirs" ] || return 0
+  while IFS= read -r f; do
+    if git cat-file -e "$main_before:$f" 2>/dev/null; then
+      git checkout -q "$main_before" -- "$f"
+    else
+      git rm -qf --cached -- "$f"
+      rm -f -- "$f"
+    fi
+  done <<<"$theirs"
+  # (Called where bash doesn't stop on an error: looked at here.)
+  if ! git diff --cached --quiet "$main_before" -- "$dir" || ! git diff --quiet "$main_before" -- "$dir"; then
+    echo "- **the desktop's changes to workflows could not be left out** (see the log)" >>"$report"
+    echo "::error::$dir is not as it was before the merge"
+    exit 2
+  fi
+  echo "- the desktop's changes to workflows, not taken (they run in its own repository):" \
+    "$(tr '\n' ' ' <<<"$theirs")" >>"$report"
+}
 records=${DROP_IN_DIR:-$(mktemp -d)}
 mkdir -p "$records"
 rm -f "$records"/*.json
 msg="Merge upstream ($UPSTREAM_REPO ${up::9}, launcher $DESKTOP) into the Android fork (automatic)"
+# Merged and committed; false with conflicts left (or when git could not start it).
+merge_desktop() {
+  local clean=true
+  git "${who[@]}" merge -q --no-ff --no-commit "$up" || clean=false
+  [ -f "$(git rev-parse --git-path MERGE_HEAD)" ] || return 1
+  keep_our_workflows
+  # (Conflicts already resolved, by rerere, are committed below with their own message.)
+  $clean || return 1
+  git "${who[@]}" commit -q -m "$msg"
+}
 if [ "$behind" = 0 ]; then
   echo "- Brawl Online: already has $UPSTREAM_REPO ${up::9}" >>"$report"
-elif git "${who[@]}" merge -q --no-ff -m "$msg" "$up"; then
+elif merge_desktop; then
   echo "- Brawl Online: merged $UPSTREAM_REPO ${up::9} ($behind commits), no conflict" >>"$report"
 elif [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
   # Not a conflict: git could not start the merge at all.
@@ -181,7 +216,14 @@ if [ -s "$records/emissary.patch" ]; then
   cp "$records/emissary.patch" "$left_out/emissary.patch"
 fi
 if [ -d "$left_out" ]; then
-  dropped=true
+  # What the APK is not made of (the desktop's and iOS's Rust app, the server, the docs) doesn't hold the phones' release.
+  if [ -s "$records/emissary.patch" ] ||
+    python3 "$here/drop_in.py" list --record "$records/brawlonline.json" | cut -f1 |
+    grep -vE '^(launcher/src-tauri/|server/|docs/|\.github/)|\.md$' >/dev/null; then
+    dropped=true
+  else
+    echo "  None of it is in the Android app: the release doesn't wait for it" >>"$report"
+  fi
   echo "  Each file's edits: $left_out/ (git apply --3way puts back what still fits)" >>"$report"
   git add "$left_out"
   git "${who[@]}" commit -q -m "Android $DESKTOP: our edits the desktop's changes replaced, as patches (automatic)"
