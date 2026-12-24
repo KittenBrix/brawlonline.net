@@ -3,6 +3,9 @@
   "extends": "./tsconfig.typecheck.json",
   "compilerOptions": {
     "paths": {
+      "@stages/*": [
+        "stages/*"
+      ],
       "@music/*": [
         "music/*"
       ],
