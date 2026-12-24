@@ -123,6 +123,15 @@ fn a_skin_plays_offline_in_its_own_slot_and_never_reaches_an_online_match() {
     assert_eq!(phone.told()["own"], json!([]));
     assert!(std::fs::read(phone.dir.join("sd.raw")).unwrap() == card);
 
+    // What the page leaves out is left out: a skin's pictures are its own, not of a mod looked at, and an install is
+    // refused for the network this test doesn't have, not for how it was asked.
+    let of = |more: Value| phone.ask("skins_libraryPictures", more)["pictures"].clone();
+    let pictures = of(json!({ "shas": [sha] }));
+    assert_eq!(pictures.as_object().unwrap().len(), 1, "{pictures}");
+    assert_eq!(of(json!({ "shas": [sha], "looked": "__undefined" })), pictures);
+    let failed = phone.backend.invoke("skins_listingInstall", json!({ "id": "x", "name": "x", "author": "__undefined", "shas": "__undefined" }));
+    assert!(!failed.clone().unwrap_err().contains("payload"), "{failed:?}");
+
     // What a phone doesn't have says so.
     assert_eq!(phone.ask("skins_thumbs", json!({ "shas": [sha] })), json!({ "thumbs": { sha.as_str(): null } }));
     assert!(phone.backend.invoke("stages_library", json!({})).unwrap_err().starts_with("Not available on Android yet"));

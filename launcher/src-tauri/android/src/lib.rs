@@ -138,7 +138,8 @@ impl Backend {
     }
 
     /// An endpoint's answer. Blocks: the app calls it on a thread of its own.
-    pub fn invoke(&self, name: &str, payload: Value) -> Result<Value, String> {
+    pub fn invoke(&self, name: &str, mut payload: Value) -> Result<Value, String> {
+        leave_out_undefined(&mut payload);
         if let Some(answer) = without_the_game(name, &payload) {
             return answer;
         }
@@ -165,6 +166,20 @@ impl Backend {
             &|_| PlayerFiles::default(),
         )?;
         Ok(ppo_common::fs_stat::is_file(dir.join("pplus.overlay")).then(|| Cards { recomp: recomp_list(&file), dolphin: file }))
+    }
+}
+
+/// What the page left undefined comes as this text (launcher/src/android/electron_shim.ts `encode`); the desktop's
+/// endpoints know it as a member that isn't there.
+fn leave_out_undefined(value: &mut Value) {
+    const UNDEFINED: &str = "__undefined";
+    match value {
+        Value::Object(members) => {
+            members.retain(|_, v| v.as_str() != Some(UNDEFINED));
+            members.values_mut().for_each(leave_out_undefined);
+        }
+        Value::Array(items) => items.iter_mut().for_each(leave_out_undefined),
+        _ => {}
     }
 }
 

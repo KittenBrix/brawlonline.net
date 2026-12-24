@@ -68,7 +68,7 @@ def main():
         print("::error::skins: the library doesn't answer: " + library["error"])
         return 1
 
-    query = {"sort": "popular", "search": "", "kind": None}
+    query = {"sort": "popular", "search": "", "kind": None, "featured": False, "since": None}
     listing = run(f"(async()=>(await {skins}.listing({json.dumps(query)},1)))()")
     items = listing.get("ok", {}).get("items", []) if isinstance(listing.get("ok"), dict) else []
     print(f"skins: GameBanana's list: {len(items)} mods", "" if items else json.dumps(listing)[:500])

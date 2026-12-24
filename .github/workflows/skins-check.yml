@@ -3,7 +3,7 @@ name: Skins check
 on:
   push:
     branches: [claude/pensive-ptolemy-5nbslj]
-    paths: ['.github/workflows/skins-check.yml', '.github/scripts/android-skins-check.py']
+    paths: ['.github/workflows/skins-check.yml', '.github/scripts/android-skins-check.py', 'launcher/src-tauri/android/**']
 permissions:
   contents: read
 jobs:
@@ -22,6 +22,15 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           gh release download android-v0.2.69-1 -p '*-Android-arm64.apk' -O new.apk
+          # The library as it is here, in that APK, signed with a key of this run.
+          bash launcher/src-tauri/android/build.sh
+          mkdir -p lib/arm64-v8a && cp launcher/src-tauri/android/target/aarch64-linux-android/release/libbrawlskins.so lib/arm64-v8a/
+          zip -q -d new.apk 'META-INF/*' || true
+          zip -q -0 new.apk lib/arm64-v8a/libbrawlskins.so
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/3[5-9]* | tail -1)
+          "$tools/zipalign" -P 16 4 new.apk aligned.apk && mv aligned.apk new.apk
+          keytool -genkeypair -keystore k.jks -storepass throwaway -keypass throwaway -alias k -keyalg RSA -validity 9 -dname CN=test 2>/dev/null
+          "$tools/apksigner" sign --ks k.jks --ks-pass pass:throwaway new.apk
           python3 -m venv venv && venv/bin/pip -q install websocket-client
           cat > run.sh <<'SH'
           set -u
@@ -31,7 +40,7 @@ jobs:
           sleep 40
           venv/bin/python .github/scripts/android-skins-check.py --install; code=$?
           adb logcat -d -v time > log.txt
-          grep -E "BrawlOnlineLauncher|UnsatisfiedLink|dlopen|FATAL|Fatal signal|chromium" log.txt | cut -c1-300 | tail -60
+          grep -E "BrawlOnlineLauncher|UnsatisfiedLink|dlopen|FATAL|Fatal signal|chromium" log.txt | grep -v '	at ' | cut -c1-300 | tail -40
           exit $code
           SH
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
