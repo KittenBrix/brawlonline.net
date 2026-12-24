@@ -31,6 +31,7 @@ import {
   ipc_multiviewGetState,
   ipc_multiviewOpen,
 } from "../spectate/ipc";
+import { setupControllerMode } from "./controller_mode";
 import { callApp, unhandledEndpoints } from "./electron_shim";
 import { setupGamesTable } from "./games_table";
 import {
@@ -45,6 +46,8 @@ const { accountsManager, serviceUrls, accountsClient } = setupAccountsIpc();
 
 // The games table the desktop's Rust app gives since 0.2.57 (games_table.ts).
 setupGamesTable(() => accountsClient.gamesTable(), appPaths().data);
+
+setupControllerMode();
 
 // Multiview (the desktop's window of several spectated games): not on a phone, its button hidden (spectate.tsx).
 ipc_multiviewGetState.main!.handle(async () => ({ state: { open: false } }));

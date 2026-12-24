@@ -29,6 +29,14 @@ extern "C" fn changed(json: *const c_char) {
     }
 }
 
+/// The page's controller mode (src/main/ipc.ts `setControllerMode`, as gamecube_adapter.rs answers it on the desktop): no
+/// adapter of the launcher's own here. The page does not take this file's event since 0.2.65, so nothing starts it yet.
+pub fn register(registry: &mut ppo_ipc::Registry, _events: ppo_ipc::Events) {
+    registry.handle("setControllerMode", |_mode: serde_json::Value| async move {
+        Ok(serde_json::json!({ "gameOpen": false, "adapter": "none", "controllers": 0, "buttons": 0 }))
+    });
+}
+
 pub fn start(window: WebviewWindow) {
     *WINDOW.lock().unwrap() = Some(window);
     // SAFETY: a plain call into the app's Swift; `changed` lives as long as the program.

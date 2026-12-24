@@ -436,6 +436,20 @@ export const ModsView = (props: ModsViewProps) => {
           </span>
         </Tooltip>
         <div className={styles.headControls}>
+          {/* A phone's Add game: a disc image from Android's file picker, to play offline. Held sideways too: the
+              games sidebar has no add button on Android, so this was the only way in, and it was upright only. */}
+          {android && (
+            <Button
+              size="small"
+              variant="outlined"
+              color="inherit"
+              startIcon={<AddRoundedIcon />}
+              onClick={props.onAddBuild}
+              data-testid="phone-add-game"
+            >
+              {Messages.addBuild()}
+            </Button>
+          )}
           {state && (
             <ControllerMenu
               controller={state.controller}
