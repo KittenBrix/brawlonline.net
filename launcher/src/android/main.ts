@@ -12,6 +12,7 @@ import {
   ipc_cancelRoomLaunch,
   ipc_closeNetplayForSwitch,
   ipc_gameSwitchRequest,
+  ipc_netplayFocused,
   ipc_prepareRoomLaunch,
   ipc_prepareSearchGames,
   ipc_setPlaybackOverlay,
@@ -31,6 +32,8 @@ import {
   ipc_multiviewGetState,
   ipc_multiviewOpen,
 } from "../spectate/ipc";
+import { gameOpenNow } from "@/lib/dolphin/use_dolphin_store";
+
 import { setupControllerMode } from "./controller_mode";
 import { callApp, unhandledEndpoints } from "./electron_shim";
 import { setupGamesTable } from "./games_table";
@@ -48,6 +51,9 @@ const { accountsManager, serviceUrls, accountsClient } = setupAccountsIpc();
 setupGamesTable(() => accountsClient.gamesTable(), appPaths().data);
 
 setupControllerMode();
+
+// Whether the player looks at the open game (match_alert.ts): on a phone the game is in front while it is open.
+ipc_netplayFocused.main!.handle(async () => ({ focused: gameOpenNow() }));
 
 // Multiview (the desktop's window of several spectated games): not on a phone, its button hidden (spectate.tsx).
 ipc_multiviewGetState.main!.handle(async () => ({ state: { open: false } }));
