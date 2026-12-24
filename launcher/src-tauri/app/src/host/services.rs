@@ -303,6 +303,9 @@ impl AppForMain for MainApp {
         #[cfg(target_os = "ios")]
         return crate::host::system::power_state();
         #[cfg(not(target_os = "ios"))]
+        #[cfg(windows)]
+        return Some(ppo_main::power_info::windows_power_line());
+        #[cfg(not(windows))]
         (self.platform() == "linux").then(ppo_main::power_info::linux_power_line)
     }
     fn show_save_dialog(&self, options: SaveDialogOptions) -> BoxFuture<'static, MainResult<SaveDialogResult>> {

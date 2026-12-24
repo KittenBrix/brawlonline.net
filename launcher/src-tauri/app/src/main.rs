@@ -38,10 +38,14 @@ mod menu;
 mod ios_emissary;
 #[cfg_attr(mobile, path = "mobile/multiview_window.rs")]
 mod multiview_window;
+mod music_tab;
+mod notification_sounds;
 mod protocols;
 mod shell;
 mod shutdown;
 mod single_instance;
+mod skin_cards;
+mod song_player;
 #[cfg(windows)]
 mod webview2_setup;
 #[cfg(windows)]
@@ -129,7 +133,7 @@ pub fn main() {
     // Linux: what GTK and WebKitGTK read as they start (the window's class, the renderer's
     // switches), still before any other thread exists.
     #[cfg(target_os = "linux")]
-    linux::prepare(prepared.test_mode.active, prepared.remote_debugging_port);
+    linux::prepare(prepared.test_mode.active, prepared.remote_debugging_port, linux::stored_hardware_acceleration(&prepared.app.paths.user_data));
     applog::AppLog::install(platform_log.clone());
     let env = env::AppEnv::read(&prepared);
 
@@ -169,9 +173,12 @@ pub fn main() {
     let pending_links = Arc::new(links::PendingLinks::default());
     let mut registry = ppo_ipc::Registry::new();
     shell::register(&mut registry);
+    notification_sounds::register(&mut registry);
+    song_player::register(&mut registry);
     life::register(&mut registry, pending_links.clone(), platform_log.clone());
-    let services = Arc::new(host::services::HostServices::new(env.app_info.clone(), argv.clone(), env.test_mode, env.launcher_dir.clone(), env.node_env_production));
     let app_events = Arc::new(install_modules::AppEvents::default());
+    gamecube_adapter::register(&mut registry, ppo_ipc::Events::new(app_events.clone()));
+    let services = Arc::new(host::services::HostServices::new(env.app_info.clone(), argv.clone(), env.test_mode, env.launcher_dir.clone(), env.node_env_production));
     // The replay database's later steps wait for the app to be ready: the backup's file calls and
     // the driver's start (ppo_database::start; released in `setup` below), so their lines come after
     // `ready` in main.log.
