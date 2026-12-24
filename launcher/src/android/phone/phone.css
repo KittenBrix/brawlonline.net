@@ -196,3 +196,16 @@
     margin-left: 52px;
   }
 }
+
+/* ---- Skins (skins_page.tsx, skins_parts.tsx beside this file; not on iOS, which has no .android-skins) ---- */
+
+.android-skins {
+  display: contents;
+}
+
+/* One tab is there, and what makes pictures in a second Dolphin is not. */
+.android-skins .skins_page__tabs,
+.android-skins .skins_page__generate,
+.android-skins .skins_page__costume button:has([data-testid="PlayArrowIcon"]) {
+  display: none;
+}

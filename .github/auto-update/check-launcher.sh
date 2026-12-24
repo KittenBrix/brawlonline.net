@@ -112,5 +112,21 @@ if [ "$tests_failed" = true ]; then
 else
   echo "- launcher: $(grep -E "^ +Tests " "$tmp/vitest.txt" | tr -s ' ' | head -1)" >>"$REPORT"
 fi
+# The Skins page's backend for the app (src-tauri/android) over the desktop's crates as they are now. The APK is built
+# without it when this fails (android.yml's skins job), so it goes to a person first, not to every phone.
+if [ -f src-tauri/android/Cargo.toml ]; then
+  if (cd src-tauri/android && cargo test) >"$tmp/skins.txt" 2>&1; then
+    echo "- launcher: the app's skins library builds and passes its test" >>"$REPORT"
+  else
+    {
+      echo "- **launcher: the app's skins library (src-tauri/android) doesn't build or fails its test:**"
+      echo '```'
+      grep -E "^error|panicked|FAILED" -A4 "$tmp/skins.txt" | head -30
+      echo '```'
+    } >>"$REPORT"
+    tail -40 "$tmp/skins.txt"
+    ok=false
+  fi
+fi
 echo "ok=$ok" >>"$out"
 exit 0

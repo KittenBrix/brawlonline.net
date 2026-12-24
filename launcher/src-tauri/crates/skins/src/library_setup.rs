@@ -44,6 +44,12 @@ pub fn skins_in_game() -> bool {
     std::env::var("PPO_SKINS_IN_GAME").map_or(true, |v| v != "0")
 }
 
+/// `PPO_SKINS_ONLINE=0` (the Android app): no skin reaches an online match. The extra slots play their stock costume
+/// there, and no skin takes the place of one of the game's costumes, which online games load.
+pub fn skins_online() -> bool {
+    std::env::var("PPO_SKINS_ONLINE").map_or(true, |v| v != "0")
+}
+
 /// Writes the list of `builds`' cards a Dolphin starts with, for `use_` (card_list.rs), and answers its
 /// file. `more`: the player's other files for a build's card (their music).
 pub fn card_list(
@@ -139,7 +145,7 @@ fn skins_overlay(
         files = overlay_files(&vol, PPLUS_ROOT, &fighters, &skins)?;
         LOG.info(format!("Play: {} skins in extra slots ({} files)", skins.len(), files.len()));
     }
-    let replaced = replace_costumes(&library, &vol, &mut files)?;
+    let replaced = if skins_online() { replace_costumes(&library, &vol, &mut files)? } else { Vec::new() };
     if files.is_empty() && placements.is_empty() {
         return without_skins(card, out, more);
     }
@@ -148,6 +154,7 @@ fn skins_overlay(
     let free = play_room(card)?;
     let extra: u64 = files.iter().map(|f| f.data.len() as u64).sum();
     let room = free.saturating_sub(extra + more.size() + play_files::CARD_MARGIN.min(free / 4));
+    let room = if skins_online() { room } else { 0 };
     let dir = pictures::pictures_dir(user_data);
     library_pictures(&library, &dir);
     let placed: Vec<_> = placements.into_iter().filter_map(|p| library.get(&p.sha256).cloned().map(|s| (p, s))).collect();

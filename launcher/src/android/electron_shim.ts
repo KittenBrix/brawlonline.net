@@ -108,7 +108,7 @@ const localHandlers = new Map<string, (event: unknown, payload: any) => Promise<
 const HTTP_HEADERS_MS = 30_000;
 const DEFAULT_CALL_MS = 120_000;
 const UNBOUNDED_CALLS =
-  /^(android:(pick|card|copy|save|check|play|logs|modBoot|configure|closeGame)|showOpenDialog|download|emissary_install|getProjectPlus|preparePPlus|runNetwork|gameAssets_extract|launchNetplay|checkForUpdate|checkValidIso|joinRoomInGame)/;
+  /^(android:(pick|card|copy|save|check|play|logs|modBoot|configure|closeGame)|showOpenDialog|download|emissary_install|getProjectPlus|preparePPlus|runNetwork|gameAssets_extract|launchNetplay|checkForUpdate|checkValidIso|joinRoomInGame|skins_(libraryImport|importLink|listingLook|listingInstall))/;
 
 export function callDeadline(name: string): number | null {
   if (name === "android:httpStream") return HTTP_HEADERS_MS;
@@ -247,9 +247,9 @@ export const shell = {
 };
 
 export const webUtils = {
-  // A File from a picker or a drop has no path in a WebView.
-  getPathForFile(_: File): string {
-    return "";
+  // A File from a picker or a drop has no path in a WebView. One of the app's own picker (phone/skins_parts.tsx) names it.
+  getPathForFile(file: File & { androidPath?: string }): string {
+    return file.androidPath ?? "";
   },
 };
 

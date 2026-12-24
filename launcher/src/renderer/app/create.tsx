@@ -96,8 +96,6 @@ export function createApp({ services }: { services: Services }): {
     {
       // docs/design/skins.md: costume previews rendered by the game, the Project+ HD textures.
       subpath: "skins",
-      // Not in the Android app: the desktop's Rust app makes its skins, which the phone's backend doesn't have.
-      hidden: window.launcher?.bootstrap?.isAndroid === true && !window.launcher.bootstrap.isIos,
       title: () => Messages.skins(),
       Component: SkinsRoute,
       Icon: CheckroomOutlinedIcon,

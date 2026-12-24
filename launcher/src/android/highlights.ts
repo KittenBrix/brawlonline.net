@@ -23,10 +23,19 @@ import { DETECTOR_VERSION } from "../replays/highlights/detect_highlights";
 import { ManualClips } from "../replays/highlights/manual_clips";
 import { matchFrames } from "../replays/highlights/match_frames";
 import type { GameHighlights, HighlightPlayItem, ReplayHighlights } from "../replays/highlights/types";
-import { ipc_allHighlightsEvent, ipc_getAllHighlights, ipc_getReplayHighlights } from "../replays/ipc";
+import {
+  ipc_allHighlightsEvent,
+  ipc_findHighlightStrings,
+  ipc_getAllHighlights,
+  ipc_getReplayHighlights,
+  ipc_highlightStringsEvent,
+  ipc_searchHighlightStrings,
+  ipc_starredHighlightStrings,
+} from "../replays/ipc";
 import { readReplayHeader } from "../replays/replay_format";
 import { callApp, ipcRenderer } from "./electron_shim";
 import { appPaths, playback } from "./game";
+import { StringsFilter } from "./highlight_strings";
 import { readFile, rename, stat, writeFile } from "./modules/fs";
 import { replayFiles } from "./replays";
 
@@ -114,6 +123,13 @@ const empty = (): ReplayHighlights => ({ detectorVersion: DETECTOR_VERSION, play
 
 let queue: Promise<unknown> = Promise.resolve();
 
+/** One replay is looked at at a time. */
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const next = queue.then(run, run);
+  queue = next.catch(() => undefined);
+  return next;
+}
+
 /** `file`'s highlights: from the cache, else found now (one replay at a time) and kept. */
 function getHighlights(file: string): Promise<ReplayHighlights> {
   const run = async () => {
@@ -136,9 +152,7 @@ function getHighlights(file: string): Promise<ReplayHighlights> {
     saveSoon();
     return result;
   };
-  const next = queue.then(run, run);
-  queue = next.catch(() => undefined);
-  return next;
+  return inTurn(run);
 }
 
 /** When the game was played: from our replays' names ("2026-10-20 1635 ..."), else the file's time. */
@@ -151,6 +165,10 @@ async function replayDate(file: string): Promise<string> {
     return new Date(0).toISOString();
   }
 }
+
+const allReplays = async () => [
+  ...new Set((await Promise.all(replayFolders().map((f) => replayFiles(f)))).flat()),
+];
 
 const hasAny = (h: ReplayHighlights) => !h.error && (h.highlights.length > 0 || h.clips.length > 0);
 
@@ -176,7 +194,7 @@ async function fill(gen: number, files: string[], total: number) {
 
 ipc_getAllHighlights.main!.handle(async () => {
   const gen = ++generation;
-  const files = [...new Set((await Promise.all(replayFolders().map((f) => replayFiles(f)))).flat())];
+  const files = await allReplays();
   const games: GameHighlights[] = [];
   const pending: string[] = [];
   for (const file of files) {
@@ -190,6 +208,19 @@ ipc_getAllHighlights.main!.handle(async () => {
 });
 
 ipc_getReplayHighlights.main!.handle(async ({ filePath }) => getHighlights(filePath));
+
+// The filter's strings of hits (highlight_strings.ts).
+const filter = new StringsFilter({
+  file: () => `${appPaths().launcher}/highlight-strings.json`,
+  replays: allReplays,
+  date: replayDate,
+  inTurn,
+  emit: (progress) => void ipc_highlightStringsEvent.main!.trigger(progress),
+  pauseMs: BETWEEN_REPLAYS_MS,
+});
+ipc_findHighlightStrings.main!.handle(async () => filter.start());
+ipc_searchHighlightStrings.main!.handle(async (search) => filter.search(search));
+ipc_starredHighlightStrings.main!.handle(async ({ starred }) => filter.starred(starred));
 
 // Playing them: the app's playback, as the desktop's playback Dolphin (its seek bar's stars and the list's place too).
 ipc_playHighlights.main!.handle(async ({ items, commandId, list, updateOnly }) => {

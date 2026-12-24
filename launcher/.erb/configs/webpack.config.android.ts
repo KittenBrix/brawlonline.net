@@ -18,6 +18,13 @@ const android = (file: string) => path.join(webpackPaths.srcPath, "android", fil
 const PHONE_PAGES: [RegExp, string][] = [
   [/[\\/]renderer[\\/]pages[\\/]play[\\/]play_page\.tsx$/, android("phone/play_page.tsx")],
   [/[\\/]renderer[\\/]pages[\\/]leaderboard[\\/]leaderboard_page\.tsx$/, android("phone/leaderboard_page.tsx")],
+  // The Skins page, and the parts of it a phone has another of (or none).
+  [/[\\/]renderer[\\/]pages[\\/]skins[\\/]skins_page\.tsx$/, android("phone/skins_page.tsx")],
+  [
+    /[\\/]renderer[\\/]pages[\\/]skins[\\/](costume_picker|generate_art|import_button|marks|picture_menu|place_button|texture_packs|use_auto_art|viewer)\.tsx?$/,
+    android("phone/skins_parts.tsx"),
+  ],
+  [/[\\/]renderer[\\/]pages[\\/](music[\\/]music_page|stages[\\/]stages_page)\.tsx$/, android("phone/skins_parts.tsx")],
 ];
 
 const configuration = mergeWithCustomize({

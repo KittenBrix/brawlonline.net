@@ -206,10 +206,38 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  # The Skins page's backend (launcher/src-tauri/android, the desktop's own crates) as the APK's libbrawlskins.so. Never
+  # in the way of a release: without it the app is built as before, and its Skins page says this build has none.
+  skins:
+    needs: check
+    if: needs.check.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            launcher/src-tauri/android/target
+          key: android-skins-${{ hashFiles('launcher/src-tauri/android/Cargo.lock') }}
+      - name: Build
+        working-directory: launcher/src-tauri/android
+        run: bash build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: skins
+          path: launcher/src-tauri/android/target/aarch64-linux-android/release/libbrawlskins.so
+          retention-days: 3
+          if-no-files-found: error
+
   # EmissaryRecomp at android.lock's commit in the workspace (its tools, runtime and app shell), this repository in
   # brawlonline/ (the core and Dolphin the app is built with).
   apk:
-    needs: [check, launcher]
+    needs: [check, launcher, skins]
     runs-on: windows-2025
     timeout-minutes: 355
     defaults:
@@ -363,6 +391,11 @@ jobs:
         with:
           name: plugins
           path: ${{ runner.temp }}/plugins
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          name: skins
+          path: ${{ runner.temp }}/skins
 
       # The release key. A published release must have it: every release is signed with the same key, or an update
       # does not install over the one before.
@@ -402,6 +435,9 @@ jobs:
             if ($env:PUBLISH -eq 'true') { throw 'emissary_in_apk is for test builds: it is never published' }
             $extra += '-EmissaryInApk'
           }
+          $skins = "$env:RUNNER_TEMP\skins\libbrawlskins.so"
+          if (Test-Path $skins) { $extra += @('-SkinsLibrary', $skins) }
+          else { Write-Output '::warning::no libbrawlskins.so (the skins job): the app is built without its Skins page' }
           # -BrawlOnline: the core from this repository's checkout as it is (no brawl-online-core-android.patch).
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/android/build.ps1 -Abi arm64-v8a -ApkAbis arm64-v8a `
             -Release -Jobs 4 -Game $env:EMISSARY_GAME -Sdk $env:ANDROID_HOME -Jdk $env:JAVA_HOME `
@@ -560,6 +596,44 @@ jobs:
           adb logcat -c
           start
           check second-start
+          # Dolphin's process (its native library calls into its Java by name, which the APK's shrinking must have left)
+          # and its settings screen. They are the app's own screens, so only root may start them from here.
+          echo "== Dolphin =="
+          adb root >/dev/null; sleep 5; adb wait-for-device
+          adb logcat -c
+          D=net.brawlonline.emissary.dolphin
+          adb shell am start -W -n "$PKG/$D.DolphinPlayActivity"
+          sleep 10
+          adb shell am start -W -n "$PKG/$D.DolphinControllersActivity"
+          sleep 20
+          adb exec-out screencap -p > logcat-dolphin.png
+          if crashed dolphin; then echo "::error::dolphin: the app crashed"; fail=1
+          elif ! adb shell pidof "$PKG:dolphin" >/dev/null; then echo "::error::dolphin: its process is not running"; fail=1
+          else echo "dolphin: running, no crash"; fi
+          # The Skins page, by its place in the sidebar: its library loads when the page asks it for something. A page
+          # that isn't found is only said (a dialog of a new version may be over it).
+          echo "== the Skins page =="
+          adb logcat -c
+          adb shell am force-stop "$PKG"
+          start; sleep 40
+          adb exec-out uiautomator dump /dev/tty > window.xml 2>/dev/null || true
+          at=$(python3 - <<'PY'
+          import re
+          nodes = re.findall(r"<node [^>]*>", open("window.xml", errors="replace").read())
+          for n in nodes:
+              if re.search(r'(text|content-desc)="Skins\b', n):
+                  x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n).groups())
+                  if x2 > x1 and y2 > y1:
+                      print((x1 + x2) // 2, (y1 + y2) // 2)
+                      break
+          PY
+          )
+          if [ -n "$at" ]; then adb shell input tap $at; sleep 20; else echo "::warning::skins: not found on the screen"; fi
+          adb exec-out screencap -p > logcat-skins.png
+          if crashed skins; then echo "::error::skins: the app crashed"; fail=1
+          elif grep -q "UnsatisfiedLinkError.*brawlskins" logcat-skins.txt; then echo "::error::skins: the library doesn't load"; fail=1
+          elif grep -q "skins: the library started" logcat-skins.txt; then echo "skins: the library started"
+          else echo "::warning::skins: the library was not asked for"; fi
           exit $fail
           SH
       - name: Start it in an emulator
@@ -576,7 +650,10 @@ jobs:
         if: always()
         with:
           name: smoke-logcat
-          path: logcat-*.txt
+          path: |
+            logcat-*.txt
+            logcat-*.png
+            window.xml
           retention-days: 7
 
   publish:
