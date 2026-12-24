@@ -1,0 +1,1358 @@
+diff --git a/launcher/src-tauri/crates/dolphin/src/manager/netplay.rs b/launcher/src-tauri/crates/dolphin/src/manager/netplay.rs
+index 5b5d01dbee7f8065461cc2b9d7d3e70bacc21da6..395f3e6d6e64d533905b5a1c5c384da0a0d72ca4 100644
+--- a/launcher/src-tauri/crates/dolphin/src/manager/netplay.rs
++++ b/launcher/src-tauri/crates/dolphin/src/manager/netplay.rs
+@@ -167,6 +167,12 @@ impl DolphinManager {
+                 }
+             }
+         }
++        // iOS has no Dolphin to fall back to: the reason EmissaryRecomp did not start is the answer.
++        if cfg!(target_os = "ios") {
++            let why = emissary_fallback.as_ref().map_or_else(|| "nothing to play: no SD card".to_owned(), |f| f.to_string());
++            LOG.error(format!("EmissaryRecomp did not start: {why}"));
++            return Err(InstallError::new(format!("The game could not start ({why}).")));
++        }
+         let params = build_netplay_dolphin_args(&NetplayArgsInput {
+             user_args: netplay_installation.user_args(),
+             sd_card_image: sd_card_image.clone(),
+diff --git a/launcher/src/renderer/app/app.tsx b/launcher/src/renderer/app/app.tsx
+index e9fcf1c5d10110a8a1e79ec424164c44412a56fa..c3fd875c58c1373ba95cc5e3c3182ebd98482f16 100644
+--- a/launcher/src/renderer/app/app.tsx
++++ b/launcher/src/renderer/app/app.tsx
+@@ -2,6 +2,7 @@ import React from "react";
+ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+ 
+ import { LoginDialog } from "@/app/header/login_dialog";
++import { PhoneModsPopup } from "@/app/shell/phone_mods_popup";
+ import { PlayersRail } from "@/app/shell/players_rail";
+ import type { NavItem } from "@/app/shell/sidebar";
+ import { Sidebar } from "@/app/shell/sidebar";
+@@ -15,11 +16,13 @@ import { ChangelogDialog } from "@/lib/changelog/changelog_dialog";
+ import { CooldownNoticeDialog } from "@/lib/cooldown/cooldown_notice_dialog";
+ import { EmissaryDialog } from "@/lib/emissary/emissary_dialog";
+ import { OnlineGameSync } from "@/lib/hooks/online_game_sync";
++import { RatingSync } from "@/lib/hooks/rating_sync";
+ import { installPPlusBuildDialogPreview, PPlusBuildDialog } from "@/lib/pplus/pplus_build_dialog";
+ import { installReplayVersionDialogPreview, ReplayVersionDialog } from "@/lib/pplus/replay_version_dialog";
+ import { refreshPPlusVersions } from "@/lib/pplus/use_pplus_versions";
+ import { ProjectPunchDialog } from "@/lib/project_punch/project_punch_dialog";
+-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
++import { WatchDownloadDialog } from "@/lib/spectate/watch_download_dialog";
++import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
+ import type { AuthUser } from "@/services/auth/types";
+ 
+ type MenuItem = NavItem & {
+@@ -43,7 +46,7 @@ export type MainMenuItem =
+ 
+ export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem[] }) => {
+   const defaultRoute = menuItems.find((item) => item.default);
+-  const [controllerMode] = useSettingsControllerMode();
++  const controllerMode = useControllerLayout();
+   const visibleItems = React.useMemo(() => menuItems.filter((item) => !item.hidden), [menuItems]);
+   // Which Project+ releases' replays can play here (the replay rows' version tags).
+   React.useEffect(() => {
+@@ -69,6 +72,7 @@ export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem
+       }}
+     >
+       <OnlineGameSync />
++      <RatingSync />
+       {!controllerMode && <Sidebar items={visibleItems} />}
+       {/* The page, with the chat bar under it (its windows open over the page, never over the sidebar or rail). It is
+           the backdrop the sidebars and the page's cards sit over (docs/design/depth-and-motion.md): what paints itself
+@@ -88,33 +92,47 @@ export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem
+           } as React.CSSProperties
+         }
+       >
+-        <main
++        <div
+           style={{
++            position: "relative",
+             flex: 1,
+             minWidth: 0,
+             minHeight: 0,
+-            overflow: "auto",
+             display: "flex",
+           }}
+         >
+-          <PageEnter>
+-            <Routes>
+-              {menuItems.map((item) => {
+-                const element = item.private ? (
+-                  <AuthGuard fallback={<LoginNotice />} render={(user) => <item.Component user={user} />} />
+-                ) : (
+-                  <item.Component />
+-                );
+-                return <Route key={item.subpath} path={`${item.subpath}/*`} element={element} />;
+-              })}
+-              {/* The Home tabs' old addresses (route memory, links, page requests). */}
+-              <Route path="home/spectate/*" element={<Navigate replace={true} to="/main/spectate" />} />
+-              <Route path="home/mods/*" element={<Navigate replace={true} to="/main/other-games" />} />
+-              <Route path="home/*" element={<Navigate replace={true} to="/main/play" />} />
+-              {defaultRoute && <Route path="*" element={<Navigate replace={true} to={`${defaultRoute.subpath}`} />} />}
+-            </Routes>
+-          </PageEnter>
+-        </main>
++          <main
++            style={{
++              flex: 1,
++              minWidth: 0,
++              minHeight: 0,
++              overflow: "auto",
++              display: "flex",
++            }}
++          >
++            <PageEnter>
++              <Routes>
++                {menuItems.map((item) => {
++                  const element = item.private ? (
++                    <AuthGuard fallback={<LoginNotice />} render={(user) => <item.Component user={user} />} />
++                  ) : (
++                    <item.Component />
++                  );
++                  return <Route key={item.subpath} path={`${item.subpath}/*`} element={element} />;
++                })}
++                {/* The Home tabs' old addresses (route memory, links, page requests). */}
++                <Route path="home/spectate/*" element={<Navigate replace={true} to="/main/spectate" />} />
++                <Route path="home/mods/*" element={<Navigate replace={true} to="/main/other-games" />} />
++                <Route path="home/*" element={<Navigate replace={true} to="/main/play" />} />
++                {defaultRoute && (
++                  <Route path="*" element={<Navigate replace={true} to={`${defaultRoute.subpath}`} />} />
++                )}
++              </Routes>
++            </PageEnter>
++          </main>
++          {/* The Android app's chat bar or rail Mods button: the games list over this page (Android). */}
++          <PhoneModsPopup />
++        </div>
+         {controllerMode && <Sidebar items={visibleItems} />}
+         {/* Over the pages' top padding, under the chat's windows (after it, they win). */}
+         <WindowDragStrip height={16} />
+@@ -124,6 +142,7 @@ export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem
+       <ProfileDialog />
+       <LoginDialog />
+       <ReplayVersionDialog />
++      <WatchDownloadDialog />
+       <PPlusBuildDialog />
+       <ProjectPunchDialog />
+       <EmissaryDialog />
+diff --git a/launcher/src/renderer/app/global_controller_host.tsx b/launcher/src/renderer/app/global_controller_host.tsx
+index e523cdf2aef463475245bf09530a6ff2b56b4a41..15553197bac62fd934c83fdb0109b1c386ee5292 100644
+--- a/launcher/src/renderer/app/global_controller_host.tsx
++++ b/launcher/src/renderer/app/global_controller_host.tsx
+@@ -14,7 +14,7 @@ import { useGamepadNav } from "@/lib/hooks/use_gamepad_nav";
+ import { useLastPage } from "@/lib/hooks/use_last_page";
+ import { useFriendsModal } from "@/lib/social/use_friends_modal";
+ import { OnlinePlayers } from "@/pages/home/overview/online_players/online_players";
+-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
++import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
+ 
+ import { ControllerFocusRing } from "./controller_focus_ring";
+ import styles from "./global_controller_host.module.css";
+@@ -34,7 +34,7 @@ export const GlobalControllerHost = React.memo(function GlobalControllerHost() {
+   const closeModal = useFriendsModal((s) => s.closeModal);
+   const toggleModal = useFriendsModal((s) => s.toggle);
+ 
+-  const controllerMode = useSettingsControllerMode();
++  const controllerMode = useControllerLayout();
+   const inSettings = location.pathname.startsWith("/settings");
+ 
+   const toggleSettings = () => {
+diff --git a/launcher/src/renderer/app/shell/sidebar.module.css b/launcher/src/renderer/app/shell/sidebar.module.css
+index 6e4f080b5d7bb8f3ce1f86f7d71c36db0cbfbc95..6e368f7fc3bf49d18f5b0e07271b41e51d37d85e 100644
+--- a/launcher/src/renderer/app/shell/sidebar.module.css
++++ b/launcher/src/renderer/app/shell/sidebar.module.css
+@@ -114,6 +114,9 @@
+ .folded .version {
+   padding-right: 0;
+   margin-top: 2px;
++  /* A phone's "v0.2.49 test" goes on two lines in the folded column. */
++  white-space: normal;
++  text-align: center;
+ }
+ 
+ .logo {
+@@ -390,7 +393,12 @@
+   padding: 0 4px;
+ }
+ 
+-/* Folded there is no room beside the icon: the count alone. */
++/* Folded there is no room beside the icon: the count alone, on the icon's corner. The row of them took its width in
++   the square and pushed Spectate's icon off its centre. */
++.folded .badges {
++  display: contents;
++}
++
+ .folded .badges > svg {
+   display: none;
+ }
+@@ -511,6 +519,152 @@
+   border-image: none;
+ }
+ 
++/* ---- Folded on a phone (usePhoneLayout): a wider column, bigger buttons easier to hit, and the pages and the bottom
++   group spread down the column's height instead of a gap between them ---- */
++
++.phone {
++  width: 81px;
++  padding: 16px 0 14px;
++  justify-content: space-evenly;
++}
++
++.phone .spacer {
++  flex: 0 1 24px;
++  min-height: 8px;
++}
++
++.phone .logoIcon {
++  width: 46px;
++  height: 46px;
++}
++
++.phone .logoIcon img {
++  width: 46px;
++  height: 46px;
++}
++
++.phone .nav {
++  align-items: center;
++  gap: 18px;
++}
++
++.phone .navItem {
++  width: 56px;
++  height: 56px;
++  border-radius: 10px;
++}
++
++.phone .navIcon {
++  font-size: 30px !important;
++}
++
++.phone .badge {
++  font-size: 12px;
++  line-height: 16px;
++  padding: 0 5px;
++}
++
++.phone .on .badge {
++  top: -8px;
++  right: -12px;
++}
++
++.phone .tools {
++  gap: 10px;
++  padding-top: 10px;
++}
++
++.phone .tools button {
++  padding: 9px;
++}
++
++.phone .tools svg {
++  font-size: 28px;
++}
++
++.phone .foldButton svg {
++  font-size: 26px;
++}
++
++/* ---- A phone (usePhoneLayout), folded: wider, its buttons bigger, the pages spread down the column and the bottom
++   group's buttons apart, so each is easy to hit ---- */
++
++.phone {
++  width: 81px;
++  padding: 12px 0 14px;
++}
++
++.phone .top {
++  flex: 1 1 auto;
++  display: flex;
++  flex-direction: column;
++  overflow: hidden auto;
++}
++
++.phone .top > .group {
++  flex: 1 1 auto;
++}
++
++.phone .nav {
++  flex: 1 1 auto;
++  align-items: center;
++  justify-content: space-evenly;
++  gap: 8px;
++  padding: 8px 0;
++}
++
++.phone .navItem {
++  width: 56px;
++  height: 56px;
++  border-radius: 10px;
++}
++
++.phone .navIcon {
++  font-size: 30px !important;
++}
++
++.phone .logoIcon {
++  width: 48px;
++  height: 48px;
++}
++
++.phone .logoIcon img {
++  width: 48px;
++  height: 48px;
++}
++
++.phone .spacer {
++  flex: none;
++  min-height: 0;
++  height: 10px;
++}
++
++.phone .group {
++  gap: 6px;
++}
++
++.phone .foldButton svg {
++  font-size: 26px;
++}
++
++.phone .tools {
++  gap: 6px;
++}
++
++.phone .tools button {
++  padding: 9px;
++}
++
++.phone .tools svg {
++  font-size: 28px;
++}
++
++.phone .badge {
++  font-size: 12px;
++  line-height: 17px;
++  padding: 0 5px;
++}
++
+ /* ---- controller-focused main menu pill bar (anchored at the bottom with a fade-in) ---- */
+ @keyframes pillFadeIn {
+   from {
+diff --git a/launcher/src/renderer/app/shell/sidebar.tsx b/launcher/src/renderer/app/shell/sidebar.tsx
+index 48e8ad9ba348b2f2a5cd00fb943c84a5d99dd713..00aaead8adbb8172b3415166c423dfb4d06906aa 100644
+--- a/launcher/src/renderer/app/shell/sidebar.tsx
++++ b/launcher/src/renderer/app/shell/sidebar.tsx
+@@ -12,6 +12,7 @@ import ButtonBase from "@mui/material/ButtonBase";
+ import IconButton from "@mui/material/IconButton";
+ import Popover from "@mui/material/Popover";
+ import Tooltip from "@mui/material/Tooltip";
++import useMediaQuery from "@mui/material/useMediaQuery";
+ import { clsx } from "clsx";
+ import log from "electron-log";
+ import debounce from "lodash/debounce";
+@@ -27,6 +28,7 @@ import { PlayButtonMessages } from "@/app/header/play_button/play_button.message
+ import { StartGameOfflineDialog } from "@/app/header/start_game_offline_dialog";
+ import { UserMenu } from "@/app/header/user_menu/user_menu";
+ import { DiscordIcon } from "@/components/discord_icon";
++import { NotificationsBell } from "@/components/social/notifications_menu";
+ import { ThemeColorButton } from "@/components/theme_color_picker/theme_color_button";
+ import { useDolphinActions } from "@/lib/dolphin/use_dolphin_actions";
+ import { DolphinStatus, useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
+@@ -44,13 +46,16 @@ import type { GamepadDirection } from "@/lib/hooks/use_gamepad_nav";
+ import { useGamepadNav } from "@/lib/hooks/use_gamepad_nav";
+ import { useLocalStorage } from "@/lib/hooks/use_local_storage";
+ import { useLoginModal } from "@/lib/hooks/use_login_modal";
++import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
+ import { useRouteMemory } from "@/lib/hooks/use_route_memory";
+ import { useNotificationSounds, usePlayProjectPlusWith } from "@/lib/hooks/use_settings";
+ import { useSettingsModal } from "@/lib/hooks/use_settings_modal";
++import { useShownVersion } from "@/lib/hooks/use_shown_version";
+ import { useToasts } from "@/lib/hooks/use_toasts";
+ import { useTournamentsUrl } from "@/lib/hooks/use_tournaments_url";
++import { openLatestIosRelease } from "@/lib/ios_release";
+ import { AddonsSettingsMessages } from "@/pages/settings/addons_settings/addons_settings.messages";
+-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
++import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
+ import { useServices } from "@/services";
+ 
+ import { FriendsToolButton } from "./friends_tool_button";
+@@ -64,9 +69,13 @@ import { WindowDragStrip } from "./window_drag_strip";
+ 
+ const isMac = window.launcher.bootstrap.isMac;
+ 
+-/** Open, or folded to its icons; remembered on this computer. */
+-type SidebarChoice = "open" | "folded";
++/**
++ * Open, or folded to its icons; remembered on this computer. `auto` (until the player picks) folds it in a page
++ * narrower than a desktop window can be: a phone held upright at a big Interface zoom (android/viewport.ts).
++ */
++type SidebarChoice = "auto" | "open" | "folded";
+ const SIDEBAR_KEY = "SIDEBAR";
++const NARROW = "(max-width: 759px)";
+ /** The open width, dragged on its right edge (resize_edge.tsx): the width it had before is the least. */
+ const SIDEBAR_WIDTH_KEY = "SIDEBAR_WIDTH";
+ const SIDEBAR_SIZES: EdgeSizes = { min: 216, max: 360, folded: 61 };
+@@ -109,15 +118,23 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
+   const onPlay = (offlineOnly?: boolean) => void play({ offlineOnly });
+   const { startGameOpen, activateOnlineOpen, setStartGameOpen, setActivateOnlineOpen } = usePlayDialogs();
+   const tournamentsUrl = useTournamentsUrl();
+-  const [controllerMode] = useSettingsControllerMode();
+-  const [choice, setChoice] = useLocalStorage<SidebarChoice>(SIDEBAR_KEY, "open");
+-  const folded = choice === "folded";
++  const controllerMode = useControllerLayout();
++  const [choice, setChoice] = useLocalStorage<SidebarChoice>(SIDEBAR_KEY, "auto");
++  const narrow = useMediaQuery(NARROW);
++  // The Android app held sideways: always open, without the fold button.
++  const phone = usePhoneLayout();
++  const shownVersion = useShownVersion();
++  const android = window.launcher?.bootstrap?.isAndroid === true;
++  const sideways = android && !phone;
++  const folded = !sideways && (choice === "folded" || (choice === "auto" && narrow));
+   const [storedWidth, setWidth] = useLocalStorage(SIDEBAR_WIDTH_KEY, SIDEBAR_SIZES.min);
+   const width = clampWidth(storedWidth, SIDEBAR_SIZES);
+   // Folded, the tools are a column: their names show beside them, not over the next one.
+   const toolTip = folded ? "right" : undefined;
+   const foldLabel = folded ? Messages.openSidebar() : Messages.foldSidebar();
+-  const fit = useFoldedFit(!controllerMode && folded);
++  // On a phone the folded column is wider, its buttons bigger and spread down its height (sidebar.module.css .phone):
++  // it is measured for nothing, the tools always a column.
++  const fit = useFoldedFit(!controllerMode && folded && !phone);
+   const { navRef, indicatorRef } = useNavIndicator(!controllerMode && folded);
+ 
+   const activeIndex = useMemo(() => {
+@@ -472,7 +489,7 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
+     <>
+       <aside
+         ref={fit.asideRef}
+-        className={clsx(styles.side, folded && styles.folded, isMac && styles.mac)}
++        className={clsx(styles.side, folded && styles.folded, folded && phone && styles.phone, isMac && styles.mac)}
+         style={folded ? undefined : { width }}
+         data-testid="sidebar"
+         data-folded={folded ? "" : undefined}
+@@ -480,11 +497,12 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
+         <div ref={fit.topRef} className={styles.top} data-cut={fit.cut ? "" : undefined}>
+           <div ref={fit.innerRef} className={styles.group}>
+             <div className={styles.logoRow} data-window-drag={isMac ? "" : undefined}>
+-              {/* The launcher's version under the logo, at its right (the window's corner holds the chat). */}
++              {/* The launcher's version under the logo, at its right (the window's corner holds the chat); on a phone,
++                  the app's own release (use_shown_version.ts). */}
+               <div className={styles.logoStack}>
+                 <LogoButton folded={folded} />
+                 <span className={styles.version} data-testid="sidebar-version">
+-                  v{__VERSION__}
++                  {shownVersion}
+                 </span>
+               </div>
+             </div>
+@@ -516,31 +534,33 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
+         <div className={styles.spacer} data-window-drag={isMac ? "" : undefined} />
+         <div ref={fit.bottomRef} className={styles.group}>
+           {/* The fold arrows: at the bottom, over the search and the player's card (Sarah's board). */}
+-          <div className={styles.foldRow}>
+-            {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
+-              mouse leave and stayed on the screen with the new label (Sarah's board). */}
+-            <Tooltip
+-              key={folded ? "folded" : "open"}
+-              title={foldLabel}
+-              placement={folded ? "right" : "top"}
+-              disableInteractive={true}
+-            >
+-              <IconButton
+-                size="small"
+-                className={styles.foldButton}
+-                aria-label={foldLabel}
+-                aria-expanded={!folded}
+-                data-testid={folded ? "sidebar-open" : "sidebar-fold"}
+-                onClick={() => setChoice(folded ? "open" : "folded")}
++          {!sideways && (
++            <div className={styles.foldRow}>
++              {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
++                mouse leave and stayed on the screen with the new label (Sarah's board). */}
++              <Tooltip
++                key={folded ? "folded" : "open"}
++                title={foldLabel}
++                placement={folded ? "right" : "top"}
++                disableInteractive={true}
+               >
+-                {folded ? (
+-                  <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
+-                ) : (
+-                  <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
+-                )}
+-              </IconButton>
+-            </Tooltip>
+-          </div>
++                <IconButton
++                  size="small"
++                  className={styles.foldButton}
++                  aria-label={foldLabel}
++                  aria-expanded={!folded}
++                  data-testid={folded ? "sidebar-open" : "sidebar-fold"}
++                  onClick={() => setChoice(folded ? "open" : "folded")}
++                >
++                  {folded ? (
++                    <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
++                  ) : (
++                    <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
++                  )}
++                </IconButton>
++              </Tooltip>
++            </div>
++          )}
+           <QueueBox folded={folded} />
+           {currentUser ? (
+             <UserMenu user={currentUser} handleError={showError} variant={folded ? "folded" : "sidebar"} />
+@@ -576,21 +596,24 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
+         {/* The strip by the window buttons (sidebar.module.css .mac). */}
+         <WindowDragStrip height={34} />
+       </aside>
+-      <ResizeEdge
+-        side="left"
+-        width={width}
+-        folded={folded}
+-        sizes={SIDEBAR_SIZES}
+-        testId="sidebar-edge"
+-        onChange={(next) => {
+-          if (next === null) {
+-            setChoice("folded");
+-          } else {
+-            setChoice("open");
+-            setWidth(next);
+-          }
+-        }}
+-      />
++      {/* None in the Android app: a finger on the column's edge would drag it instead of scrolling the page beside it. */}
++      {!android && (
++        <ResizeEdge
++          side="left"
++          width={width}
++          folded={folded}
++          sizes={SIDEBAR_SIZES}
++          testId="sidebar-edge"
++          onChange={(next) => {
++            if (next === null) {
++              setChoice("folded");
++            } else {
++              setChoice("open");
++              setWidth(next);
++            }
++          }}
++        />
++      )}
+     </>
+   );
+ };
+@@ -707,7 +730,12 @@ const Tools = ({
+           </Tooltip>,
+         ]
+       : []),
+-    <SoundsToggle key="sounds" placement={placement} />,
++    // On a phone (Android) the bell opens the notifications menu (its switch turns the sounds too).
++    window.launcher?.bootstrap?.isAndroid ? (
++      <NotificationsBell key="sounds" placement={placement} />
++    ) : (
++      <SoundsToggle key="sounds" placement={placement} />
++    ),
+   ];
+   // Beside the column (tooltips at the right) = a column.
+   return <>{placement === "right" ? tools.reverse() : tools}</>;
+@@ -904,7 +932,10 @@ const EmissarySetupStatus = ({ folded }: { folded: boolean }) => {
+   );
+ };
+ 
+-/** The product name (folded: the app icon's ball): it checks for launcher and Dolphin updates, as Slippi's logo does. */
++/**
++ * The product name (folded: the app icon's ball): it checks for launcher and Dolphin updates, as Slippi's logo does. On iOS
++ * (no Dolphin, updated through SideStore) it opens the newest iOS release's page.
++ */
+ const LogoButton = ({ folded }: { folded: boolean }) => {
+   const { dolphinService } = useServices();
+   const { updateDolphin } = useDolphinActions(dolphinService);
+@@ -912,10 +943,16 @@ const LogoButton = ({ folded }: { folded: boolean }) => {
+   const { showInfo, showError } = useToasts();
+   const [checking, setChecking] = React.useState(false);
+ 
++  // iOS updates through SideStore (or by hand): the logo opens the newest iOS release's page instead.
++  const isIos = window.launcher?.bootstrap?.isIos === true;
+   const check = useMemo(() => {
+     const run = async () => {
+       setChecking(true);
+       try {
++        if (isIos) {
++          await openLatestIosRelease();
++          return;
++        }
+         const updateResult = await checkForAppUpdates();
+         if (updateResult && !updateResult.updateAvailable) {
+           showInfo(HeaderMessages.noUpdateAvailable());
+@@ -929,11 +966,19 @@ const LogoButton = ({ folded }: { folded: boolean }) => {
+       }
+     };
+     return debounce(run, 500);
+-  }, [checkForAppUpdates, updateDolphin, showInfo, showError]);
++  }, [isIos, checkForAppUpdates, updateDolphin, showInfo, showError]);
+ 
+   return (
+     <Tooltip
+-      title={checking ? HeaderMessages.checkingForUpdates() : HeaderMessages.checkForUpdates()}
++      title={
++        isIos
++          ? checking
++            ? HeaderMessages.openingLatestIosRelease()
++            : HeaderMessages.openLatestIosRelease()
++          : checking
++          ? HeaderMessages.checkingForUpdates()
++          : HeaderMessages.checkForUpdates()
++      }
+       placement={folded ? "right" : "bottom"}
+     >
+       <ButtonBase
+diff --git a/launcher/src/renderer/lib/hooks/use_gamepad_nav.ts b/launcher/src/renderer/lib/hooks/use_gamepad_nav.ts
+index b0bd52023b6998ba80b3e8e0e867cddd3325e872..c3e201a0a2336ae1e4cbef6b20a0f3752c1a5e6e 100644
+--- a/launcher/src/renderer/lib/hooks/use_gamepad_nav.ts
++++ b/launcher/src/renderer/lib/hooks/use_gamepad_nav.ts
+@@ -1,5 +1,8 @@
+ import React from "react";
+ 
++import { useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
++import { useBigScreenMode, useControllerConnectedStore } from "@/pages/settings/use_settings_controller_mode";
++
+ import { useControllerFocus } from "./use_controller_focus";
+ 
+ export type GamepadDirection = "up" | "down" | "left" | "right";
+@@ -30,11 +33,20 @@ type NativeGcPort = {
+   menu: boolean;
+   prevTab: boolean;
+   nextTab: boolean;
++  /** The C-Stick moved it (EmissaryRecomp's reader): a list scrolls fast. */
++  fast?: boolean;
+ };
+ 
+ type NativeGcState = {
+   connected: boolean;
+   ports: NativeGcPort[];
++  /** What the controller is (EmissaryRecomp's reader); the desktop's adapter reader only sends GameCube ports. */
++  kind?: GamepadKind;
++  /**
++   * "emissary": the iOS app's controllers, read by the game's own input (the adapter, every pad, the player's
++   * mappings) while no game runs. The web view sees the same pads: its Gamepad API is left out then.
++   */
++  source?: "emissary";
+ };
+ 
+ const DEADZONE = 0.5;
+@@ -55,13 +67,16 @@ const isGamecubePad = (pad: Gamepad): boolean => GAMECUBE_ID_RE.test(pad.id);
+ const isSwitchPad = (pad: Gamepad): boolean => SWITCH_ID_RE.test(pad.id);
+ 
+ const readGamepads = (): Gamepad[] => {
++  if (latestNativeGc.source === "emissary") {
++    return [];
++  }
+   if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") {
+     return [];
+   }
+   return Array.from(navigator.getGamepads()).filter((g): g is Gamepad => g !== null && g.connected);
+ };
+ 
+-// Shared latest state from the Rust Wii U / Switch GameCube adapter reader (057e:0337).
++// Shared latest state from the Rust Wii U / Switch GameCube adapter reader (057e:0337), or on iOS from EmissaryRecomp.
+ let latestNativeGc: NativeGcState = { connected: false, ports: [] };
+ if (typeof window !== "undefined") {
+   window.addEventListener("ppo-gamecube-adapter", (event) => {
+@@ -269,7 +284,7 @@ const readActiveSnapshot = (): PadSnapshot => {
+       if (hasActivity) {
+         return {
+           dir: port.dir,
+-          fastScroll: false,
++          fastScroll: Boolean(port.fast),
+           confirm: port.confirm,
+           back: port.back,
+           friends: Boolean(port.friends),
+@@ -292,11 +307,20 @@ const readActiveSnapshot = (): PadSnapshot => {
+   return emptySnapshot;
+ };
+ 
++/**
++ * The page has the controller. The iOS web view never takes focus as a window does (document.hasFocus() stays false):
++ * there EmissaryRecomp's reader decides, which goes quiet itself while a game runs.
++ */
++const pageHasController = (): boolean =>
++  !document.hidden && (document.hasFocus() || latestNativeGc.source === "emissary");
++
+ const currentNavState = (): GamepadNavState => {
+   const webPads = readGamepads();
+   const connected = webPads.length > 0 || latestNativeGc.connected;
+   let kind: GamepadKind = "standard";
+-  if (latestNativeGc.connected || webPads.some(isGamecubePad)) {
++  if (latestNativeGc.connected) {
++    kind = latestNativeGc.kind ?? "gamecube";
++  } else if (webPads.some(isGamecubePad)) {
+     kind = "gamecube";
+   } else if (webPads.some(isSwitchPad)) {
+     kind = "switch";
+@@ -310,14 +334,27 @@ const currentNavState = (): GamepadNavState => {
+  * - Nintendo Switch Pro Controller / Joy-Cons (Bluetooth & USB, hat-switch D-pad, Nintendo A/B layout)
+  * - GameCube adapters in PC / DirectInput mode (Mayflash 0079:1843/1844/1846)
+  * - GameCube adapters in native Wii U / Switch mode (WUP-028 057e:0337 via Rust nusb reader)
++ * - iOS: every controller through EmissaryRecomp's own input (app/src/mobile/menu_input.rs)
+  */
+ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
+   const callbacks = React.useRef(options);
+   callbacks.current = options;
++  // With big screen mode off the launcher doesn't read controllers at all: no listeners, no polling loop.
++  const bigScreen = useBigScreenMode();
++  // While a game, a replay or a spectated game is open the polling loop stops: the game reads the controller, and the
++  // page behind it (Android's web view isn't paused while the game's process is in front) polled it every frame for
++  // nothing. It starts again when the game closes.
++  const gameOpen = useDolphinStore((store) => store.netplayOpened || store.playbackOpened);
+ 
+   const [state, setState] = React.useState<GamepadNavState>(currentNavState);
++  React.useEffect(() => {
++    useControllerConnectedStore.getState().setConnected(bigScreen && state.connected);
++  }, [bigScreen, state.connected]);
+ 
+   React.useEffect(() => {
++    if (!bigScreen) {
++      return;
++    }
+     const onConnect = (event: Event) => {
+       const pad = (event as GamepadEvent).gamepad;
+       if (pad) {
+@@ -342,10 +379,10 @@ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
+       window.removeEventListener("gamepaddisconnected", sync);
+       window.removeEventListener("ppo-gamecube-adapter", sync);
+     };
+-  }, []);
++  }, [bigScreen]);
+ 
+   React.useEffect(() => {
+-    if (!state.connected) {
++    if (!bigScreen || gameOpen || !state.connected) {
+       return;
+     }
+ 
+@@ -354,7 +391,7 @@ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
+     let nextRepeatAt = 0;
+     let ignoreUntil = 0;
+     let lastConfirmAt = 0;
+-    let wasFocused = document.hasFocus();
++    let wasFocused = pageHasController();
+     let prevConfirm = false;
+     let prevBack = false;
+     let prevFriends = false;
+@@ -390,7 +427,7 @@ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
+ 
+     const tick = (now: number) => {
+       rafId = requestAnimationFrame(tick);
+-      const focused = !document.hidden && document.hasFocus();
++      const focused = pageHasController();
+       if (!focused) {
+         if (wasFocused) {
+           wasFocused = false;
+@@ -481,7 +518,9 @@ export function useGamepadNav(options: UseGamepadNavOptions): GamepadNavState {
+       window.removeEventListener("blur", onBlur);
+       window.removeEventListener("focus", onFocus);
+     };
+-  }, [state.connected]);
++  }, [bigScreen, gameOpen, state.connected]);
+ 
+-  return state;
++  // Off, it reports no controller (the page keeps its usual layout).
++  const off = React.useMemo(() => ({ ...state, connected: false }), [state]);
++  return bigScreen ? state : off;
+ }
+diff --git a/launcher/src/renderer/pages/home/mods/controller_games_dialog.tsx b/launcher/src/renderer/pages/home/mods/controller_games_dialog.tsx
+index 57c0eb71147ee1a05597177033d5d5854d7f41c9..1061e21b69edc3a852810ce8123a2b9abe140a86 100644
+--- a/launcher/src/renderer/pages/home/mods/controller_games_dialog.tsx
++++ b/launcher/src/renderer/pages/home/mods/controller_games_dialog.tsx
+@@ -6,7 +6,7 @@ import IconButton from "@mui/material/IconButton";
+ import { clsx } from "clsx";
+ import React, { useEffect, useState } from "react";
+ 
+-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
++import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
+ 
+ import styles from "./controller_games_dialog.module.css";
+ import { GameArt } from "./game_art";
+@@ -30,7 +30,7 @@ export const ControllerGamesPicker = React.memo(function ControllerGamesPicker({
+   coversUrl: string | null;
+   onPick: (item: GameItem) => void;
+ }) {
+-  const controllerMode = useSettingsControllerMode();
++  const controllerMode = useControllerLayout();
+   const [open, setOpen] = useState(false);
+ 
+   const installed = items.filter((item) => item.build != null);
+diff --git a/launcher/src/renderer/pages/home/mods/mods_view.tsx b/launcher/src/renderer/pages/home/mods/mods_view.tsx
+index 73380f8165127c1c1e66e23ed91bfcc79c54f19f..35a907f1b011044a957248628636e1dd8ed9dc9b 100644
+--- a/launcher/src/renderer/pages/home/mods/mods_view.tsx
++++ b/launcher/src/renderer/pages/home/mods/mods_view.tsx
+@@ -38,11 +38,19 @@ import { clsx } from "clsx";
+ import type { ReactNode } from "react";
+ import { useEffect, useMemo, useRef, useState } from "react";
+ 
++import {
++  setGamesListOpen,
++  setOfflineGameCount,
++  setOfflineGamesShown,
++  useGamesListOpen,
++  useOfflineGamesShown,
++} from "@/app/shell/rail_slot";
+ import { RoomNameMessages } from "@/components/room_name/room_name.messages";
+ import { RoomNameField } from "@/components/room_name/room_name_field";
+ import { UserName } from "@/components/user_name/user_name";
+ import { brawlbackConnected } from "@/lib/brawlback/use_brawlback";
+ import { useLocalStorage } from "@/lib/hooks/use_local_storage";
++import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
+ import { useListMotion } from "@/lib/motion/use_list_motion";
+ import { PublicRoomsMessages } from "@/pages/home/overview/public_rooms/public_rooms.messages";
+ 
+@@ -117,6 +125,12 @@ export type ModsViewProps = {
+   games?: GamesState | null;
+   /** The game Home's tile picked (a GameItem key), until the player picks another. */
+   initialGame?: string | null;
++  /**
++   * The Android app's Mods button on another page (app/shell/phone_mods_popup.tsx): only the list of
++   * games, over that page; a picked game opens on the Games page (`onOpenGame`).
++   */
++  listOnly?: boolean;
++  onOpenGame?: (item: GameItem) => void;
+   /** The game whose Create room, Play offline or download is starting. */
+   starting?: { key: string; action: "create" | "offline" | "download" } | null;
+   /** "Play offline" (the games sidebar's right click): the game alone, no room, after its download if it needs one. */
+@@ -231,7 +245,46 @@ export const ModsView = (props: ModsViewProps) => {
+     items[0] ||
+     null;
+   const coversUrl = gamesState?.coversUrl ?? null;
+-  const railOpen = wide ? railChoice === "open" : floating;
++  // On a phone the games have no sidebar: their list lies over the page when the chat bar's Mods button opens it
++  // (rail_slot.ts), and the rooms get the page's width.
++  const phone = usePhoneLayout();
++  const phoneListOpen = useGamesListOpen();
++  const railOpen = phone ? phoneListOpen : wide ? railChoice === "open" : floating;
++  // Closed again when the page goes (the Mods button opens it on the way here).
++  useEffect(() => () => setGamesListOpen(false), []);
++  // The games the player added on a phone (android/other_games.ts): the chat bar's green Games button
++  // shows them in the list, each played offline with a tap.
++  const offlineItems = useMemo(() => items.filter((i) => i.build?.id.startsWith("phone:")), [items]);
++  // The Mods list without them: each in its own list.
++  const modItems = useMemo(() => items.filter((i) => !i.build?.id.startsWith("phone:")), [items]);
++  // (In the Android app held sideways too: its games sidebar's head switches between the two.)
++  const android = window.launcher?.bootstrap?.isAndroid === true;
++  const offlineShown = useOfflineGamesShown() && android && offlineItems.length > 0;
++  useEffect(() => setOfflineGameCount(android ? offlineItems.length : 0), [android, offlineItems.length]);
++  useEffect(() => {
++    if (phone && !phoneListOpen) {
++      setOfflineGamesShown(false);
++    }
++  }, [phone, phoneListOpen]);
++  // Sideways, the rail's Mods button on this page opens the page's own sidebar.
++  useEffect(() => {
++    if (!phone && !props.listOnly && phoneListOpen) {
++      setGamesListOpen(false);
++      if (wide) {
++        setRailChoice("open");
++      } else {
++        setFloating(true);
++      }
++    }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [phone, phoneListOpen]);
++  useEffect(
++    () => () => {
++      setOfflineGameCount(0);
++      setOfflineGamesShown(false);
++    },
++    [],
++  );
+   // The page's width against what the panel's line and the open sidebar take: both measured (the theme's font and
+   // the game's buttons change them), the sidebar whenever it is open.
+   const hasPanel = picked !== null;
+@@ -308,6 +361,64 @@ export const ModsView = (props: ModsViewProps) => {
+     };
+     return <GameArt item={shown} coversUrl={coversUrl} size={38} />;
+   };
++  const renderRail = (place: { open: boolean; over?: boolean }) => (
++    <GamesRail
++      {...place}
++      items={android ? (offlineShown ? offlineItems : modItems) : items}
++      gamesToggle={
++        android && !phone && offlineItems.length > 0
++          ? { on: offlineShown, onToggle: () => setOfflineGamesShown(!offlineShown) }
++          : undefined
++      }
++      pickedKey={picked?.key ?? null}
++      coversUrl={coversUrl}
++      order={order}
++      onOrder={setOrder}
++      onToggle={() =>
++        phone
++          ? setGamesListOpen(false)
++          : wide
++          ? setRailChoice(railChoice === "open" ? "closed" : "open")
++          : setFloating(!floating)
++      }
++      onPick={(item) => {
++        if (offlineShown) {
++          // The Games list (Android): a tap plays the game offline.
++          setGamesListOpen(false);
++          played(item);
++          props.onPlayOffline?.(item);
++          return;
++        }
++        if (props.onOpenGame) {
++          setGamesListOpen(false);
++          props.onOpenGame(item);
++          return;
++        }
++        setPickedKey(item.key);
++        setFloating(false);
++        setGamesListOpen(false);
++      }}
++      onStar={toggleStar}
++      onPlayOffline={(item) => {
++        played(item);
++        props.onPlayOffline?.(item);
++      }}
++      offlineDisabled={(item) => busy || (job !== null && (!item.build || job.id === item.entry?.game.id))}
++      onOpenFolder={(item) => props.onOpenGameFolder?.(item)}
++      onDelete={setDeleting}
++      onRemove={(item) => item.build && props.onRemoveBuild(item.build)}
++      onAddBuild={props.onAddBuild}
++      onAddFolder={props.onAddFolder}
++    />
++  );
++  if (props.listOnly) {
++    return (
++      <>
++        <div className={games.scrim} onClick={() => setGamesListOpen(false)} />
++        {renderRail({ open: true, over: true })}
++      </>
++    );
++  }
+   return (
+     <div className={styles.page}>
+       <div className={styles.head}>
+@@ -326,6 +437,20 @@ export const ModsView = (props: ModsViewProps) => {
+           </span>
+         </Tooltip>
+         <div className={styles.headControls}>
++          {/* A phone's Add game: a disc image from Android's file picker, to play offline. Held sideways too: the
++              games sidebar has no add button on Android, so this was the only way in, and it was upright only. */}
++          {android && (
++            <Button
++              size="small"
++              variant="outlined"
++              color="inherit"
++              startIcon={<AddRoundedIcon />}
++              onClick={props.onAddBuild}
++              data-testid="phone-add-game"
++            >
++              {Messages.addBuild()}
++            </Button>
++          )}
+           <ControllerGamesPicker
+             picked={picked}
+             items={items}
+@@ -474,32 +599,10 @@ export const ModsView = (props: ModsViewProps) => {
+           {props.brawlback && brawlbackConnected(props.brawlback.state) && <BrawlbackRoomsView {...props.brawlback} />}
+         </div>
+         {/* A closed sidebar's place is kept while the open one lies over the rooms. */}
+-        {railOpen && !wide && <span className={games.railSpacer} />}
+-        <GamesRail
+-          items={items}
+-          pickedKey={picked?.key ?? null}
+-          coversUrl={coversUrl}
+-          order={order}
+-          onOrder={setOrder}
+-          open={railOpen}
+-          over={!wide}
+-          onToggle={() => (wide ? setRailChoice(railChoice === "open" ? "closed" : "open") : setFloating(!floating))}
+-          onPick={(item) => {
+-            setPickedKey(item.key);
+-            setFloating(false);
+-          }}
+-          onStar={toggleStar}
+-          onPlayOffline={(item) => {
+-            played(item);
+-            props.onPlayOffline?.(item);
+-          }}
+-          offlineDisabled={(item) => busy || (job !== null && (!item.build || job.id === item.entry?.game.id))}
+-          onOpenFolder={(item) => props.onOpenGameFolder?.(item)}
+-          onDelete={setDeleting}
+-          onRemove={(item) => item.build && props.onRemoveBuild(item.build)}
+-          onAddBuild={props.onAddBuild}
+-          onAddFolder={props.onAddFolder}
+-        />
++        {railOpen && !wide && !phone && <span className={games.railSpacer} />}
++        {/* On a phone a tap beside the open list closes it. */}
++        {phone && railOpen && <div className={games.scrim} onClick={() => setGamesListOpen(false)} />}
++        {(!phone || railOpen) && renderRail({ open: railOpen, over: !wide || phone })}
+       </div>
+       {/* "Delete REX?" Yes / No (Sarah's board, 2026-12-02). */}
+       <Dialog open={deleting !== null} onClose={() => setDeleting(null)} maxWidth="xs">
+diff --git a/launcher/src/renderer/pages/play/game_chips/game_chips.tsx b/launcher/src/renderer/pages/play/game_chips/game_chips.tsx
+index b831b0f9fcebf6f69ec5fbecb9259f08ccac5e4c..e5b1cefe01f5e82e442eaa12ef1e60e0fc3454af 100644
+--- a/launcher/src/renderer/pages/play/game_chips/game_chips.tsx
++++ b/launcher/src/renderer/pages/play/game_chips/game_chips.tsx
+@@ -27,7 +27,7 @@ import type { GameItem } from "@/pages/home/mods/game_items";
+ import { needsDownload } from "@/pages/home/mods/game_items";
+ import type { OtherGamesLocationState } from "@/pages/home/mods/mods_tab";
+ import { OTHER_GAMES_PATH } from "@/pages/home/mods/paths";
+-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
++import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
+ import { useServices } from "@/services";
+ 
+ import type { ChipMenuAt } from "./game_chip_menu";
+@@ -111,7 +111,7 @@ export const GameChips = React.memo(function GameChips({ home }: { home: HomeGam
+   };
+   const [menu, setMenu] = useState<ChipMenuAt | null>(null);
+   const [submenuOpen, setSubmenuOpen] = useState(false);
+-  const [controllerMode] = useSettingsControllerMode();
++  const controllerMode = useControllerLayout();
+   const play = usePlay();
+   const { game: online, setGame } = useOnlineGame();
+   const { modsService } = useServices();
+diff --git a/launcher/src/renderer/pages/play/play_page.tsx b/launcher/src/renderer/pages/play/play_page.tsx
+index 2b90dc91ebf045940757b94a7d3f012fa4e9b07a..d43a8fce44b3e65d90dc971b5ee132f7ecaeb738 100644
+--- a/launcher/src/renderer/pages/play/play_page.tsx
++++ b/launcher/src/renderer/pages/play/play_page.tsx
+@@ -43,7 +43,7 @@ import { ProjectPunchButton } from "@/pages/home/project_punch_button/project_pu
+ import { AddonsSettingsMessages } from "@/pages/settings/addons_settings/addons_settings.messages";
+ import { ADDONS_SETTINGS_PATH } from "@/pages/settings/addons_settings/paths";
+ import { GameSettingsMessages } from "@/pages/settings/game_settings/game_settings.messages";
+-import { useSettingsControllerMode } from "@/pages/settings/use_settings_controller_mode";
++import { useControllerLayout } from "@/pages/settings/use_settings_controller_mode";
+ import { useServices } from "@/services";
+ import type { RankedProfile } from "@/services/backend/types";
+ 
+@@ -62,7 +62,7 @@ import styles from "./play_page.module.css";
+ export const PlayPage = React.memo(function PlayPage() {
+   const { query } = useRoomList();
+   const online = query.data?.online;
+-  const [controllerMode] = useSettingsControllerMode();
++  const controllerMode = useControllerLayout();
+   const [playersOpen, setPlayersOpen] = useState(false);
+   // The game chips (docs/design/every-game.md §1): the ticked games are what this page is about.
+   const home = useHomeGames();
+diff --git a/launcher/src/renderer/pages/settings/appearance_settings/controller_settings/controller_settings.messages.ts b/launcher/src/renderer/pages/settings/appearance_settings/controller_settings/controller_settings.messages.ts
+index 377a5b68f2416cf3c4d09891928d8e8fc42258bb..e14879431a8f16dbc003d6752e1b6d1d860ddd9d 100644
+--- a/launcher/src/renderer/pages/settings/appearance_settings/controller_settings/controller_settings.messages.ts
++++ b/launcher/src/renderer/pages/settings/appearance_settings/controller_settings/controller_settings.messages.ts
+@@ -1,5 +1,6 @@
+ export const ControllerSettingsMessages = {
+   controllerMode: () => "Controller-Focused Menu",
+   controllerModeDescription: () =>
+-    "Turns the main menu left panel into a centered icon pill bar for controller navigation.",
++    "Big screen mode, off by default. On, the launcher reads connected controllers for navigation, and turns the main " +
++    "menu's left panel into a centered icon pill bar while one is connected.",
+ };
+diff --git a/launcher/src/renderer/pages/settings/settings_page.messages.ts b/launcher/src/renderer/pages/settings/settings_page.messages.ts
+index 9eb663891b1c9e9cc380e02a1ef3a3c3760f6a12..4cd878af554d941c9bdc9cd8417cee9bab5e1e6e 100644
+--- a/launcher/src/renderer/pages/settings/settings_page.messages.ts
++++ b/launcher/src/renderer/pages/settings/settings_page.messages.ts
+@@ -1,6 +1,7 @@
+ export const SettingsPageMessages = {
+   close: () => "Close",
+   search: () => "Search",
++  title: () => "Settings",
+   controllerHint: (isGamecube: boolean) =>
+     isGamecube
+       ? "Stick / D-Pad: Move · A: Select · L/R: Section · B: Back"
+diff --git a/launcher/src/renderer/pages/settings/settings_page.tsx b/launcher/src/renderer/pages/settings/settings_page.tsx
+index fdc00e63ac797cfa86467b7f6e0852e1e34313fe..b90de0308e3d650e1778948fc7e945bfb04cdc26 100644
+--- a/launcher/src/renderer/pages/settings/settings_page.tsx
++++ b/launcher/src/renderer/pages/settings/settings_page.tsx
+@@ -18,6 +18,7 @@ import { useEmissaryHintGlows } from "@/lib/emissary/use_emissary_hint";
+ import type { GamepadDirection } from "@/lib/hooks/use_gamepad_nav";
+ import { useGamepadNav } from "@/lib/hooks/use_gamepad_nav";
+ import { useMousetrap } from "@/lib/hooks/use_mousetrap";
++import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
+ import { useSettingsModal } from "@/lib/hooks/use_settings_modal";
+ import { useTabMemory } from "@/lib/hooks/use_tab_memory";
+ import { animationsOff } from "@/lib/motion/animations_off";
+@@ -110,7 +111,13 @@ const getFocusables = (root: HTMLElement | null): HTMLElement[] => {
+   );
+ };
+ 
++/** A phone held upright gets tabs across the top (PhoneSettingsPage); anything wider, the index and one scrolling page. */
+ export const SettingsPage = React.memo(function SettingsPage({ entries }: { entries: SettingsEntry[] }) {
++  const phone = usePhoneLayout();
++  return phone ? <PhoneSettingsPage entries={entries} /> : <DesktopSettingsPage entries={entries} />;
++});
++
++const DesktopSettingsPage = React.memo(function DesktopSettingsPage({ entries }: { entries: SettingsEntry[] }) {
+   const sections = React.useMemo(
+     () => entries.filter((entry): entry is SettingsSection => !isSettingsAction(entry)),
+     [entries],
+@@ -505,3 +512,224 @@ export const SettingsPage = React.memo(function SettingsPage({ entries }: { entr
+     </div>
+   );
+ });
++
++/** Past this many pixels sideways (and mostly sideways), a swipe on the page goes to the next or previous tab. */
++const SWIPE_PX = 60;
++
++/**
++ * Settings on a phone held upright: the sections as tabs across the top (scrolling sideways, a bar sliding under the one
++ * shown), one section at a time under them, sliding in from the side it is on; a swipe sideways changes tab. The search
++ * shows every section with a match, one under another, as on the desktop.
++ */
++const PhoneSettingsPage = React.memo(function PhoneSettingsPage({ entries }: { entries: SettingsEntry[] }) {
++  const sections = React.useMemo(
++    () => entries.filter((entry): entry is SettingsSection => !isSettingsAction(entry)),
++    [entries],
++  );
++  const { close } = useSettingsModal();
++  const location = useLocation();
++  const addonsGlows = useEmissaryHintGlows();
++  const setLastTab = useTabMemory((s) => s.setLastTab);
++
++  const [active, setActive] = React.useState(() => {
++    const last = useTabMemory.getState().lastTab[TAB_MEMORY_KEY];
++    return sections.some((s) => s.id === last) ? last : sections[0]?.id ?? "";
++  });
++  const [direction, setDirection] = React.useState<"left" | "right">("left");
++  const [typed, setTyped] = React.useState("");
++  const [searchOpen, setSearchOpen] = React.useState(false);
++  const query = typed.trim().toLowerCase();
++  const [found, setFound] = React.useState<ReadonlySet<string> | null>(null);
++
++  const tabsRef = React.useRef<HTMLDivElement>(null);
++  const pageRef = React.useRef<HTMLDivElement>(null);
++  const searchInput = React.useRef<HTMLInputElement>(null);
++  const [bar, setBar] = React.useState({ left: 0, width: 0 });
++
++  const show = React.useCallback(
++    (id: string) => {
++      setActive((current) => {
++        if (id === current) {
++          return current;
++        }
++        const from = sections.findIndex((s) => s.id === current);
++        const to = sections.findIndex((s) => s.id === id);
++        setDirection(to > from ? "left" : "right");
++        return id;
++      });
++      if (pageRef.current) {
++        pageRef.current.scrollTop = 0;
++      }
++    },
++    [sections],
++  );
++
++  // A link's part ("/settings/addons"): its section's tab, then the part itself.
++  React.useLayoutEffect(() => {
++    const path = location.pathname.replace(/^\/settings\/?/, "").split("/")[0];
++    const target = flashesBrawlback(location.state) ? SETTINGS_GROUP.brawlback : SETTINGS_TARGETS[path];
++    if (!target) {
++      return;
++    }
++    const element = document.getElementById(target);
++    const section = element?.closest<HTMLElement>("[data-settings-section]")?.dataset.settingsSection;
++    if (section) {
++      show(section);
++      window.setTimeout(() => element?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 320);
++    }
++  }, [location.key, location.pathname, location.state, show]);
++
++  React.useEffect(() => {
++    if (active) {
++      setLastTab(TAB_MEMORY_KEY, active);
++    }
++  }, [active, setLastTab]);
++
++  React.useLayoutEffect(() => {
++    setFound(query === "" ? null : new Set(sections.filter((s) => sectionHasResults(s, query)).map((s) => s.id)));
++  }, [query, sections]);
++
++  // The bar under the tab shown, and that tab scrolled into the middle of the strip.
++  React.useLayoutEffect(() => {
++    const strip = tabsRef.current;
++    const tab = strip?.querySelector<HTMLElement>(`[data-tab="${active}"]`);
++    if (!strip || !tab) {
++      return;
++    }
++    setBar({ left: tab.offsetLeft, width: tab.offsetWidth });
++    strip.scrollTo?.({ left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
++  }, [active, sections.length]);
++
++  useMousetrap("escape", close);
++
++  const swipe = React.useRef<{ x: number; y: number } | null>(null);
++  const onTouchStart = (e: React.TouchEvent) => {
++    const target = e.target as HTMLElement;
++    // Not from a slider or a box that scrolls sideways itself.
++    if (query !== "" || target.closest("input, textarea, [role=slider], .MuiSlider-root, [data-no-swipe]")) {
++      swipe.current = null;
++      return;
++    }
++    swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
++  };
++  const onTouchEnd = (e: React.TouchEvent) => {
++    const start = swipe.current;
++    swipe.current = null;
++    if (!start) {
++      return;
++    }
++    const dx = e.changedTouches[0].clientX - start.x;
++    const dy = e.changedTouches[0].clientY - start.y;
++    if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < 1.5 * Math.abs(dy)) {
++      return;
++    }
++    const i = sections.findIndex((s) => s.id === active);
++    const next = sections[i + (dx < 0 ? 1 : -1)];
++    if (next) {
++      show(next.id);
++    }
++  };
++
++  const actions = entries.filter(isSettingsAction);
++  const searching = query !== "";
++
++  return (
++    <div className={clsx(styles.window, styles.phoneWindow)}>
++      <header className={styles.phoneHead}>
++        {searchOpen ? (
++          <label className={clsx(styles.search, styles.phoneSearch)}>
++            <SearchRoundedIcon />
++            <input
++              ref={searchInput}
++              className={styles.searchInput}
++              value={typed}
++              autoFocus={true}
++              placeholder={Messages.search()}
++              aria-label={Messages.search()}
++              spellCheck={false}
++              onChange={(e) => setTyped(e.target.value)}
++              data-testid="settings-search"
++            />
++            <button
++              type="button"
++              className={styles.searchClear}
++              aria-label={Messages.close()}
++              onClick={() => {
++                setTyped("");
++                setSearchOpen(false);
++              }}
++            >
++              <ClearRoundedIcon />
++            </button>
++          </label>
++        ) : (
++          <>
++            <h1 className={styles.phoneTitle}>{Messages.title()}</h1>
++            <IconButton aria-label={Messages.search()} onClick={() => setSearchOpen(true)}>
++              <SearchRoundedIcon />
++            </IconButton>
++          </>
++        )}
++        <IconButton aria-label={Messages.close()} onClick={close}>
++          <CloseIcon />
++        </IconButton>
++      </header>
++      <div className={clsx(styles.phoneTabs, searching && styles.phoneTabsDim)} ref={tabsRef} role="tablist">
++        {sections.map((section) => {
++          const none = found !== null && !found.has(section.id);
++          return (
++            <button
++              key={section.id}
++              type="button"
++              role="tab"
++              data-tab={section.id}
++              aria-selected={section.id === active}
++              disabled={none}
++              className={clsx(
++                styles.phoneTab,
++                section.id === active && !searching && styles.phoneTabOn,
++                none && styles.entryNone,
++                addonsGlows && section.id === SETTINGS_SECTION.addons && hintStyles.glow,
++              )}
++              onClick={() => {
++                setTyped("");
++                setSearchOpen(false);
++                show(section.id);
++              }}
++              data-testid={`settings-index-${section.id}`}
++            >
++              {section.icon}
++              <span>{section.name()}</span>
++            </button>
++          );
++        })}
++        {actions.map((action) => (
++          <button key={action.name()} type="button" className={styles.phoneTab} onClick={action.onClick}>
++            {action.icon}
++            <span>{action.name()}</span>
++          </button>
++        ))}
++        {!searching && (
++          <span className={styles.phoneBar} style={{ transform: `translateX(${bar.left}px)`, width: bar.width }} />
++        )}
++      </div>
++      <div
++        ref={pageRef}
++        className={clsx(styles.phoneMain, direction === "left" ? styles.fromRight : styles.fromLeft)}
++        onTouchStart={onTouchStart}
++        onTouchEnd={onTouchEnd}
++        data-testid="settings-page"
++      >
++        {sections.map((section) => (
++          <Section
++            key={section.id}
++            section={section}
++            query={query}
++            hidden={searching ? found !== null && !found.has(section.id) : section.id !== active}
++          />
++        ))}
++        <BuildInfo className={styles.build} enableAdvancedUserClick={true} />
++      </div>
++    </div>
++  );
++});
+diff --git a/launcher/src/renderer/pages/settings/use_settings_controller_mode.ts b/launcher/src/renderer/pages/settings/use_settings_controller_mode.ts
+index db476120bb2e206f0074ed42206ea6f174e189a3..06bf746f493c3d2f4e166d2285864c40ac55c082 100644
+--- a/launcher/src/renderer/pages/settings/use_settings_controller_mode.ts
++++ b/launcher/src/renderer/pages/settings/use_settings_controller_mode.ts
+@@ -1,12 +1,14 @@
+ import { create } from "zustand";
+ 
++// Big screen mode (Settings > Appearance > Controller-Focused Menu): the controller layout, and the launcher reading
++// controllers at all. Off until the player turns it on; a choice saved earlier is kept.
+ const STORAGE_KEY = "SETTINGS_CONTROLLER_MODE";
+ 
+ const loadInitial = (): boolean => {
+   try {
+-    return localStorage.getItem(STORAGE_KEY) !== "false";
++    return localStorage.getItem(STORAGE_KEY) === "true";
+   } catch {
+-    return true;
++    return false;
+   }
+ };
+ 
+@@ -32,3 +34,24 @@ export const useSettingsControllerMode = (): [boolean, (enabled: boolean) => voi
+   const setEnabled = useSettingsControllerModeStore((s) => s.setEnabled);
+   return [enabled, setEnabled];
+ };
++
++/** A controller is connected (useGamepadNav's reading: the web view's gamepads, or the app's own reader). */
++export const useControllerConnectedStore = create<{ connected: boolean; setConnected: (connected: boolean) => void }>(
++  (set) => ({
++    connected: false,
++    setConnected: (connected) => set((state) => (state.connected === connected ? state : { connected })),
++  }),
++);
++
++/** Big screen mode is on: the launcher reads controllers (useGamepadNav) and can show the controller layout. */
++export const useBigScreenMode = (): boolean => useSettingsControllerModeStore((s) => s.enabled);
++
++/**
++ * The controller layout (the bottom pill bar, the controller dialogs) is on: big screen mode is on and a controller is
++ * connected. Without one the launcher keeps its usual layout (a phone's sidebar, the mouse and touch one).
++ */
++export const useControllerLayout = (): boolean => {
++  const enabled = useSettingsControllerModeStore((s) => s.enabled);
++  const connected = useControllerConnectedStore((s) => s.connected);
++  return enabled && connected;
++};
