@@ -12,7 +12,6 @@ import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
 import Popover from "@mui/material/Popover";
 import Tooltip from "@mui/material/Tooltip";
-import useMediaQuery from "@mui/material/useMediaQuery";
 import { clsx } from "clsx";
 import log from "electron-log";
 import debounce from "lodash/debounce";
@@ -29,7 +28,6 @@ import { PlayButtonMessages } from "@/app/header/play_button/play_button.message
 import { StartGameOfflineDialog } from "@/app/header/start_game_offline_dialog";
 import { UserMenu } from "@/app/header/user_menu/user_menu";
 import { DiscordIcon } from "@/components/discord_icon";
-import { NotificationsBell } from "@/components/social/notifications_menu";
 import { ThemeColorButton } from "@/components/theme_color_picker/theme_color_button";
 import { useDolphinActions } from "@/lib/dolphin/use_dolphin_actions";
 import { DolphinStatus, useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
@@ -43,14 +41,11 @@ import { useAccount } from "@/lib/hooks/use_account";
 import { useAppUpdate } from "@/lib/hooks/use_app_update";
 import { useLocalStorage } from "@/lib/hooks/use_local_storage";
 import { useLoginModal } from "@/lib/hooks/use_login_modal";
-import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useRouteMemory } from "@/lib/hooks/use_route_memory";
 import { useNotificationSounds, usePlayProjectPlusWith } from "@/lib/hooks/use_settings";
 import { useSettingsModal } from "@/lib/hooks/use_settings_modal";
-import { useShownVersion } from "@/lib/hooks/use_shown_version";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useTournamentsUrl } from "@/lib/hooks/use_tournaments_url";
-import { openLatestIosRelease } from "@/lib/ios_release";
 import { AddonsSettingsMessages } from "@/pages/settings/addons_settings/addons_settings.messages";
 import { useServices } from "@/services";
 
@@ -64,13 +59,9 @@ import { WindowDragStrip } from "./window_drag_strip";
 
 const isMac = window.launcher.bootstrap.isMac;
 
-/**
- * Open, or folded to its icons; remembered on this computer. `auto` (until the player picks) folds it in a page
- * narrower than a desktop window can be: a phone held upright at a big Interface zoom (android/viewport.ts).
- */
-type SidebarChoice = "auto" | "open" | "folded";
+/** Open, or folded to its icons; remembered on this computer. */
+type SidebarChoice = "open" | "folded";
 const SIDEBAR_KEY = "SIDEBAR";
-const NARROW = "(max-width: 759px)";
 /** The open width, dragged on its right edge (resize_edge.tsx): the width it had before is the least. */
 const SIDEBAR_WIDTH_KEY = "SIDEBAR_WIDTH";
 const SIDEBAR_SIZES: EdgeSizes = { min: 216, max: 360, folded: 61 };
@@ -121,7 +112,7 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
     <>
       <aside
         ref={fit.asideRef}
-        className={clsx(styles.side, folded && styles.folded, folded && phone && styles.phone, isMac && styles.mac)}
+        className={clsx(styles.side, folded && styles.folded, isMac && styles.mac)}
         style={folded ? undefined : { width }}
         data-testid="sidebar"
         data-folded={folded ? "" : undefined}
@@ -129,12 +120,11 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
         <div ref={fit.topRef} className={styles.top} data-cut={fit.cut ? "" : undefined}>
           <div ref={fit.innerRef} className={styles.group}>
             <div className={styles.logoRow} data-window-drag={isMac ? "" : undefined}>
-              {/* The launcher's version under the logo, at its right (the window's corner holds the chat); on a phone,
-                  the app's own release (use_shown_version.ts). */}
+              {/* The launcher's version under the logo, at its right (the window's corner holds the chat). */}
               <div className={styles.logoStack}>
                 <LogoButton folded={folded} />
                 <span className={styles.version} data-testid="sidebar-version">
-                  {shownVersion}
+                  v{__VERSION__}
                 </span>
               </div>
             </div>
@@ -151,33 +141,31 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
         <div className={styles.spacer} data-window-drag={isMac ? "" : undefined} />
         <div ref={fit.bottomRef} className={styles.group}>
           {/* The fold arrows: at the bottom, over the search and the player's card (Sarah's board). */}
-          {!sideways && (
-            <div className={styles.foldRow}>
-              {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
-                mouse leave and stayed on the screen with the new label (Sarah's board). */}
-              <Tooltip
-                key={folded ? "folded" : "open"}
-                title={foldLabel}
-                placement={folded ? "right" : "top"}
-                disableInteractive={true}
+          <div className={styles.foldRow}>
+            {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
+              mouse leave and stayed on the screen with the new label (Sarah's board). */}
+            <Tooltip
+              key={folded ? "folded" : "open"}
+              title={foldLabel}
+              placement={folded ? "right" : "top"}
+              disableInteractive={true}
+            >
+              <IconButton
+                size="small"
+                className={styles.foldButton}
+                aria-label={foldLabel}
+                aria-expanded={!folded}
+                data-testid={folded ? "sidebar-open" : "sidebar-fold"}
+                onClick={() => setChoice(folded ? "open" : "folded")}
               >
-                <IconButton
-                  size="small"
-                  className={styles.foldButton}
-                  aria-label={foldLabel}
-                  aria-expanded={!folded}
-                  data-testid={folded ? "sidebar-open" : "sidebar-fold"}
-                  onClick={() => setChoice(folded ? "open" : "folded")}
-                >
-                  {folded ? (
-                    <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
-                  ) : (
-                    <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
-                  )}
-                </IconButton>
-              </Tooltip>
-            </div>
-          )}
+                {folded ? (
+                  <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
+                ) : (
+                  <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
+                )}
+              </IconButton>
+            </Tooltip>
+          </div>
           <QueueBox folded={folded} />
           {currentUser ? (
             <UserMenu user={currentUser} handleError={showError} variant={folded ? "folded" : "sidebar"} />
@@ -204,24 +192,21 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
         {/* The strip by the window buttons (sidebar.module.css .mac). */}
         <WindowDragStrip height={34} />
       </aside>
-      {/* None in the Android app: a finger on the column's edge would drag it instead of scrolling the page beside it. */}
-      {!android && (
-        <ResizeEdge
-          side="left"
-          width={width}
-          folded={folded}
-          sizes={SIDEBAR_SIZES}
-          testId="sidebar-edge"
-          onChange={(next) => {
-            if (next === null) {
-              setChoice("folded");
-            } else {
-              setChoice("open");
-              setWidth(next);
-            }
-          }}
-        />
-      )}
+      <ResizeEdge
+        side="left"
+        width={width}
+        folded={folded}
+        sizes={SIDEBAR_SIZES}
+        testId="sidebar-edge"
+        onChange={(next) => {
+          if (next === null) {
+            setChoice("folded");
+          } else {
+            setChoice("open");
+            setWidth(next);
+          }
+        }}
+      />
     </>
   );
 };
@@ -552,16 +537,10 @@ export const LogoButton = ({ folded }: { folded: boolean }) => {
   const { showInfo, showError } = useToasts();
   const [checking, setChecking] = React.useState(false);
 
-  // iOS updates through SideStore (or by hand): the logo opens the newest iOS release's page instead.
-  const isIos = window.launcher?.bootstrap?.isIos === true;
   const check = useMemo(() => {
     const run = async () => {
       setChecking(true);
       try {
-        if (isIos) {
-          await openLatestIosRelease();
-          return;
-        }
         const updateResult = await checkForAppUpdates();
         if (updateResult && !updateResult.updateAvailable) {
           showInfo(HeaderMessages.noUpdateAvailable());
@@ -575,19 +554,11 @@ export const LogoButton = ({ folded }: { folded: boolean }) => {
       }
     };
     return debounce(run, 500);
-  }, [isIos, checkForAppUpdates, updateDolphin, showInfo, showError]);
+  }, [checkForAppUpdates, updateDolphin, showInfo, showError]);
 
   return (
     <Tooltip
-      title={
-        isIos
-          ? checking
-            ? HeaderMessages.openingLatestIosRelease()
-            : HeaderMessages.openLatestIosRelease()
-          : checking
-          ? HeaderMessages.checkingForUpdates()
-          : HeaderMessages.checkForUpdates()
-      }
+      title={checking ? HeaderMessages.checkingForUpdates() : HeaderMessages.checkForUpdates()}
       placement={folded ? "right" : "bottom"}
     >
       <ButtonBase

@@ -3,6 +3,12 @@
   "extends": "./tsconfig.typecheck.json",
   "compilerOptions": {
     "paths": {
+      "@music/*": [
+        "music/*"
+      ],
+      "@skins/*": [
+        "skins/*"
+      ],
       "@/*": [
         "renderer/*"
       ],
