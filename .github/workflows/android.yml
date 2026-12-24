@@ -546,8 +546,14 @@ jobs:
           else
             echo "no published APK: a fresh install"
           fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: src
+          sparse-checkout: .github/scripts
+          persist-credentials: false
       - name: Write the emulator script
         run: |
+          python3 -m venv venv && venv/bin/pip -q install websocket-client==1.8.0
           cat > smoke.sh <<'SH'
           set -u
           NEW=$(ls new/*.apk | head -1)
@@ -610,30 +616,14 @@ jobs:
           if crashed dolphin; then echo "::error::dolphin: the app crashed"; fail=1
           elif ! adb shell pidof "$PKG:dolphin" >/dev/null; then echo "::error::dolphin: its process is not running"; fail=1
           else echo "dolphin: running, no crash"; fi
-          # The Skins page, by its place in the sidebar: its library loads when the page asks it for something. A page
-          # that isn't found is only said (a dialog of a new version may be over it).
+          # The Skins page's library, asked through the launcher's own page (it loads at the first question).
           echo "== the Skins page =="
           adb logcat -c
           adb shell am force-stop "$PKG"
           start; sleep 40
-          adb exec-out uiautomator dump /dev/tty > window.xml 2>/dev/null || true
-          at=$(python3 - <<'PY'
-          import re
-          nodes = re.findall(r"<node [^>]*>", open("window.xml", errors="replace").read())
-          for n in nodes:
-              if re.search(r'(text|content-desc)="Skins\b', n):
-                  x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n).groups())
-                  if x2 > x1 and y2 > y1:
-                      print((x1 + x2) // 2, (y1 + y2) // 2)
-                      break
-          PY
-          )
-          if [ -n "$at" ]; then adb shell input tap $at; sleep 20; else echo "::warning::skins: not found on the screen"; fi
+          venv/bin/python src/.github/scripts/android-skins-check.py --install || fail=1
           adb exec-out screencap -p > logcat-skins.png
-          if crashed skins; then echo "::error::skins: the app crashed"; fail=1
-          elif grep -q "UnsatisfiedLinkError.*brawlskins" logcat-skins.txt; then echo "::error::skins: the library doesn't load"; fail=1
-          elif grep -q "skins: the library started" logcat-skins.txt; then echo "skins: the library started"
-          else echo "::warning::skins: the library was not asked for"; fi
+          if crashed skins; then echo "::error::skins: the app crashed"; fail=1; fi
           exit $fail
           SH
       - name: Start it in an emulator
@@ -653,7 +643,6 @@ jobs:
           path: |
             logcat-*.txt
             logcat-*.png
-            window.xml
           retention-days: 7
 
   publish:
