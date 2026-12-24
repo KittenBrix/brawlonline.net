@@ -94,6 +94,10 @@ The fork's `android-auto-update` (tested on lanehdh1-lab's fork) becomes the rel
    - Such a build is pushed as `review/android-<version>` and stays a prerelease: a person tries it, then promotes it
      or puts the edits back first. So is one with type errors or failed tests, as long as its bundle builds.
    - The C++ (EmissaryRecomp, Dolphin, the core) has no quick check: a wrong merge there shows in the APK's build.
+   - The desktop's changes to `.github/workflows` are left out: they run in its own repository, and GitHub refuses
+     a push of a changed workflow from the robot's token (0.2.68's `check-mods.yml` stopped every run at the push).
+   - Edits left out of what the APK is not made of (iOS's Rust app, the server, docs) don't hold the phones' release;
+     an issue, "Left out of <version> (not in the Android app)", lists them.
 4. **EmissaryRecomp** as today (`update.sh` step 2), pinned in `android.lock`; `appVersion` set to the desktop's.
 5. **Build and check.** Launcher type-check, the APK (about 35 minutes with the cache), the emulator smoke test
    (installs over the newest release, starts twice, fails on any crash; exists), and new: a matchmaking handshake

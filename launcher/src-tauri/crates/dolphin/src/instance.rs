@@ -301,7 +301,7 @@ impl DolphinInstance {
             let mut state = self.0.process.lock().unwrap();
             state.started = true;
             state.pid = Some(pid);
-            state.running = Some(Running { killer: child.killer(), alive: true });
+            state.running = Some(Running { killer: Killer::Process(child.killer()), alive: true });
             state.game_open = Some(game_open);
         }
 

@@ -32,7 +32,7 @@
 #
 # Needs, besides android.yml's: Settings > Actions > General > Workflow permissions "Read and write" (it pushes the
 # branch, starts android.yml, keeps its notes in the Actions cache and writes the issue). Optional: secret WORKFLOW_PUSH_TOKEN (a fine-grained token with
-# Contents and Workflows read and write on this repository): needed when a desktop release changes a workflow file. Optional: secret EMISSARY_PUSH_TOKEN (a token with contents:write
+# Contents and Workflows read and write on this repository): not needed for a desktop release (its workflow changes are left out). Optional: secret EMISSARY_PUSH_TOKEN (a token with contents:write
 # on android.lock's EmissaryRecomp repository): with it kalomaze's EmissaryRecomp master is merged into KittenBrix's
 # and the merge pushed there as auto/android-<version>; without it KittenBrix's EmissaryRecomp master is taken as it is.
 name: Android auto-release
@@ -78,9 +78,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0   # the merge needs its base, and rerere main's earlier merges
-          # The push of auto/android-<version>: a desktop release that changes a workflow (0.2.64's client.yml) can't be
-          # pushed with the run's own token, which may not touch workflows. WORKFLOW_PUSH_TOKEN (contents and workflows
-          # write on this repository) can; without it such a release stops at the push for a person.
+          # The push of auto/android-<version>: the run's own token may not push a changed workflow, so update.sh leaves
+          # the desktop's changes to workflows out (keep_our_workflows). WORKFLOW_PUSH_TOKEN (contents and workflows write
+          # on this repository) is only needed for a queued Android change to a workflow that isn't on GitHub yet.
           token: ${{ secrets.WORKFLOW_PUSH_TOKEN || github.token }}
 
       - name: What the desktop is on, and what phones have
@@ -376,6 +376,21 @@ jobs:
           ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
           ISSUE_TITLE: Android ${{ steps.plan.outputs.desktop }} needs a person
         run: bash "$RUNNER_TEMP/robot/notify.sh" needs "Android $DESKTOP is building; try it before phones get it" "$REPORT" "$RUN"
+
+      # Edits left out that the APK is not made of (the iOS app's Rust, the server): phones get the release, and a person
+      # still has to put them back, in an issue of its own (Android promote closes the other one).
+      - name: Tell a person what was left out beside the Android app
+        if: always() && steps.push.outcome == 'success' && steps.update.outputs.aside == 'true'
+        continue-on-error: true
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          REPORT: ${{ runner.temp }}/report.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
+          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
+          ISSUE_TITLE: Left out of ${{ steps.plan.outputs.desktop }} (not in the Android app)
+        run: |
+          bash "$RUNNER_TEMP/robot/notify.sh" needs "$DESKTOP: edits to put back (iOS or server; Android is not held back)" "$REPORT" "$RUN"
 
       # Once per failure: the runs after this one with the same inputs stop before they get here (the memory step).
       # .github/auto-update/notify.sh: the webhook, ntfy and/or the issue, whichever are set.

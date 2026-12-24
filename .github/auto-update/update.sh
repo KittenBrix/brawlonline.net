@@ -203,6 +203,7 @@ fi
 # What was left out, to put back later (a patch each): .github/android-left-out/<version>/.
 left_out=.github/android-left-out/$DESKTOP
 dropped=false
+aside=false
 if [ -f "$records/brawlonline.json" ]; then
   lost=$(left_out_report "$records/brawlonline.json")
   if [ -n "$lost" ]; then
@@ -222,6 +223,7 @@ if [ -d "$left_out" ]; then
     grep -vE '^(launcher/src-tauri/|server/|docs/|\.github/)|\.md$' >/dev/null; then
     dropped=true
   else
+    aside=true
     echo "  None of it is in the Android app: the release doesn't wait for it" >>"$report"
   fi
   echo "  Each file's edits: $left_out/ (git apply --3way puts back what still fits)" >>"$report"
@@ -258,5 +260,6 @@ fi
   echo "upstream_sha=$up"
   echo "changed=$changed"
   echo "dropped=$dropped"
+  echo "aside=$aside"
 } >>"$out"
 cat "$report"
