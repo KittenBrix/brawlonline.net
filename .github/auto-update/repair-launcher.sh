@@ -7,7 +7,9 @@
 #      itself, as TypeScript doesn't merge "paths".
 #   2. Type-check. Each of upstream's files with an error that has our edits steps down (drop_in.py lower): our added
 #      pieces, then all our conflicting ones, then the desktop's own file. Again until nothing more can step down.
-#   3. The edits left out go to .github/android-left-out/<version>/, and all of it is committed.
+#   3. A file of the phone layout (launcher/src/android/phone/) that still has an error is taken out: phone_layout.ts then
+#      swaps nothing in, and that part of the page is the desktop's.
+#   4. The edits left out go to .github/android-left-out/<version>/, and all of it is committed.
 #
 #   DROP_IN_DIR=<update.sh's records> DESKTOP=0.2.65 REPORT=report.md UPSTREAM_SHA=<commit> \
 #     .github/auto-update/repair-launcher.sh          (in the merged checkout's root, launcher/node_modules there)
@@ -46,13 +48,19 @@ added=$(node -e '
   }')
 [ -z "$added" ] || echo "- launcher: import paths the desktop added, now in tsconfig.android.json too: $added" >>"$REPORT"
 
-for round in 1 2 3 4 5 6; do
+for round in 1 2 3 4 5 6 7 8 9; do
   errors=$(cd launcher && npx tsc -p tsconfig.android.json --noEmit --pretty false 2>&1 | grep -E 'error TS' || true)
   # An import or a name nothing uses any more (TS6133, TS6192, TS6196) breaks nothing.
   files=$(grep -vE 'error TS(6133|6192|6196):' <<<"$errors" | grep -oE '^[^(]+' | sort -u | sed 's|^|launcher/|')
   [ -n "$files" ] || break
   # shellcheck disable=SC2086
-  if ! lowered=$(python3 "$here/drop_in.py" lower --record "$record" $files); then break; fi
+  if ! lowered=$(python3 "$here/drop_in.py" lower --record "$record" $files); then
+    phone=$(grep -E '^launcher/src/android/phone/.*\.tsx?$' <<<"$files" || true)
+    [ -n "$phone" ] || break
+    # shellcheck disable=SC2086
+    git rm -q -f -- $phone
+    lowered=$(sed 's/$/: taken out/' <<<"$phone")
+  fi
   echo "repair, round $round:"
   echo "$lowered"
 done
@@ -69,6 +77,19 @@ if [ "$after" != "$before" ]; then
   } >>"$REPORT"
   mkdir -p "$left_out"
   python3 "$here/drop_in.py" patch --record "$record" --out "$left_out/brawlonline.patch" ${QUEUE_SHA:+--also "$QUEUE_SHA"}
+  git add "$left_out"
+  echo "dropped=true" >>"${GITHUB_OUTPUT:-/dev/null}"
+fi
+phone=$(git diff --cached --name-only --diff-filter=D HEAD -- launcher/src/android/phone)
+if [ -n "$phone" ]; then
+  mkdir -p "$left_out"
+  # What puts them back: git apply.
+  git diff --cached -R --binary --diff-filter=A HEAD -- launcher/src/android/phone >"$left_out/phone-layout.patch"
+  {
+    echo "- **launcher: parts of the phone layout taken out, so the bundle type-checks** (the desktop's own show there):"
+    sed 's/^/  - /' <<<"$phone"
+    echo "  To put them back: git apply $left_out/phone-layout.patch"
+  } >>"$REPORT"
   git add "$left_out"
   echo "dropped=true" >>"${GITHUB_OUTPUT:-/dev/null}"
 fi

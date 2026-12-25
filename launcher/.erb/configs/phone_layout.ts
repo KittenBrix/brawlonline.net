@@ -59,7 +59,13 @@ const slashes = (file: string) => file.replace(/\\/g, "/");
 
 /** Matched by the resolved file, so any way of importing the module gets the wrapper. */
 class PhoneSwaps {
-  constructor(private readonly swaps: PhoneSwap[]) {}
+  private readonly swaps: PhoneSwap[];
+
+  constructor(swaps: PhoneSwap[]) {
+    // The robot takes out a wrapper that a desktop release broke (.github/auto-update/repair-launcher.sh): upstream's
+    // own module stays then.
+    this.swaps = swaps.filter(({ by }) => fs.existsSync(by));
+  }
 
   apply(compiler: webpack.Compiler) {
     compiler.hooks.normalModuleFactory.tap("PhoneSwaps", (factory) => {

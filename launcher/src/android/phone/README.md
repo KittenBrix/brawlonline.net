@@ -54,6 +54,10 @@ The robot's launcher check (`.github/auto-update/check-launcher.sh`) runs it and
 release goes on. The 3-hourly preflight (`android-preflight.yml`) counts both as a problem before the desktop release
 is out.
 
+A desktop release that breaks a wrapper's types doesn't stop the robot either: `repair-launcher.sh` takes the wrapper
+out, so the desktop's own part shows there, and leaves it as `.github/android-left-out/<version>/phone-layout.patch`.
+That release waits for a person as a prerelease.
+
 ## Adding a page
 
 - CSS only: move the page module's phone rules to `shared/shared.css` (or `phone.css`, Android alone) under a
