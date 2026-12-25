@@ -3,6 +3,8 @@
 
 #include "VideoCommon/Assets/CustomAssetCache.h"
 
+#include <algorithm>
+
 #include "Common/Logging/Log.h"
 #include "Common/MemoryUtil.h"
 
@@ -21,6 +23,11 @@ void CustomAssetCache::Initialize()
   const size_t keep_unused_mem = std::max(sys_mem / 2, std::min(sys_mem, must_keep_unused));
 
   m_max_ram_available = sys_mem - keep_unused_mem;
+
+#ifdef ANDROID
+  // A phone's system closes an app that takes half of its memory, and its GPU has the same memory.
+  m_max_ram_available = std::min<u64>(m_max_ram_available, sys_mem / 8);
+#endif
 
   if (m_max_ram_available == 0)
     ERROR_LOG_FMT(VIDEO, "Not enough system memory for custom resources.");

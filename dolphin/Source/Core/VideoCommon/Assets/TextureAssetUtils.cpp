@@ -85,6 +85,7 @@ bool LoadTextureDataFromFile(const CustomAssetLibrary::AssetID& asset_id,
     if (!LoadMips(asset_path, data->m_slices.data()))
       return false;
 
+    ShrinkDecodedTexture(data);
     return true;
   }
 

@@ -33,6 +33,9 @@ public:
 bool LoadDDSTexture(CustomTextureData* texture, const std::string& filename);
 bool LoadDDSTexture(CustomTextureData::ArraySlice::Level* level, const std::string& filename,
                     u32 mip_level);
+// For a backend without compressed textures: drops or halves the first levels of a texture that is
+// large as RGBA8 (BlockDecode.h).
+void ShrinkDecodedTexture(CustomTextureData* texture);
 bool LoadPNGTexture(CustomTextureData::ArraySlice::Level* level, const std::string& filename);
 bool LoadPNGTexture(CustomTextureData::ArraySlice::Level* level, std::span<const u8> buffer);
 }  // namespace VideoCommon

@@ -8,11 +8,14 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include "Common/Align.h"
 #include "Common/IOFile.h"
 #include "Common/Image.h"
 #include "Common/Logging/Log.h"
+#include "VideoCommon/Assets/BlockDecode.h"
 #include "VideoCommon/VideoConfig.h"
 
 namespace
@@ -160,6 +163,8 @@ struct DDSLoadInfo
   size_t first_mip_offset = 0;
   size_t first_mip_size = 0;
   u32 first_mip_row_length = 0;
+  // `format` is one the backend can't show: each level is decompressed to RGBA8.
+  bool decode = false;
 
   std::function<void(VideoCommon::CustomTextureData::ArraySlice::Level*)> conversion_function;
 };
@@ -359,8 +364,7 @@ static bool ParseDDSHeader(File::IOFile& file, DDSLoadInfo* info)
       info->format = AbstractTextureFormat::BPTC;
       info->block_size = 4;
       info->bytes_per_block = 16;
-      if (!g_backend_info.bSupportsBPTCTextures)
-        return false;
+      info->decode = !g_backend_info.bSupportsBPTCTextures;
     }
     else
     {
@@ -415,10 +419,10 @@ static bool ParseDDSHeader(File::IOFile& file, DDSLoadInfo* info)
     info->bytes_per_block = header.ddspf.dwRGBBitCount / 8;
   }
 
-  // We also need to ensure the backend supports these formats natively before loading them,
-  // otherwise, fallback to SOIL, which will decompress them to RGBA.
+  // A format the backend doesn't support natively, as on many phones, is decompressed to RGBA
+  // once read (ReadMipLevel).
   if (needs_s3tc && !g_backend_info.bSupportsST3CTextures)
-    return false;
+    info->decode = true;
 
   // Mip levels smaller than the block size are padded to multiples of the block size.
   u32 blocks_wide = GetBlockCount(info->width, info->block_size);
@@ -427,7 +431,8 @@ static bool ParseDDSHeader(File::IOFile& file, DDSLoadInfo* info)
   // Pitch can be specified in the header, otherwise we can derive it from the dimensions. For
   // compressed formats, both DDS_HEADER_FLAGS_LINEARSIZE and DDS_HEADER_FLAGS_PITCH should be
   // set. See https://msdn.microsoft.com/en-us/library/windows/desktop/bb943982(v=vs.85).aspx
-  if (header.dwFlags & DDS_HEADER_FLAGS_PITCH && header.dwFlags & DDS_HEADER_FLAGS_LINEARSIZE)
+  if (header.dwFlags & DDS_HEADER_FLAGS_PITCH && header.dwFlags & DDS_HEADER_FLAGS_LINEARSIZE &&
+      !info->decode)
   {
     // Convert pitch (in bytes) to texels/row length.
     if (header.dwPitchOrLinearSize < info->bytes_per_block)
@@ -453,6 +458,28 @@ static bool ParseDDSHeader(File::IOFile& file, DDSLoadInfo* info)
   if (info->first_mip_offset >= file.GetSize())
     return false;
 
+  return true;
+}
+
+// Decompresses a level as it was read to RGBA8.
+static bool DecodeLevel(VideoCommon::CustomTextureData::ArraySlice::Level* level,
+                        const DDSLoadInfo& info)
+{
+  using enum BlockDecode::Format;
+  const BlockDecode::Format format = info.format == AbstractTextureFormat::DXT1 ? BC1 :
+                                     info.format == AbstractTextureFormat::DXT3 ? BC2 :
+                                     info.format == AbstractTextureFormat::DXT5 ? BC3 :
+                                                                                  BC7;
+  Common::UniqueBuffer<u8> rgba(size_t(level->width) * level->height * 4);
+  if (!BlockDecode::Decode(format, level->data.data(), level->data.size(),
+                           level->row_length / info.block_size, level->width, level->height,
+                           rgba.data()))
+  {
+    return false;
+  }
+  level->data = std::move(rgba);
+  level->format = AbstractTextureFormat::RGBA8;
+  level->row_length = level->width;
   return true;
 }
 
@@ -486,7 +513,7 @@ static bool ReadMipLevel(VideoCommon::CustomTextureData::ArraySlice::Level* leve
   if (info.conversion_function)
     info.conversion_function(level);
 
-  return true;
+  return !info.decode || DecodeLevel(level, info);
 }
 
 }  // namespace
@@ -561,6 +588,33 @@ bool LoadDDSTexture(CustomTextureData::ArraySlice::Level* level, const std::stri
 
   return ReadMipLevel(level, file, filename, mip_level, info, info.width, info.height,
                       info.first_mip_row_length, info.first_mip_size);
+}
+
+void ShrinkDecodedTexture(CustomTextureData* texture)
+{
+  if (g_backend_info.bSupportsBPTCTextures && g_backend_info.bSupportsST3CTextures)
+    return;
+
+  for (auto& [levels] : texture->m_slices)
+  {
+    while (!levels.empty() && levels[0].format == AbstractTextureFormat::RGBA8 &&
+           levels[0].row_length == levels[0].width &&
+           std::max(levels[0].width, levels[0].height) > BlockDecode::LARGEST)
+    {
+      if (levels.size() > 1)
+      {
+        levels.erase(levels.begin());
+        continue;
+      }
+      auto& level = levels[0];
+      const std::vector<u8> half =
+          BlockDecode::Halved(level.data.data(), level.width, level.height);
+      level.width = level.row_length = std::max(level.width / 2, 1u);
+      level.height = std::max(level.height / 2, 1u);
+      level.data.reset(half.size());
+      std::memcpy(level.data.data(), half.data(), half.size());
+    }
+  }
 }
 
 bool LoadPNGTexture(CustomTextureData::ArraySlice::Level* level, const std::string& filename)
