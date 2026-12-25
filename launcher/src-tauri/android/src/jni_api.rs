@@ -93,11 +93,13 @@ pub extern "system" fn Java_net_brawlonline_emissary_SkinsNative_invoke(env: JNI
     })
 }
 
-/// `static native String playCards(boolean running)`: `<Dolphin's list>\n<EmissaryRecomp's>`, or null when no skin is on.
+/// `static native String playCards(boolean running)`: `<Dolphin's list>\n<EmissaryRecomp's>\n<EmissaryRecomp's list of
+/// textures>`, the last two empty for none; null when nothing of the player's is on.
 #[no_mangle]
 pub extern "system" fn Java_net_brawlonline_emissary_SkinsNative_playCards(env: JNIEnv, _: JClass, running: jboolean) -> jstring {
     answer(env, |_| {
         let backend = BACKEND.get().ok_or("The skins' code has not started.")?;
-        Ok(backend.play_cards(running != 0)?.map(|c| format!("{}\n{}", c.dolphin.display(), c.recomp.display())))
+        let path = |p: Option<std::path::PathBuf>| p.map(|p| p.display().to_string()).unwrap_or_default();
+        Ok(backend.play_cards(running != 0)?.map(|c| format!("{}\n{}\n{}", c.dolphin.display(), path(c.recomp), path(c.textures))))
     })
 }

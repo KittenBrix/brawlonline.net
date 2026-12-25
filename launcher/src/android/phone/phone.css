@@ -203,9 +203,22 @@
   display: contents;
 }
 
-/* One tab is there, and what makes pictures in a second Dolphin is not. */
-.android-skins .skins_page__tabs,
+/* What makes pictures in a second Dolphin is not there, nor a file manager for a pack's folder. */
 .android-skins .skins_page__generate,
+.android-skins .skins_page__pack button:has([data-testid="FolderOpenIcon"]),
 .android-skins .skins_page__costume button:has([data-testid="PlayArrowIcon"]) {
   display: none;
+}
+
+/* A phone held upright: the four tabs in one row, moved sideways where they still don't fit. */
+@media (width <= 759px) {
+  .android-skins .skins_page__tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .android-skins .skins_page__tab {
+    padding: 0 6px;
+    font-size: 13px;
+  }
 }

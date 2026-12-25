@@ -5,7 +5,8 @@
 
 The emulator's system lets a WebView be debugged, so this runs in the launcher's own page: the page's request goes
 through the bridge to libbrawlskins.so. A library that doesn't load or answer is an error (exit 1). GameBanana is a
-site of others: its list, and with --install a skin of it, are tried and only said. Needs websocket-client.
+site of others: its lists, and with --install a skin of it, are tried and only said. The stages and music are read off
+Project+'s card, which an emulator may not have: only that their endpoints are there is asked. Needs websocket-client.
 """
 import json
 import subprocess
@@ -68,6 +69,20 @@ def main():
         print("::error::skins: the library doesn't answer: " + library["error"])
         return 1
 
+    here = {
+        "texture packs": f"{skins}.texturePacks()",
+        "HD textures": f"{skins}.hdTexturesState()",
+        "stages": "window.launcher.stages.library()",
+        "music": "window.launcher.music.state('pplus')",
+        "songs of GameBanana": "window.launcher.music.listing()",
+    }
+    for what, js in here.items():
+        got = run(js)
+        print(f"skins: {what}", json.dumps(got)[:300])
+        if "Not available on Android" in got.get("error", "") or "TypeError" in got.get("error", ""):
+            print(f"::error::skins: no {what}: " + got["error"])
+            return 1
+
     query = {"sort": "popular", "search": "", "kind": None, "featured": False, "since": None}
     listing = run(f"(async()=>(await {skins}.listing({json.dumps(query)},1)))()")
     items = listing.get("ok", {}).get("items", []) if isinstance(listing.get("ok"), dict) else []
@@ -82,7 +97,12 @@ def main():
         print("skins: in the library now:", [(s["name"], s["enabled"]) for s in have])
         run("location.hash='#/main/skins'")
         time.sleep(8)
-        print("skins: the page says", json.dumps(run("document.querySelector('[data-testid=skins-page]')?.innerText"))[:900])
+        said = "document.querySelector('[data-testid=skins-page]')?.innerText"
+        print("skins: the page says", json.dumps(run(said))[:900])
+        for tab in ["textures", "stages", "music"]:
+            run(f"document.querySelector('[data-testid=skins-tab-{tab}]')?.click()")
+            time.sleep(3)
+            print(f"skins: {tab}:", json.dumps(run(said))[:500])
     ws.close()
     return 0
 

@@ -2,13 +2,12 @@
 // bundle uses this module for each of upstream's named below; what isn't here is upstream's own.
 //
 // The app's backend (src-tauri/android) puts skins in costume slots of their own, for offline games alone, and has no
-// second Dolphin for live pictures of them. So: no costume to replace, no generated art, no preview; texture packs, stages
-// and music are not there; and files come from the app's own picker.
+// second Dolphin for live pictures. So: no costume to replace, no generated art, no preview, and other words on what
+// shows online; and files come from the app's own picker. Stages, music and texture packs are the desktop's.
 import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
 import WifiOffIcon from "@mui/icons-material/WifiOff";
-import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
@@ -17,7 +16,6 @@ import DialogContent from "@mui/material/DialogContent";
 import Tooltip from "@mui/material/Tooltip";
 import type { ComponentProps } from "react";
 
-import * as music from "@/pages/music/music_page";
 import * as picker from "@/pages/skins/costume_picker";
 import * as art from "@/pages/skins/generate_art";
 import * as importing from "@/pages/skins/import_button";
@@ -27,25 +25,20 @@ import * as place from "@/pages/skins/place_button";
 import { SkinsPageMessages as Messages } from "@/pages/skins/skins_page.messages";
 import styles from "@/pages/skins/skins_page.module.css";
 import { useSkinsView } from "@/pages/skins/skins_store";
-import * as textures from "@/pages/skins/texture_packs";
 import * as autoArt from "@/pages/skins/use_auto_art";
 import * as viewer from "@/pages/skins/viewer";
-import * as stages from "@/pages/stages/stages_page";
 
 import { callApp } from "../electron_shim";
 
 /* eslint-disable import/export -- this file's own win over the star exports' (as in play_page.tsx) */
-export * from "@/pages/music/music_page";
 export * from "@/pages/skins/costume_picker";
 export * from "@/pages/skins/generate_art";
 export * from "@/pages/skins/import_button";
 export * from "@/pages/skins/marks";
 export * from "@/pages/skins/picture_menu";
 export * from "@/pages/skins/place_button";
-export * from "@/pages/skins/texture_packs";
 export * from "@/pages/skins/use_auto_art";
 export * from "@/pages/skins/viewer";
-export * from "@/pages/stages/stages_page";
 
 /** (iOS has this bundle too, and its page is upstream's.) */
 const IOS = window.launcher?.bootstrap?.isIos === true;
@@ -53,7 +46,7 @@ const IOS = window.launcher?.bootstrap?.isIos === true;
 const OFFLINE = "Shows in offline games. Online, you play the stock costume.";
 
 /** The files picked in Android's picker, as the page takes them: with the path the app copied each to. */
-async function pickFiles(pictures = false): Promise<File[]> {
+export async function pickFiles(pictures = false): Promise<File[]> {
   const { paths } = (await callApp("android:pickSkinFiles", { pictures })) as { paths: string[] };
   return paths.map((path) => Object.assign(new File([], path.slice(path.lastIndexOf("/") + 1)), { androidPath: path }));
 }
@@ -70,22 +63,40 @@ const NONE: Parameters<typeof autoArt.useAutoArt>[0] = [];
 export const Viewer = (props: ComponentProps<typeof viewer.Viewer>) =>
   IOS ? <viewer.Viewer {...props} /> : <viewer.Viewer {...props} pick={null} onPreview={undefined} />;
 
-export const clientSideText: typeof marks.clientSideText = (of) => (IOS ? marks.clientSideText(of) : OFFLINE);
-
-export const ClientSideMark = (props: ComponentProps<typeof marks.ClientSideMark>) =>
-  IOS ? (
-    <marks.ClientSideMark {...props} />
-  ) : props.text ? (
-    <span className={styles.markLine}>
+const mark = (label: string, text?: boolean, tone = "") =>
+  text ? (
+    <span className={`${styles.markLine} ${tone}`}>
       <WifiOffIcon />
-      {OFFLINE}
+      {label}
     </span>
   ) : (
-    <Tooltip title={OFFLINE}>
-      <span className={styles.mark} role="img" aria-label={OFFLINE}>
+    <Tooltip title={label}>
+      <span className={`${styles.mark} ${tone}`} role="img" aria-label={label}>
         <WifiOffIcon />
       </span>
     </Tooltip>
+  );
+
+/** (Stages and music are as on the desktop: only this player sees and hears them.) */
+export const clientSideText: typeof marks.clientSideText = (of = "skins") =>
+  IOS || of !== "skins" ? marks.clientSideText(of) : OFFLINE;
+
+export const ClientSideMark = (props: ComponentProps<typeof marks.ClientSideMark>) =>
+  IOS || (props.of ?? "skins") !== "skins" ? <marks.ClientSideMark {...props} /> : mark(OFFLINE, props.text);
+
+/** The app has no game that is only offline (the desktop's Training Mode): such a stage shows in none. */
+const NO_GAME = "Plays differently from the game's own stage, so the app leaves it out.";
+
+export const OfflineMark = (props: ComponentProps<typeof marks.OfflineMark>) => {
+  const stages = useSkinsView((s) => s.tab === "stages");
+  return IOS || !stages ? <marks.OfflineMark {...props} /> : mark(NO_GAME, props.text, styles.warn);
+};
+
+export const CheckedMark = (props: ComponentProps<typeof marks.CheckedMark>) =>
+  props.checked === "offline" ? (
+    <OfflineMark text={props.text} testId="listing-offline" />
+  ) : (
+    <marks.CheckedMark {...props} />
   );
 
 /** (No menu: Android's picker has no folders.) */
@@ -142,22 +153,3 @@ export const CostumePicker = (props: ComponentProps<typeof picker.CostumePicker>
       </DialogActions>
     </Dialog>
   );
-
-/** In place of a tab the app doesn't have, where a link or an import can still lead. */
-const NotHere = () => (
-  <Alert
-    severity="info"
-    action={
-      <Button color="inherit" size="small" onClick={() => useSkinsView.getState().show({ tab: "characters" })}>
-        {Messages.back()}
-      </Button>
-    }
-  >
-    Only character skins work in the Android app so far, not texture packs, stages or music.
-  </Alert>
-);
-
-export const TexturePacks = (props: ComponentProps<typeof textures.TexturePacks>) =>
-  IOS ? <textures.TexturePacks {...props} /> : <NotHere />;
-export const StagesPage = () => (IOS ? <stages.StagesPage /> : <NotHere />);
-export const MusicPage = () => (IOS ? <music.MusicPage /> : <NotHere />);

@@ -104,11 +104,11 @@ const localHandlers = new Map<string, (event: unknown, payload: any) => Promise<
 // The app answers every call on a worker thread (LauncherBridge.invoke). A handler that never returns (an HTTP answer
 // whose headers never come: LauncherHttp has no read timeout) would leave its screen waiting for good, so a call has
 // a deadline: 30 s for an HTTP request's status and headers (the body streams after it, without one), 2 minutes for
-// the rest, and none for the calls that wait on the player or on a long job (a picker, a download, a game).
+// the rest, and none for the calls that wait on the player or on a long job (a picker, a download, a game, a song converted).
 const HTTP_HEADERS_MS = 30_000;
 const DEFAULT_CALL_MS = 120_000;
 const UNBOUNDED_CALLS =
-  /^(android:(pick|card|copy|save|check|play|logs|modBoot|configure|closeGame)|showOpenDialog|download|emissary_install|getProjectPlus|preparePPlus|runNetwork|gameAssets_extract|launchNetplay|checkForUpdate|checkValidIso|joinRoomInGame|skins_(libraryImport|importLink|listingLook|listingInstall))/;
+  /^(android:(pick|card|copy|save|check|play|logs|modBoot|configure|closeGame)|showOpenDialog|download|emissary_install|getProjectPlus|preparePPlus|runNetwork|gameAssets_extract|launchNetplay|checkForUpdate|checkValidIso|joinRoomInGame|skins_(libraryImport|importLink|listingLook|listingInstall|textureSet)|music_(state|art|import|lastStock|play|install)|stages_(library|look|install))/;
 
 export function callDeadline(name: string): number | null {
   if (name === "android:httpStream") return HTTP_HEADERS_MS;

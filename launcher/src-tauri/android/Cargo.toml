@@ -18,7 +18,9 @@ ppo-common = { path = "../crates/common" }
 ppo-core = { path = "../crates/core" }
 ppo-dolphin-base = { path = "../crates/dolphin_base" }
 ppo-ipc = { path = "../crates/ipc" }
+ppo-music = { path = "../crates/music" }
 ppo-skins = { path = "../crates/skins" }
+ppo-stages = { path = "../crates/stages" }
 futures = "0.3"
 jni = { version = "0.21", default-features = false }
 serde = { version = "1", features = ["derive"] }
