@@ -11,6 +11,9 @@ import { ipcRenderer } from "./electron_shim";
 
 const BASE_HEIGHT = 720;
 const PORTRAIT_WIDTH = 980;
+/** Held sideways the page is no narrower than a 19.5:9 phone's at 200 %: a 16:9 screen's would be 640, which
+    usePhoneLayout and the sidebar take for a phone held upright. */
+const LANDSCAPE_MIN = 780;
 let zoom = 100;
 
 function apply() {
@@ -18,7 +21,7 @@ function apply() {
   const h = Math.min(window.screen.width, window.screen.height);
   const portrait = window.innerHeight > window.innerWidth;
   const cssHeight = (BASE_HEIGHT * 100) / zoom;
-  const width = Math.round(portrait ? (PORTRAIT_WIDTH * 100) / zoom : (cssHeight * w) / h);
+  const width = Math.round(portrait ? (PORTRAIT_WIDTH * 100) / zoom : Math.max((cssHeight * w) / h, LANDSCAPE_MIN));
   let meta = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null;
   if (!meta) {
     meta = document.createElement("meta");

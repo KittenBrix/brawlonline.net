@@ -3,7 +3,6 @@
 // @/pages/play/play_page (webpack.config.android.ts); this file's own import of it is upstream's.
 import React from "react";
 
-import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { ModsControllerMenu } from "@/pages/home/mods/mods_controller_menu";
 import { PlayPage as UpstreamPlayPage } from "@/pages/play/play_page";
 
@@ -15,20 +14,18 @@ import { PageSlot } from "./page_slot";
 export * from "@/pages/play/play_page";
 
 /**
- * On a phone the Games page's controller menu under Launch too (on a line of its own: phone.css), to set up and remap
- * a controller before playing.
+ * The Games page's controller menu beside Launch too (under it where it doesn't fit: phone.css), to set up and remap a
+ * controller before playing. At every width: a handheld held sideways, or a smaller Interface size, is wider than
+ * usePhoneLayout's.
  */
 // eslint-disable-next-line import/export
 export const PlayPage = React.memo(function PlayPage() {
-  const phone = usePhoneLayout();
   return (
     <>
       <UpstreamPlayPage />
-      {phone && (
-        <PageSlot into="play_page__head" className="android-play-controller">
-          <ModsControllerMenu />
-        </PageSlot>
-      )}
+      <PageSlot into="play_page__head" className="android-play-controller">
+        <ModsControllerMenu />
+      </PageSlot>
     </>
   );
 });
