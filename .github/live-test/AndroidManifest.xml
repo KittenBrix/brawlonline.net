@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="t.live">
+  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application android:label="live"><activity android:name=".Main" android:exported="true" /></application>
+</manifest>
