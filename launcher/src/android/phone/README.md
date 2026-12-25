@@ -18,7 +18,7 @@ and `game_settings.tsx`. This folder holds the phone's part of those pages inste
    import of the upstream page resolve to the wrapper instead. The wrapper's own import of the page is the only one
    left alone. A wrapper renders upstream's page as it is and adds to it.
    `skins_page.tsx` and `skins_parts.tsx` do the same for the Skins page and for parts of it: a part the app can't have
-   (previews, generated art, a costume's place) or has another of (Android's file picker). Its backend is
+   (generated art, a costume's place) or has another of (Android's file picker). Its backend is
    `src-tauri/android`: the desktop's own crates as a library in the APK.
 4. **`PageSlot`** (`page_slot.tsx`): renders an Android-only part as the last child of the page's element with a
    given stable class (the controller menu in `play_page__head`).

@@ -1,9 +1,10 @@
 // skins_parts.tsx - the parts of the Skins page that are others in the Android app (README.md beside this file). The
 // bundle uses this module for each of upstream's named below; what isn't here is upstream's own.
 //
-// The app's backend (src-tauri/android) puts skins in costume slots of their own, for offline games alone, and has no
-// second Dolphin for live pictures. So: no costume to replace, no generated art, no preview, and other words on what
-// shows online; and files come from the app's own picker. Stages, music and texture packs are the desktop's.
+// The app's backend (src-tauri/android) puts skins in costume slots of their own, for offline games alone, and makes no
+// pictures in the game. So: no costume to replace, no generated art, and other words on what shows online; files come
+// from the app's own picker; and the live preview runs only while the page is on screen. Stages, music and texture packs
+// are the desktop's.
 import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
@@ -14,7 +15,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import Tooltip from "@mui/material/Tooltip";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 
 import * as picker from "@/pages/skins/costume_picker";
 import * as art from "@/pages/skins/generate_art";
@@ -47,8 +48,14 @@ const OFFLINE = "Shows in offline games. Online, you play the stock costume.";
 
 /** The files picked in Android's picker, as the page takes them: with the path the app copied each to. */
 export async function pickFiles(pictures = false): Promise<File[]> {
-  const { paths } = (await callApp("android:pickSkinFiles", { pictures })) as { paths: string[] };
-  return paths.map((path) => Object.assign(new File([], path.slice(path.lastIndexOf("/") + 1)), { androidPath: path }));
+  const { paths } = (await callApp("android:pickSkinFiles", { pictures })) as {
+    paths: string[];
+  };
+  return paths.map((path) =>
+    Object.assign(new File([], path.slice(path.lastIndexOf("/") + 1)), {
+      androidPath: path,
+    }),
+  );
 }
 
 export const PlaceButton = (props: ComponentProps<typeof place.PlaceButton>) =>
@@ -60,8 +67,22 @@ export const GenerateArt = (props: ComponentProps<typeof art.GenerateArt>) =>
 export const useAutoArt: typeof autoArt.useAutoArt = (skins, page) => autoArt.useAutoArt(IOS ? skins : NONE, page);
 const NONE: Parameters<typeof autoArt.useAutoArt>[0] = [];
 
-export const Viewer = (props: ComponentProps<typeof viewer.Viewer>) =>
-  IOS ? <viewer.Viewer {...props} /> : <viewer.Viewer {...props} pick={null} onPreview={undefined} />;
+/** Whether the page is on screen: not behind a game, another app or a locked phone. */
+const useOnScreen = () => {
+  const [on, setOn] = useState(!document.hidden);
+  useEffect(() => {
+    const look = () => setOn(!document.hidden);
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+  return on;
+};
+
+/** (Without a pick the preview's Dolphin closes; back on screen, the same pick starts it again.) */
+export const Viewer = (props: ComponentProps<typeof viewer.Viewer>) => {
+  const onScreen = useOnScreen();
+  return <viewer.Viewer {...props} pick={IOS || onScreen ? props.pick : null} />;
+};
 
 const mark = (label: string, text?: boolean, tone = "") =>
   text ? (

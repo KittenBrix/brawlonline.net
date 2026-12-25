@@ -1,8 +1,8 @@
 //! The Skins page's backend for the Android app: the desktop's own (crates/skins), registered as on the desktop, called
 //! by the app's launcher through JNI (jni_api.rs). What a phone does differently is decided here:
 //!
-//! - **No picture of the running game.** The desktop makes thumbnails and the live preview in a second Dolphin in the
-//!   background; the phone's Dolphin is a screen of its own. Those endpoints say so ([`NoDolphin`]) and the page shows
+//! - **The live preview** plays in a second Dolphin without a screen, as on the desktop (preview.rs), which a game that
+//!   starts closes. The app makes no thumbnails or art in it: those endpoints say so ([`NoPictures`]) and the page shows
 //!   the skins' own portraits.
 //! - **Skins never reach an online match** (`PPO_SKINS_ONLINE=0`, library_setup.rs): only extra costume slots, each told
 //!   to the game as one that plays its stock costume online, no file for the game to open there, and no skin in the
@@ -15,6 +15,9 @@
 //! - **Project+ only**, played by Play. Replays, spectating, rooms and the other builds keep their card as it is.
 
 mod jni_api;
+mod preview;
+
+pub use preview::{HostState, PreviewHost};
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -28,13 +31,14 @@ use ppo_skins::card_list::{cards_dir, recomp_list, BuildCard, ListUse, PlayerFil
 use ppo_skins::setup::{SkinsDolphin, SkinsSetup};
 use ppo_stages::library::For;
 use ppo_stages::setup::{PageStages, Stages, StagesSetup};
+use preview::{address_for_the_page, PhonePreview, Previews};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 const LOG: ppo_core::Scope = ppo_core::Scope::new("skins/cards");
-const NO_GAME_PICTURES: &str = "The app can't show the running game here.";
+const NO_GAME_PICTURES: &str = "The app can't make pictures in the game.";
 
 /// Where the app keeps what the backend reads.
 #[derive(Debug, Clone, Deserialize)]
@@ -66,9 +70,14 @@ pub struct Cards {
     pub textures: Option<PathBuf>,
 }
 
-struct NoDolphin(Paths);
+/// Settings' disc image. (An extracted disc is read as files: no DolphinTool.)
+fn disc(paths: &Paths) -> Option<(String, String)> {
+    Some((paths.disc.clone(), String::new())).filter(|(disc, _)| ppo_common::fs_stat::is_dir(Path::new(disc)))
+}
 
-impl RenderDolphin for NoDolphin {
+struct NoPictures;
+
+impl RenderDolphin for NoPictures {
     fn play(&self, _: Map<String, Value>) -> BoxFuture<'_, DolphinResult<()>> {
         async { Err(DolphinError::new(NO_GAME_PICTURES)) }.boxed()
     }
@@ -83,23 +92,27 @@ impl RenderDolphin for NoDolphin {
     }
 }
 
-impl SkinsDolphin for NoDolphin {
+struct Phone {
+    paths: Paths,
+    previews: Arc<Previews>,
+}
+
+impl SkinsDolphin for Phone {
     /// Its `Wii/sd.raw` is the card and its `Load` the game's: a folder of the backend's own with links ([`link_user`]).
     fn netplay_user_folder(&self) -> String {
-        card_user(&self.0).to_string_lossy().into_owned()
+        card_user(&self.paths).to_string_lossy().into_owned()
     }
-    fn launch_skin_preview_dolphin(&self, _: Option<CardOverlay>) -> Arc<dyn RenderDolphin> {
-        Arc::new(NoDolphin(self.0.clone()))
+    fn launch_skin_preview_dolphin(&self, overlay: Option<CardOverlay>) -> Arc<dyn RenderDolphin> {
+        PhonePreview::new(self.previews.clone(), overlay)
     }
     fn launch_skin_thumbs_dolphin(&self, _: CardOverlay, _: u32) -> Arc<dyn RenderDolphin> {
-        Arc::new(NoDolphin(self.0.clone()))
+        Arc::new(NoPictures)
     }
     fn render_busy(&self) -> bool {
         false
     }
     fn disc(&self) -> Option<(String, String)> {
-        // (An extracted disc is read as files: no DolphinTool.)
-        Some((self.0.disc.clone(), String::new())).filter(|(disc, _)| ppo_common::fs_stat::is_dir(Path::new(disc)))
+        disc(&self.paths)
     }
     // (On for a game when a pack is: [`Cards::textures`].)
     fn custom_textures_on(&self) -> BoxFuture<'static, bool> {
@@ -121,7 +134,7 @@ fn pplus(paths: &Paths) -> BuildCard {
 
 /// The Music tab (app/src/music_tab.rs), with Project+ alone.
 fn music(paths: &Paths) -> Arc<Music> {
-    let (builds, disc) = (paths.clone(), NoDolphin(paths.clone()));
+    let (builds, of) = (paths.clone(), paths.clone());
     Music::new(MusicSetup {
         user_data: paths.user_data.clone(),
         assets: paths.assets.clone(),
@@ -129,7 +142,7 @@ fn music(paths: &Paths) -> Arc<Music> {
             let BuildCard { id, name, card, folder } = pplus(&builds);
             Vec::from_iter(Some(Build { id, name, card, folder }).filter(|b| ppo_common::fs_stat::is_file(&b.card)))
         }),
-        disc: Arc::new(move |file| ppo_skins::pack::disc_reader(&disc.disc()?.0, None)(file)),
+        disc: Arc::new(move |file| ppo_skins::pack::disc_reader(&disc(&of)?.0, None)(file)),
     })
 }
 
@@ -141,6 +154,7 @@ fn stages(paths: &Paths) -> Arc<Stages> {
 
 pub struct Backend {
     paths: Paths,
+    previews: Arc<Previews>,
     registry: Registry,
     music: Arc<Music>,
     stages: Arc<Stages>,
@@ -150,7 +164,7 @@ pub struct Backend {
 }
 
 impl Backend {
-    pub fn new(paths: Paths, events: Arc<dyn EventSink>) -> Result<Backend, String> {
+    pub fn new(paths: Paths, events: Arc<dyn EventSink>, preview: Arc<dyn PreviewHost>) -> Result<Backend, String> {
         // Read by library_setup.rs at every game start.
         std::env::set_var("PPO_SKINS_ONLINE", "0");
         link_user(&paths).map_err(|e| format!("the skins' folder: {e}"))?;
@@ -163,13 +177,14 @@ impl Backend {
         let mut registry = Registry::new();
         let _in = runtime.enter();
         let events = Events::new(events);
+        let live = Previews::new(preview, &paths.user_data, &paths.card);
         let (music, stages) = (music(&paths), stages(&paths));
         ppo_music::setup::setup(&mut registry, events.clone(), &music);
         let previews = ppo_skins::setup::setup(
             &mut registry,
             events.clone(),
             SkinsSetup {
-                dolphin: Arc::new(NoDolphin(paths.clone())),
+                dolphin: Arc::new(Phone { paths: paths.clone(), previews: live.clone() }),
                 user_data: paths.user_data.to_string_lossy().into_owned(),
                 builds: Arc::new(Vec::new),
                 website: paths.website.clone(),
@@ -179,7 +194,7 @@ impl Backend {
         );
         ppo_stages::setup::setup(&mut registry, events, &stages, previews);
         drop(_in);
-        Ok(Backend { paths, registry, music, stages, runtime, turn: Mutex::new(()) })
+        Ok(Backend { paths, previews: live, registry, music, stages, runtime, turn: Mutex::new(()) })
     }
 
     /// An endpoint's answer. Blocks: the app calls it on a thread of its own.
@@ -188,9 +203,17 @@ impl Backend {
         if let Some(answer) = without_the_game(name, &payload) {
             return answer;
         }
+        // (First its Dolphin, which ends the wait of one still starting; then what the desktop does.)
+        if name == "skins_stopPreview" {
+            self.previews.host.close();
+        }
         let _in = self.runtime.enter();
         let answer = self.registry.invoke(name, payload).ok_or_else(|| format!("Not available on Android yet ({name})"))?;
-        self.runtime.block_on(answer).map_err(|e| e.message)
+        let mut answer = self.runtime.block_on(answer).map_err(|e| e.message)?;
+        if name == "skins_preview" || name == "stages_preview" {
+            address_for_the_page(&mut answer);
+        }
+        Ok(answer)
     }
 
     /// What Play starts Project+ with; None: nothing of the player's is on, and the game starts as without this library.
@@ -268,7 +291,7 @@ fn leave_out_undefined(value: &mut Value) {
     }
 }
 
-/// The answers of what the desktop does with its background Dolphin, and of putting a skin in a costume's place, which
+/// The answers of the pictures the desktop makes in its background Dolphin, and of putting a skin in a costume's place, which
 /// this app doesn't do (above). None: the desktop's own answer.
 fn without_the_game(name: &str, payload: &Value) -> Option<Result<Value, String>> {
     match name {
@@ -280,7 +303,7 @@ fn without_the_game(name: &str, payload: &Value) -> Option<Result<Value, String>
             let shas = payload["shas"].as_array().into_iter().flatten().filter_map(Value::as_str);
             Some(Ok(json!({ "thumbs": shas.map(|sha| (sha.to_owned(), Value::Null)).collect::<Map<_, _>>() })))
         }
-        "skins_preview" | "skins_picturesMake" | "stages_preview" => Some(Err(NO_GAME_PICTURES.into())),
+        "skins_picturesMake" => Some(Err(NO_GAME_PICTURES.into())),
         // (The desktop's own process plays the page's songs; here the page does, music/player.ts.)
         "music_start" => Some(Ok(json!({ "played": false }))),
         "music_volume" | "music_stop" => Some(Ok(json!({ "success": true }))),

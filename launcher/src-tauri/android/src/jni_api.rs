@@ -1,6 +1,6 @@
 //! net.brawlonline.emissary.SkinsNative's native methods. Nothing is decided here (lib.rs).
 
-use crate::{Backend, Paths};
+use crate::{Backend, HostState, Paths, PreviewHost};
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jstring};
 use jni::{JNIEnv, JavaVM};
@@ -8,6 +8,7 @@ use ppo_core::log::{set_sink, Level, Line, Sink};
 use ppo_ipc::EventSink;
 use serde_json::Value;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 static BACKEND: OnceLock<Backend> = OnceLock::new();
@@ -19,17 +20,46 @@ struct Listener {
 }
 
 impl Listener {
-    fn call(&self, method: &str, first: &str, second: &str) {
+    /// `ask` with the listener; None: it threw.
+    fn with<T>(&self, ask: impl FnOnce(&mut JNIEnv, &GlobalRef) -> jni::errors::Result<T>) -> Option<T> {
         // (The backend's threads stay attached until they end.)
-        let Ok(mut env) = self.vm.attach_current_thread_as_daemon() else { return };
-        let told = env.with_local_frame(8, |env| -> jni::errors::Result<()> {
-            let (a, b) = (env.new_string(first)?, env.new_string(second)?);
-            env.call_method(&self.object, method, "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&a), JValue::Object(&b)])?;
-            Ok(())
-        });
-        if told.is_err() {
+        let mut env = self.vm.attach_current_thread_as_daemon().ok()?;
+        let answer = env.with_local_frame(8, |env| ask(env, &self.object));
+        if answer.is_err() {
             let _ = env.exception_clear();
         }
+        answer.ok()
+    }
+
+    fn call(&self, method: &str, first: &str, second: &str) {
+        self.with(|env, object| {
+            let (a, b) = (env.new_string(first)?, env.new_string(second)?);
+            env.call_method(object, method, "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&a), JValue::Object(&b)])?;
+            Ok(())
+        });
+    }
+}
+
+/// The app's PreviewEngine.
+impl PreviewHost for Listener {
+    fn open(&self, comm: &Path, overlay: &Path, other_driver: bool) -> Result<(), String> {
+        let refused = self.with(|env, object| {
+            let (a, b) = (env.new_string(comm.to_string_lossy())?, env.new_string(overlay.to_string_lossy())?);
+            let args = [JValue::Object(&a), JValue::Object(&b), JValue::Bool(other_driver.into())];
+            let why = env.call_method(object, "previewOpen", "(Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;", &args)?.l()?;
+            Ok(if why.is_null() { None } else { Some(String::from(env.get_string(&why.into())?)) })
+        });
+        refused.unwrap_or_else(|| Some("The preview could not start.".into())).map_or(Ok(()), Err)
+    }
+    fn state(&self) -> HostState {
+        match self.with(|env, object| env.call_method(object, "previewState", "()I", &[])?.i()) {
+            Some(1) => HostState::Open,
+            Some(2) => HostState::Died,
+            _ => HostState::Closed,
+        }
+    }
+    fn close(&self) {
+        self.with(|env, object| env.call_method(object, "previewClose", "()V", &[])?.v());
     }
 }
 
@@ -77,7 +107,7 @@ pub extern "system" fn Java_net_brawlonline_emissary_SkinsNative_start(env: JNIE
         let object = env.new_global_ref(listener).map_err(|e| e.to_string())?;
         let listener = Arc::new(Listener { vm: env.get_java_vm().map_err(|e| e.to_string())?, object });
         set_sink(listener.clone());
-        let _ = BACKEND.set(Backend::new(paths, listener)?);
+        let _ = BACKEND.set(Backend::new(paths, listener.clone(), listener)?);
         Ok(None)
     })
 }

@@ -1,7 +1,7 @@
 //! The app's backend over a Project+ card made here: a skin brought in and turned on is on the next game's card in a
 //! costume slot of its own, and nothing of it is there for an online match. So are songs, stages and texture packs.
 
-use brawlskins::{Backend, Paths};
+use brawlskins::{Backend, HostState, Paths, PreviewHost};
 use ppo_brawl_assets::fat32_writer::Fat32Volume;
 use ppo_brawl_assets::testing::fat_image::{make_empty_fat32_image, EmptyFat32};
 use ppo_common::fs_stat::{create_dir_all, is_dir, is_file};
@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use skin_check::fixtures::{bones, costume, lz11_literals};
 use ppo_stages::pac;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// The stages of that crate's own tests.
 #[allow(dead_code)]
@@ -44,9 +45,52 @@ fn make_card(card: &Path) {
     vol.close().unwrap();
 }
 
+/// The app's Dolphin without a screen: a match given to it shows at once, on port 4242.
+#[derive(Default)]
+struct Screenless(Mutex<Shown>);
+
+#[derive(Default)]
+struct Shown {
+    open: bool,
+    died: bool,
+    /// Each start: the match, the overlay's bytes and whether the other graphics driver was asked for.
+    starts: Vec<(Value, Vec<u8>, bool)>,
+    /// It ends by itself with the player's own driver; it hangs while starting; a game is on.
+    crashes: bool,
+    hangs: bool,
+    playing: bool,
+}
+
+impl PreviewHost for Screenless {
+    fn open(&self, comm: &Path, overlay: &Path, other_driver: bool) -> Result<(), String> {
+        let mut now = self.0.lock().unwrap();
+        if now.playing {
+            return Err("Close the game first.".into());
+        }
+        let request: Value = serde_json::from_slice(&std::fs::read(comm).unwrap()).unwrap();
+        now.died = now.crashes && !other_driver;
+        now.open = !now.died;
+        if now.open && !now.hangs {
+            let status = json!({ "commandId": request["commandId"], "state": "playing", "viewPort": 4242 });
+            std::fs::write(format!("{}.status.json", comm.display()), status.to_string()).unwrap();
+        }
+        now.starts.push((request, std::fs::read(overlay).unwrap(), other_driver));
+        Ok(())
+    }
+    fn state(&self) -> HostState {
+        let now = self.0.lock().unwrap();
+        if now.died { HostState::Died } else if now.open { HostState::Open } else { HostState::Closed }
+    }
+    fn close(&self) {
+        let mut now = self.0.lock().unwrap();
+        (now.open, now.died) = (false, false);
+    }
+}
+
 struct Phone {
     dir: PathBuf,
     backend: Backend,
+    screenless: Arc<Screenless>,
 }
 
 impl Phone {
@@ -65,7 +109,8 @@ impl Phone {
             // (Nothing listens there: the list of checked mods built in is used.)
             website: "http://127.0.0.1:9".into(),
         };
-        Phone { backend: Backend::new(paths, RecordedEvents::new()).unwrap(), dir }
+        let screenless = Arc::new(Screenless::default());
+        Phone { backend: Backend::new(paths, RecordedEvents::new(), screenless.clone()).unwrap(), dir, screenless }
     }
     fn ask(&self, name: &str, payload: Value) -> Value {
         self.backend.invoke(name, payload).unwrap_or_else(|e| panic!("{name}: {e}"))
@@ -147,7 +192,7 @@ fn a_skin_plays_offline_in_its_own_slot_and_never_reaches_an_online_match() {
 
     // What a phone doesn't have says so.
     assert_eq!(phone.ask("skins_thumbs", json!({ "shas": [sha] })), json!({ "thumbs": { sha.as_str(): null } }));
-    assert!(phone.backend.invoke("stages_preview", json!({})).unwrap_err().contains("running game"));
+    assert!(phone.backend.invoke("skins_picturesMake", json!({})).unwrap_err().contains("can't make pictures"));
     assert!(!phone.has("skins_nothing", json!({})));
     assert_eq!(phone.ask("skins_builds", json!({}))["builds"], json!([]));
     let _ = std::fs::remove_dir_all(&phone.dir);
@@ -215,6 +260,12 @@ fn a_song_and_a_stage_are_on_the_card_and_the_card_itself_stays() {
     };
     phone.ask("stages_turn", json!({ "sha256": sha(true), "layout": "Field", "on": true }));
     assert!(overlay().contains("launcher/stages/made"));
+    // Either shows live, its file on the card as the match sees it.
+    for online in [true, false] {
+        let shown = phone.ask("stages_preview", json!({ "sha256": sha(online), "layout": "Field" }));
+        assert!(shown["url"].as_str().is_some_and(|url| url.starts_with("/live/4242/")), "{shown}");
+        assert!(phone.screenless.0.lock().unwrap().starts.last().unwrap().1.len() > 16);
+    }
     phone.ask("stages_turn", json!({ "sha256": sha(true), "layout": "Field", "on": false }));
     // (Turned on offline only, as the desktop has it: Play leaves it out, since any game may be an online one.)
     phone.ask("stages_turn", json!({ "sha256": sha(false), "layout": "Field", "on": true }));
@@ -263,5 +314,67 @@ fn a_texture_pack_that_is_on_is_named_to_the_game() {
     assert!(phone.backend.play_cards(false).unwrap().unwrap().textures.is_some());
     phone.ask("skins_textureRemove", json!({ "folder": "RSBE01-pplus", "name": named }));
     assert_eq!(phone.backend.play_cards(false).unwrap(), None);
+    let _ = std::fs::remove_dir_all(&phone.dir);
+}
+
+#[test]
+fn a_skin_shows_live_in_a_dolphin_of_its_own_that_a_game_closes() {
+    let phone = Phone::new("preview", |dir| {
+        make_card(&dir.join("sd.raw"));
+        // Two costumes: the second is number 5.
+        let mut masq = vec![0, 0, 1, 5, 0x0c, 0];
+        masq.resize(102, 0);
+        let mut vol = Fat32Volume::open_with(dir.join("sd.raw"), true).unwrap();
+        vol.write_file("/Project+/pf/info/costumeslots/00.masq", &masq).unwrap();
+        vol.close().unwrap();
+    });
+    let card = std::fs::read(phone.dir.join("sd.raw")).unwrap();
+    let show = |more: Value| phone.ask("skins_preview", json!({ "req": more }))["result"].clone();
+    let starts = || phone.screenless.0.lock().unwrap().starts.len();
+
+    // The page gets an address of its own origin, and the costume is the slot's number in Mario's list.
+    let shown = show(json!({ "kind": 0, "slot": 1 }));
+    assert_eq!(shown["url"], json!("/live/4242/skins-live-1"), "{shown}");
+    let (comm, none, other) = phone.screenless.0.lock().unwrap().starts[0].clone();
+    assert_eq!((&comm["previewFighter"]["costume"], &comm["previewView"]["fps"], other), (&json!(5), &json!(30), false));
+    // Nothing of the card is replaced, but it is behind an overlay all the same: the match can't write on it.
+    assert_eq!((none.len(), &none[..8]), (16, &b"BOSDOVL1"[..]));
+
+    // Another costume is swapped in the match running.
+    show(json!({ "kind": 0, "slot": 0 }));
+    let comm: Value = serde_json::from_slice(&std::fs::read(phone.dir.join("launcher/preview/comm.json")).unwrap()).unwrap();
+    assert_eq!((starts(), &comm["previewFighter"]["costume"]), (1, &json!(0)));
+
+    // A file being tried is seen through its overlay; the driver the games use fails here, so the other one shows it,
+    // and is used from then on.
+    let picked = phone.dir.join("FitMario00.pac");
+    std::fs::write(&picked, pac(7)).unwrap();
+    phone.screenless.0.lock().unwrap().crashes = true;
+    let tried = show(json!({ "kind": 0, "slot": 0, "file": picked }));
+    assert_eq!(tried["ok"], json!(true), "{tried}");
+    show(json!({ "kind": 0, "slot": 0 }));
+    let drivers: Vec<(bool, bool)> = phone.screenless.0.lock().unwrap().starts.iter().map(|s| (s.2, s.1.len() > 16)).collect();
+    assert_eq!(drivers, [(false, false), (false, true), (true, true), (true, false)]);
+
+    // The page closed: it is gone. While a game is on there is none, and the page says why.
+    phone.ask("skins_stopPreview", json!({}));
+    assert_eq!(phone.screenless.state(), HostState::Closed);
+    phone.screenless.0.lock().unwrap().playing = true;
+    assert_eq!(show(json!({ "kind": 0, "slot": 0 })), json!({ "ok": false, "error": "Close the game first." }));
+    phone.screenless.0.lock().unwrap().playing = false;
+
+    // Closed while it starts (the page left, or a game started): the wait ends, and it isn't started again.
+    phone.screenless.0.lock().unwrap().hangs = true;
+    let before = starts();
+    std::thread::scope(|s| {
+        let waits = s.spawn(|| show(json!({ "kind": 0, "slot": 0 })));
+        while starts() == before {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        phone.ask("skins_stopPreview", json!({}));
+        assert_eq!(waits.join().unwrap(), json!({ "ok": false, "error": "The preview was closed." }));
+    });
+    assert_eq!(starts(), before + 1);
+    assert!(std::fs::read(phone.dir.join("sd.raw")).unwrap() == card);
     let _ = std::fs::remove_dir_all(&phone.dir);
 }

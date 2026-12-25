@@ -646,10 +646,15 @@ static void Run(JNIEnv* env, std::unique_ptr<BootParameters>&& boot, bool riivol
   s_need_nonblocking_alert_msg = true;
   std::unique_lock<std::mutex> surface_guard(s_surface_lock);
 
-  s_surface_cv.wait(surface_guard, []() { return s_surf != nullptr; });
+  // Brawl Online: the launcher's skin and stage previews run without a screen (the app's DolphinPreviewService); the page
+  // shows their picture (VideoCommon/LiveView.h).
+  const bool headless = std::getenv("BRAWL_ONLINE_HEADLESS") != nullptr;
+  if (!headless)
+    s_surface_cv.wait(surface_guard, []() { return s_surf != nullptr; });
 
-  WindowSystemInfo wsi(WindowSystemType::Android, nullptr, s_surf, s_surf);
-  wsi.render_surface_scale = GetRenderSurfaceScale(env);
+  WindowSystemInfo wsi(headless ? WindowSystemType::Headless : WindowSystemType::Android, nullptr, s_surf, s_surf);
+  if (!headless)
+    wsi.render_surface_scale = GetRenderSurfaceScale(env);
 
   if (BootManager::BootCore(Core::System::GetInstance(), std::move(boot), wsi))
   {

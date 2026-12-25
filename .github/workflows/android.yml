@@ -616,6 +616,26 @@ jobs:
           if crashed dolphin; then echo "::error::dolphin: the app crashed"; fail=1
           elif ! adb shell pidof "$PKG:dolphin" >/dev/null; then echo "::error::dolphin: its process is not running"; fail=1
           else echo "dolphin: running, no crash"; fi
+          # The Skins page's live preview: Dolphin without a screen, started with each graphics driver on a program that
+          # only loops (there is no disc here, so no match and no picture). A warning, not an error: it runs translated
+          # ARM code on the emulator's own graphics, and the app tries the other driver when one fails.
+          echo "== the live preview's Dolphin =="
+          files=/data/data/$PKG/files
+          python3 -c "import struct,sys; t=0x80004000; sys.stdout.buffer.write(struct.pack('>7I11I7I11I7I11I3I7I', 0x100,*[0]*6, *[0]*11, t,*[0]*6, *[0]*11, 32,*[0]*6, *[0]*11, 0,0,t, *[0]*7) + b'\x48\0\0\0'*8)" > loop.dol
+          adb push loop.dol /data/local/tmp/loop.dol >/dev/null
+          adb shell "cp /data/local/tmp/loop.dol $files/loop.dol; chown \$(stat -c %u:%g $files) $files/loop.dol; restorecon $files/loop.dol"
+          for driver in OGL Vulkan; do
+            adb logcat -c
+            adb shell am startservice -n "$PKG/$D.DolphinPreviewService" --es "$D.BOOT" "$files/loop.dol" --es "$D.BACKEND" "$driver"
+            sleep 25
+            if crashed "preview-$driver"; then echo "::warning::preview ($driver): it crashed"
+            elif ! adb shell pidof "$PKG:preview" >/dev/null; then echo "::warning::preview ($driver): its process is not running"
+            else echo "preview ($driver): running, no crash"; fi
+            grep -E "BrawlOnlinePreview|dolphin-emu|Dolphin" "logcat-preview-$driver.txt" | tail -15 | cut -c1-250
+            adb shell "tail -25 $files/launcher/preview/User/Logs/dolphin.log" | cut -c1-250
+            adb shell am stopservice -n "$PKG/$D.DolphinPreviewService"; sleep 3
+            if adb shell pidof "$PKG:preview" >/dev/null; then echo "::error::preview ($driver): it stays after its service ends"; fail=1; fi
+          done
           # The Skins page's library, asked through the launcher's own page (it loads at the first question).
           echo "== the Skins page =="
           adb logcat -c

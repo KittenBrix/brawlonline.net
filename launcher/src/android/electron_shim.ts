@@ -108,7 +108,7 @@ const localHandlers = new Map<string, (event: unknown, payload: any) => Promise<
 const HTTP_HEADERS_MS = 30_000;
 const DEFAULT_CALL_MS = 120_000;
 const UNBOUNDED_CALLS =
-  /^(android:(pick|card|copy|save|check|play|logs|modBoot|configure|closeGame)|showOpenDialog|download|emissary_install|getProjectPlus|preparePPlus|runNetwork|gameAssets_extract|launchNetplay|checkForUpdate|checkValidIso|joinRoomInGame|skins_(libraryImport|importLink|listingLook|listingInstall|textureSet)|music_(state|art|import|lastStock|play|install)|stages_(library|look|install))/;
+  /^(android:(pick|card|copy|save|check|play|logs|modBoot|configure|closeGame)|showOpenDialog|download|emissary_install|getProjectPlus|preparePPlus|runNetwork|gameAssets_extract|launchNetplay|checkForUpdate|checkValidIso|joinRoomInGame|skins_(libraryImport|importLink|listingLook|listingInstall|textureSet|preview)|music_(state|art|import|lastStock|play|install)|stages_(library|look|install|preview))/;
 
 export function callDeadline(name: string): number | null {
   if (name === "android:httpStream") return HTTP_HEADERS_MS;

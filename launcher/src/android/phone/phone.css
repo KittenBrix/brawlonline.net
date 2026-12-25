@@ -203,10 +203,9 @@
   display: contents;
 }
 
-/* What makes pictures in a second Dolphin is not there, nor a file manager for a pack's folder. */
+/* The game makes no pictures of a skin here, and there is no file manager for a pack's folder. */
 .android-skins .skins_page__generate,
-.android-skins .skins_page__pack button:has([data-testid="FolderOpenIcon"]),
-.android-skins .skins_page__costume button:has([data-testid="PlayArrowIcon"]) {
+.android-skins .skins_page__pack button:has([data-testid="FolderOpenIcon"]) {
   display: none;
 }
 
