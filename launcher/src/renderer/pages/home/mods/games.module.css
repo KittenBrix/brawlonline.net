@@ -285,12 +285,6 @@
   min-width: 100%;
 }
 
-/* Open without the Add buttons (a phone): the names' width, as a drawer's. */
-.railNoFoot {
-  width: 240px;
-  max-width: 80%;
-}
-
 /* The place a closed sidebar takes, kept while the open one lies over the rooms. */
 .railSpacer {
   flex: none;
@@ -602,34 +596,4 @@
   border-color: transparent;
   background-color: var(--card);
   box-shadow: var(--card-shadow);
-}
-
-/* ---- On a phone: the list over the page (the chat bar's Mods button) ---- */
-
-.scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  background-color: rgb(0 0 0 / 30%);
-}
-
-/* The Android app's Mods / Games switch in the sidebar's head: green for the added games. */
-.gamesToggle {
-  all: unset;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 6px;
-  padding: 3px 9px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 800;
-  text-transform: uppercase;
-  color: #fff;
-  background: linear-gradient(135deg, #3ddc84, #1b9e55);
-}
-
-.gamesToggleOn {
-  background: linear-gradient(135deg, #9b5cff, #5e3bd8);
 }

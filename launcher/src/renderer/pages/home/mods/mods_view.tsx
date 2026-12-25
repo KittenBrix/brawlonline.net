@@ -38,19 +38,11 @@ import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import {
-  setGamesListOpen,
-  setOfflineGameCount,
-  setOfflineGamesShown,
-  useGamesListOpen,
-  useOfflineGamesShown,
-} from "@/app/shell/rail_slot";
 import { RoomNameMessages } from "@/components/room_name/room_name.messages";
 import { RoomNameField } from "@/components/room_name/room_name_field";
 import { UserName } from "@/components/user_name/user_name";
 import { brawlbackConnected } from "@/lib/brawlback/use_brawlback";
 import { useLocalStorage } from "@/lib/hooks/use_local_storage";
-import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useListMotion } from "@/lib/motion/use_list_motion";
 import { PublicRoomsMessages } from "@/pages/home/overview/public_rooms/public_rooms.messages";
 
@@ -124,12 +116,6 @@ export type ModsViewProps = {
   games?: GamesState | null;
   /** The game Home's tile picked (a GameItem key), until the player picks another. */
   initialGame?: string | null;
-  /**
-   * The Android app's Mods button on another page (app/shell/phone_mods_popup.tsx): only the list of
-   * games, over that page; a picked game opens on the Games page (`onOpenGame`).
-   */
-  listOnly?: boolean;
-  onOpenGame?: (item: GameItem) => void;
   /** The game whose Create room, Play offline or download is starting. */
   starting?: { key: string; action: "create" | "offline" | "download" } | null;
   /** "Play offline" (the games sidebar's right click): the game alone, no room, after its download if it needs one. */
@@ -244,46 +230,7 @@ export const ModsView = (props: ModsViewProps) => {
     items[0] ||
     null;
   const coversUrl = gamesState?.coversUrl ?? null;
-  // On a phone the games have no sidebar: their list lies over the page when the chat bar's Mods button opens it
-  // (rail_slot.ts), and the rooms get the page's width.
-  const phone = usePhoneLayout();
-  const phoneListOpen = useGamesListOpen();
-  const railOpen = phone ? phoneListOpen : wide ? railChoice === "open" : floating;
-  // Closed again when the page goes (the Mods button opens it on the way here).
-  useEffect(() => () => setGamesListOpen(false), []);
-  // The games the player added on a phone (android/other_games.ts): the chat bar's green Games button
-  // shows them in the list, each played offline with a tap.
-  const offlineItems = useMemo(() => items.filter((i) => i.build?.id.startsWith("phone:")), [items]);
-  // The Mods list without them: each in its own list.
-  const modItems = useMemo(() => items.filter((i) => !i.build?.id.startsWith("phone:")), [items]);
-  // (In the Android app held sideways too: its games sidebar's head switches between the two.)
-  const android = window.launcher?.bootstrap?.isAndroid === true;
-  const offlineShown = useOfflineGamesShown() && android && offlineItems.length > 0;
-  useEffect(() => setOfflineGameCount(android ? offlineItems.length : 0), [android, offlineItems.length]);
-  useEffect(() => {
-    if (phone && !phoneListOpen) {
-      setOfflineGamesShown(false);
-    }
-  }, [phone, phoneListOpen]);
-  // Sideways, the rail's Mods button on this page opens the page's own sidebar.
-  useEffect(() => {
-    if (!phone && !props.listOnly && phoneListOpen) {
-      setGamesListOpen(false);
-      if (wide) {
-        setRailChoice("open");
-      } else {
-        setFloating(true);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone, phoneListOpen]);
-  useEffect(
-    () => () => {
-      setOfflineGameCount(0);
-      setOfflineGamesShown(false);
-    },
-    [],
-  );
+  const railOpen = wide ? railChoice === "open" : floating;
   // The page's width against what the panel's line and the open sidebar take: both measured (the theme's font and
   // the game's buttons change them), the sidebar whenever it is open.
   const hasPanel = picked !== null;
@@ -360,64 +307,6 @@ export const ModsView = (props: ModsViewProps) => {
     };
     return <GameArt item={shown} coversUrl={coversUrl} size={38} />;
   };
-  const renderRail = (place: { open: boolean; over?: boolean }) => (
-    <GamesRail
-      {...place}
-      items={android ? (offlineShown ? offlineItems : modItems) : items}
-      gamesToggle={
-        android && !phone && offlineItems.length > 0
-          ? { on: offlineShown, onToggle: () => setOfflineGamesShown(!offlineShown) }
-          : undefined
-      }
-      pickedKey={picked?.key ?? null}
-      coversUrl={coversUrl}
-      order={order}
-      onOrder={setOrder}
-      onToggle={() =>
-        phone
-          ? setGamesListOpen(false)
-          : wide
-          ? setRailChoice(railChoice === "open" ? "closed" : "open")
-          : setFloating(!floating)
-      }
-      onPick={(item) => {
-        if (offlineShown) {
-          // The Games list (Android): a tap plays the game offline.
-          setGamesListOpen(false);
-          played(item);
-          props.onPlayOffline?.(item);
-          return;
-        }
-        if (props.onOpenGame) {
-          setGamesListOpen(false);
-          props.onOpenGame(item);
-          return;
-        }
-        setPickedKey(item.key);
-        setFloating(false);
-        setGamesListOpen(false);
-      }}
-      onStar={toggleStar}
-      onPlayOffline={(item) => {
-        played(item);
-        props.onPlayOffline?.(item);
-      }}
-      offlineDisabled={(item) => busy || (job !== null && (!item.build || job.id === item.entry?.game.id))}
-      onOpenFolder={(item) => props.onOpenGameFolder?.(item)}
-      onDelete={setDeleting}
-      onRemove={(item) => item.build && props.onRemoveBuild(item.build)}
-      onAddBuild={props.onAddBuild}
-      onAddFolder={props.onAddFolder}
-    />
-  );
-  if (props.listOnly) {
-    return (
-      <>
-        <div className={games.scrim} onClick={() => setGamesListOpen(false)} />
-        {renderRail({ open: true, over: true })}
-      </>
-    );
-  }
   return (
     <div className={styles.page}>
       <div className={styles.head}>
@@ -436,20 +325,6 @@ export const ModsView = (props: ModsViewProps) => {
           </span>
         </Tooltip>
         <div className={styles.headControls}>
-          {/* A phone's Add game: a disc image from Android's file picker, to play offline. Held sideways too: the
-              games sidebar has no add button on Android, so this was the only way in, and it was upright only. */}
-          {android && (
-            <Button
-              size="small"
-              variant="outlined"
-              color="inherit"
-              startIcon={<AddRoundedIcon />}
-              onClick={props.onAddBuild}
-              data-testid="phone-add-game"
-            >
-              {Messages.addBuild()}
-            </Button>
-          )}
           {state && (
             <ControllerMenu
               controller={state.controller}
@@ -589,10 +464,32 @@ export const ModsView = (props: ModsViewProps) => {
           {props.brawlback && brawlbackConnected(props.brawlback.state) && <BrawlbackRoomsView {...props.brawlback} />}
         </div>
         {/* A closed sidebar's place is kept while the open one lies over the rooms. */}
-        {railOpen && !wide && !phone && <span className={games.railSpacer} />}
-        {/* On a phone a tap beside the open list closes it. */}
-        {phone && railOpen && <div className={games.scrim} onClick={() => setGamesListOpen(false)} />}
-        {(!phone || railOpen) && renderRail({ open: railOpen, over: !wide || phone })}
+        {railOpen && !wide && <span className={games.railSpacer} />}
+        <GamesRail
+          items={items}
+          pickedKey={picked?.key ?? null}
+          coversUrl={coversUrl}
+          order={order}
+          onOrder={setOrder}
+          open={railOpen}
+          over={!wide}
+          onToggle={() => (wide ? setRailChoice(railChoice === "open" ? "closed" : "open") : setFloating(!floating))}
+          onPick={(item) => {
+            setPickedKey(item.key);
+            setFloating(false);
+          }}
+          onStar={toggleStar}
+          onPlayOffline={(item) => {
+            played(item);
+            props.onPlayOffline?.(item);
+          }}
+          offlineDisabled={(item) => busy || (job !== null && (!item.build || job.id === item.entry?.game.id))}
+          onOpenFolder={(item) => props.onOpenGameFolder?.(item)}
+          onDelete={setDeleting}
+          onRemove={(item) => item.build && props.onRemoveBuild(item.build)}
+          onAddBuild={props.onAddBuild}
+          onAddFolder={props.onAddFolder}
+        />
       </div>
       {/* "Delete REX?" Yes / No (Sarah's board, 2026-12-02). */}
       <Dialog open={deleting !== null} onClose={() => setDeleting(null)} maxWidth="xs">

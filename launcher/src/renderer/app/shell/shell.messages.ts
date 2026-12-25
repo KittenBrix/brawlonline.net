@@ -8,10 +8,6 @@ export const ShellMessages = {
   // The rail's fold buttons: the Online / Friends panel's own words.
   showPlayers: () => "Online",
   hidePlayers: () => "Close",
-  // On a phone, the chat bar's button for the Games page's list of games (new words, for Sarah's review).
-  mods: () => "Mods",
-  /** The chat bar's Mods button with games added on a phone (Android): the games to play offline. */
-  phoneGames: () => "Games",
   // The sidebar's fold button (new words, for Sarah's review).
   foldSidebar: () => "Collapse",
   openSidebar: () => "Expand",

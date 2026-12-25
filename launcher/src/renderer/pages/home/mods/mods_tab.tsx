@@ -25,7 +25,6 @@ import DialogTitle from "@mui/material/DialogTitle";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import { setGamesListOpen, setOfflineGamesShown } from "@/app/shell/rail_slot";
 import {
   brawlbackConnected,
   cancelBrawlbackConnect,
@@ -98,7 +97,7 @@ function missingText(missing: MissingGame): string {
 }
 
 /** Home > Other Games: the games, mods and the room, from the app's ModsManager. */
-export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listOnly?: boolean }) {
+export const ModsTab = React.memo(function ModsTab() {
   const { modsService, backendService } = useServices();
   const currentUser = useAccount((store) => store.user);
   const { setActivateOnlineOpen } = usePlayDialogs();
@@ -776,30 +775,6 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
         onRefreshControllers={() => void modsService.refreshControllers().catch(() => undefined)}
         onDismissError={() => void modsService.dismissError().catch(() => undefined)}
         onAddBuild={() => {
-          if (window.launcher?.bootstrap?.isAndroid && !window.launcher.bootstrap.isIos) {
-            // A phone: Android's file picker, then the disc's header (android/other_games.ts). The game added (or
-            // already there) is said, and the list opens on the added games, where a tap plays it: without that, an
-            // added game sat behind the list's Games switch and players thought Add game did nothing.
-            const had = new Set((state?.builds ?? []).map((b) => b.id));
-            void modsService
-              .addBuild({ name: "", discPath: "", launcherPath: null, sdPath: null })
-              .then((build) => {
-                if (!mounted.current) {
-                  return;
-                }
-                showSuccess(
-                  had.has(build.id) ? Messages.phoneGameThere(build.name) : Messages.phoneGameAdded(build.name),
-                );
-                setGamesListOpen(true);
-                setOfflineGamesShown(true);
-              })
-              .catch((err: unknown) => {
-                if (!String(err).includes("No game picked")) {
-                  showError(err);
-                }
-              });
-            return;
-          }
           setEditingId(null);
           setAdding({ kind: "game", name: "", discPath: null, launcherPath: null, sdPath: null, brawlDisc: isoPath });
         }}
@@ -832,8 +807,6 @@ export const ModsTab = React.memo(function ModsTab({ listOnly = false }: { listO
         }}
         games={games}
         initialGame={initialGame}
-        listOnly={listOnly}
-        onOpenGame={listOnly ? (item) => navigate("/main/other-games", { state: { game: item.key } }) : undefined}
         starting={starting}
         onPlayOffline={(item) => void playOffline(item)}
         onDownload={(item) => void downloadGame(item)}

@@ -3,7 +3,6 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { ControllerHints } from "@/app/controller/controller_hints";
 import { LoginDialog } from "@/app/header/login_dialog";
-import { PhoneModsPopup } from "@/app/shell/phone_mods_popup";
 import { PageBar } from "@/app/shell/page_bar";
 import { PlayersRail } from "@/app/shell/players_rail";
 import type { NavItem } from "@/app/shell/sidebar";
@@ -15,7 +14,7 @@ import { ProfileDialog } from "@/components/profile/profile_dialog";
 import { RosettaInstallDialog } from "@/components/rosetta_install_dialog/rosetta_install_dialog";
 import { SocialRoot } from "@/components/social/social_root";
 import { ChangelogDialog } from "@/lib/changelog/changelog_dialog";
-import { useControllerLayout } from "@/lib/controller/use_controller_layout";
+import { useControllerMode } from "@/lib/controller/use_controller_mode";
 import { CooldownNoticeDialog } from "@/lib/cooldown/cooldown_notice_dialog";
 import { EmissaryDialog } from "@/lib/emissary/emissary_dialog";
 import { OnlineGameSync } from "@/lib/hooks/online_game_sync";
@@ -48,7 +47,7 @@ export type MainMenuItem =
 
 export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem[] }) => {
   const defaultRoute = menuItems.find((item) => item.default);
-  const controllerMode = useControllerLayout();
+  const controllerMode = useControllerMode((s) => s.on);
   const pages = React.useMemo(() => menuItems.filter((item) => !item.hidden), [menuItems]);
   // Which Project+ releases' replays can play here (the replay rows' version tags).
   React.useEffect(() => {
@@ -86,29 +85,25 @@ export const App = React.memo(({ menuItems }: { menuItems: readonly MainMenuItem
         }
       >
         {controllerMode && <WindowButtonsRoom />}
-        <div style={{ position: "relative", flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <main style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto", display: "flex" }}>
-            <PageEnter>
-              <Routes>
-                {menuItems.map((item) => {
-                  const element = item.private ? (
-                    <AuthGuard fallback={<LoginNotice />} render={(user) => <item.Component user={user} />} />
-                  ) : (
-                    <item.Component />
-                  );
-                  return <Route key={item.subpath} path={`${item.subpath}/*`} element={element} />;
-                })}
-                {/* The Home tabs' old addresses (route memory, links, page requests). */}
-                <Route path="home/spectate/*" element={<Navigate replace={true} to="/main/spectate" />} />
-                <Route path="home/mods/*" element={<Navigate replace={true} to="/main/other-games" />} />
-                <Route path="home/*" element={<Navigate replace={true} to="/main/play" />} />
-                {defaultRoute && <Route path="*" element={<Navigate replace={true} to={`${defaultRoute.subpath}`} />} />}
-              </Routes>
-            </PageEnter>
-          </main>
-          {/* The Android app's chat bar or rail Mods button: the games list over this page (Android). */}
-          <PhoneModsPopup />
-        </div>
+        <main style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto", display: "flex" }}>
+          <PageEnter>
+            <Routes>
+              {menuItems.map((item) => {
+                const element = item.private ? (
+                  <AuthGuard fallback={<LoginNotice />} render={(user) => <item.Component user={user} />} />
+                ) : (
+                  <item.Component />
+                );
+                return <Route key={item.subpath} path={`${item.subpath}/*`} element={element} />;
+              })}
+              {/* The Home tabs' old addresses (route memory, links, page requests). */}
+              <Route path="home/spectate/*" element={<Navigate replace={true} to="/main/spectate" />} />
+              <Route path="home/mods/*" element={<Navigate replace={true} to="/main/other-games" />} />
+              <Route path="home/*" element={<Navigate replace={true} to="/main/play" />} />
+              {defaultRoute && <Route path="*" element={<Navigate replace={true} to={`${defaultRoute.subpath}`} />} />}
+            </Routes>
+          </PageEnter>
+        </main>
         <ControllerHints />
         {controllerMode && <PageBar items={pages} />}
         {/* Over the pages' top padding, under the chat's windows (after it, they win). */}

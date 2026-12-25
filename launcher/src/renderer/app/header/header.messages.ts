@@ -1,8 +1,6 @@
 export const HeaderMessages = {
   logIn: () => "Log in",
   checkForUpdates: () => "Check for updates",
-  openLatestIosRelease: () => "Open the latest iOS release",
-  openingLatestIosRelease: () => "Opening the latest iOS release...",
   checkingForUpdates: () => "Checking for updates...",
   failedToGetUpdates: () => "Failed to get updates",
   noUpdateAvailable: () => "No update available",

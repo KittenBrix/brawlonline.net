@@ -61,15 +61,15 @@ else
 fi
 
 # The phone layout (src/android/phone/) names upstream's CSS classes; a class upstream renamed makes no error, its
-# phone rule just stops applying. Reported, not failed: the release still works, a page only looks as on the desktop.
+# phone rule just stops applying. It has its own version of some parts too, which a change upstream doesn't reach. Reported, not failed: the release still works, a page only looks as on the desktop.
 if [ -f src/android/phone/check_phone_layout.mjs ]; then
   if layout=$(node src/android/phone/check_phone_layout.mjs 2>&1); then
     echo "- launcher: $(echo "$layout" | tail -1)" >>"$REPORT"
   else
     echo "$layout"
     {
-      echo "- **launcher: the phone layout names classes upstream no longer has** (that part of a page looks as on the"
-      echo "  desktop until src/android/phone/ is updated):"
+      echo "- **launcher: the desktop changed parts the phone layout is made from** (a page can look as on the desktop, or"
+      echo "  a phone's own version of a part misses the change, until src/android/phone/ is updated):"
       echo "$layout" | sed '$d' | sed 's/^/  - /'
     } >>"$REPORT"
     echo "layout_ok=false" >>"$out"

@@ -1,0 +1,562 @@
+/* shared.css - the phone layout's rules that the Android and the iOS app share (README.md beside this file). It comes
+   last in style.css (Android: just before phone.css), so a rule here wins over the page's own of the same selector.
+   Upstream's classes are "<file>__<class>" in both bundles; the phone layout's own are phone-*. */
+
+/* Upstream's classes as the phone bundles name them, not this repository's camelCase pattern. */
+/* stylelint-disable selector-class-pattern */
+
+/* ---- The sidebar (sidebar.module.css; sidebar.tsx beside this file) ---- */
+
+/* A phone's "v0.2.49 test" goes on two lines in the folded column. */
+.sidebar__folded .sidebar__version {
+  white-space: normal;
+  text-align: center;
+}
+
+/* Folded, the count alone on the icon's corner: the row of them took its width in the square and pushed Spectate's icon
+   off its centre. */
+.sidebar__folded .sidebar__badges {
+  display: contents;
+}
+
+/* ---- Folded on a phone (usePhoneLayout): a wider column, bigger buttons easier to hit, and the pages and the bottom
+   group spread down the column's height instead of a gap between them ---- */
+
+.phone-sidebar {
+  width: 81px;
+  padding: 16px 0 14px;
+  justify-content: space-evenly;
+}
+
+.phone-sidebar .sidebar__spacer {
+  flex: 0 1 24px;
+  min-height: 8px;
+}
+
+.phone-sidebar .sidebar__logoIcon {
+  width: 46px;
+  height: 46px;
+}
+
+.phone-sidebar .sidebar__logoIcon img {
+  width: 46px;
+  height: 46px;
+}
+
+.phone-sidebar .sidebar__nav {
+  align-items: center;
+  gap: 18px;
+}
+
+.phone-sidebar .sidebar__navItem {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+}
+
+.phone-sidebar .sidebar__navIcon {
+  font-size: 30px !important;
+}
+
+.phone-sidebar .sidebar__badge {
+  font-size: 12px;
+  line-height: 16px;
+  padding: 0 5px;
+}
+
+.phone-sidebar .sidebar__on .sidebar__badge {
+  top: -8px;
+  right: -12px;
+}
+
+.phone-sidebar .sidebar__tools {
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.phone-sidebar .sidebar__tools button {
+  padding: 9px;
+}
+
+.phone-sidebar .sidebar__tools svg {
+  font-size: 28px;
+}
+
+.phone-sidebar .sidebar__foldButton svg {
+  font-size: 26px;
+}
+
+/* ---- A phone (usePhoneLayout), folded: wider, its buttons bigger, the pages spread down the column and the bottom
+   group's buttons apart, so each is easy to hit ---- */
+
+.phone-sidebar {
+  width: 81px;
+  padding: 12px 0 14px;
+}
+
+.phone-sidebar .sidebar__top {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+}
+
+.phone-sidebar .sidebar__top > .sidebar__group {
+  flex: 1 1 auto;
+}
+
+.phone-sidebar .sidebar__nav {
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.phone-sidebar .sidebar__navItem {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+}
+
+.phone-sidebar .sidebar__navIcon {
+  font-size: 30px !important;
+}
+
+.phone-sidebar .sidebar__logoIcon {
+  width: 48px;
+  height: 48px;
+}
+
+.phone-sidebar .sidebar__logoIcon img {
+  width: 48px;
+  height: 48px;
+}
+
+.phone-sidebar .sidebar__spacer {
+  flex: none;
+  min-height: 0;
+  height: 10px;
+}
+
+.phone-sidebar .sidebar__group {
+  gap: 6px;
+}
+
+.phone-sidebar .sidebar__foldButton svg {
+  font-size: 26px;
+}
+
+.phone-sidebar .sidebar__tools {
+  gap: 6px;
+}
+
+.phone-sidebar .sidebar__tools button {
+  padding: 9px;
+}
+
+.phone-sidebar .sidebar__tools svg {
+  font-size: 28px;
+}
+
+.phone-sidebar .sidebar__badge {
+  font-size: 12px;
+  line-height: 17px;
+  padding: 0 5px;
+}
+
+/* ---- The chat bar (social.module.css; chat_dock.tsx), upright: taller, with the players rail's buttons spread across it in Messages' place,
+   the conversations' tabs at its end ---- */
+
+.phone-dock {
+  --dock-height: 60px;
+
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-top: 1px solid var(--line-soft);
+  background-color: var(--shell);
+}
+
+.phone-dock-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 8px;
+}
+
+.phone-dock .social__tabs,
+.phone-dock .social__tabs.social__afterMessages {
+  flex: 0 1 auto;
+  max-width: 45%;
+  height: 40px;
+  padding: 0;
+}
+
+.phone-dock .social__tabs:empty {
+  display: none;
+}
+
+/* ---- The players rail (players_rail.module.css), upright: the buttons in the chat bar, the panel over the page ---- */
+
+.phone-dock-button {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  color: var(--text-secondary) !important;
+}
+
+.phone-dock-button svg {
+  font-size: 26px;
+}
+
+.phone-dock-button .players_rail__unread {
+  top: 4px;
+  right: 2px;
+}
+
+/* Mods: a slanted purple plate, its label upright inside it. */
+.phone-dock-mods {
+  flex: none;
+  height: 44px;
+  padding: 0 22px !important;
+  transform: skewX(-16deg);
+  border-radius: 6px;
+  background: linear-gradient(135deg, #9b5cff, #5e3bd8);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%), inset 0 1px 0 rgb(255 255 255 / 25%);
+}
+
+/* The Games button (Android): the games the player added. */
+.phone-dock-games {
+  background: linear-gradient(135deg, #3ddc84, #1b9e55);
+}
+
+.phone-dock-mods:active {
+  filter: brightness(1.15);
+}
+
+.phone-dock-mods-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transform: skewX(16deg);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.phone-dock-mods-label svg {
+  font-size: 20px;
+}
+
+.phone-rail-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1150;
+  background-color: rgb(0 0 0 / 45%);
+}
+
+.phone-rail-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1160;
+  width: min(320px, 88vw);
+  box-shadow: -12px 0 28px rgb(0 0 0 / 50%);
+}
+
+/* A phone's games list over the page shown (mods_popup.tsx). */
+.phone-mods-popup {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+}
+
+.phone-rail-picture {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+}
+
+/* ---- The Android app held sideways (Android): friends named and scrolling, Mods at the bottom ---- */
+
+.phone-rail {
+  width: 76px;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+
+.phone-rail-friends {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.phone-rail-friend {
+  width: 70px;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.phone-rail-name {
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--text-dim);
+}
+
+.phone-rail-mods {
+  flex: none;
+  width: 64px;
+  padding: 6px 0 !important;
+  display: flex !important;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #9b5cff, #5e3bd8);
+  color: #fff !important;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.phone-rail-mods svg {
+  font-size: 20px;
+}
+
+/* ---- On a phone held upright (PhoneSettingsPage): tabs across the top, one section at a time ---- */
+.phone-settings-window {
+  flex-direction: column;
+}
+
+.phone-settings-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px 4px 16px;
+}
+
+.phone-settings-title {
+  flex: 1;
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.phone-settings-search {
+  flex: 1;
+  height: 40px;
+  margin: 0;
+  font-size: 15px;
+}
+
+.phone-settings-tabs {
+  position: relative;
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 0 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.phone-settings-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.phone-settings-tab {
+  all: unset;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-dim);
+  white-space: nowrap;
+  transition: color 0.2s ease;
+}
+
+.phone-settings-tab svg {
+  font-size: 20px;
+}
+
+.phone-settings-tab-on {
+  color: var(--text-primary);
+}
+
+.phone-settings-tabs-dim .phone-settings-tab {
+  opacity: 0.8;
+}
+
+/* The bar under the tab shown, sliding to the next one. */
+.phone-settings-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent-primary);
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.phone-settings-main {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 14px 24px;
+  overflow: hidden auto;
+  container-type: inline-size;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.phone-settings-main .settings_page__sectionTitle {
+  font-size: 20px;
+}
+
+.phone-settings-main .settings_page__columns {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A section shown slides in from the side its tab is on (the animation starts as it stops being hidden). */
+.phone-settings-from-right .settings_page__section:not([hidden]) {
+  animation: phoneSettingsFromRight 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.phone-settings-from-left .settings_page__section:not([hidden]) {
+  animation: phoneSettingsFromLeft 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes phoneSettingsFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes phoneSettingsFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-settings-from-right .settings_page__section:not([hidden]),
+  .phone-settings-from-left .settings_page__section:not([hidden]),
+  .phone-settings-bar {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ---- Settings > Game's input delay (input_delay_setting_view.tsx; its look is in the component) ---- */
+
+/* The value goes under the buttons on a narrow panel. */
+div:has(> .MuiToggleButtonGroup-root > [data-testid="input-delay-automatic"]) {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+/* The slider's words: smaller, and not bolder when lit (on a narrow slider the wider word ran into its neighbour). */
+.MuiSlider-root + div > button[type="button"][tabindex="-1"] {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* ---- Other Games (games.module.css, mods.module.css; games_rail.tsx and mods_view.tsx beside this file) ---- */
+
+/* Adding a mod folder is not on a phone, and Add game is in the page's head: the list without its foot, the names'
+   width, as a drawer's. */
+.games__railFoot {
+  display: none;
+}
+
+.games__railOpen {
+  width: 240px;
+  max-width: 80%;
+}
+
+.phone-games-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background-color: rgb(0 0 0 / 30%);
+}
+
+/* The Mods / Games switch in the list's head, before the fold button: green for the added games. */
+.phone-games-toggle-slot {
+  display: contents;
+}
+
+.games__railHead > [data-testid="games-rail-toggle"] {
+  order: 1;
+}
+
+.phone-games-toggle {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #fff;
+  background: linear-gradient(135deg, #3ddc84, #1b9e55);
+}
+
+.phone-games-toggle-on {
+  background: linear-gradient(135deg, #9b5cff, #5e3bd8);
+}
+
+/* Add game, before the controller menu. */
+.phone-add-game {
+  display: contents;
+}
+
+.phone-add-game > button {
+  order: -1;
+}

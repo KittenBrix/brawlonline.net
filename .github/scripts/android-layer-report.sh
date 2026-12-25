@@ -10,7 +10,7 @@ up=${1:-upstream/main}
 base=$(git merge-base HEAD "$up")
 # Android-only: paths upstream does not have or never edits for the desktop. Files the fork added elsewhere are
 # counted apart: a new file can't conflict (unless upstream adds one of the same name), but an edit can.
-android_only='^(launcher/src/android/|launcher/ANDROID\.md|launcher/\.erb/configs/webpack\.config\.android\.ts|dolphin/Source/Android/|android\.lock|docs/android|\.github/(workflows/android|scripts/android|auto-update/))'
+android_only='^(launcher/src/android/|launcher/ANDROID\.md|launcher/\.erb/configs/(webpack\.config\.(android|renderer\.ios)|phone_layout)\.ts|dolphin/Source/Android/|android\.lock|docs/android|\.github/(workflows/android|scripts/android|auto-update/))'
 echo "Upstream base: $(git log -1 --format='%h %cs' "$base")"
 echo
 total=0; seams=0; eol=0

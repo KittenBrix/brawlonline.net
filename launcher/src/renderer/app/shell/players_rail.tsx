@@ -1,16 +1,11 @@
 import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
-import FolderRoundedIcon from "@mui/icons-material/FolderRounded";
 import KeyboardDoubleArrowLeftRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowLeftRounded";
 import KeyboardDoubleArrowRightRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowRightRounded";
-import SportsEsportsRoundedIcon from "@mui/icons-material/SportsEsportsRounded";
-import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import type { SocialPlayer } from "@social/types";
-import { clsx } from "clsx";
-import React, { useMemo, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useMemo } from "react";
 
 import { MainPicture } from "@/components/main_picture/main_picture";
 import { useMainPictureUrl } from "@/components/profile/character_icon";
@@ -19,7 +14,6 @@ import { GLOBAL_CHAT_FOLDED_KEY, GlobalChat } from "@/components/social/global_c
 import { SocialMessages } from "@/components/social/social.messages";
 import { TwitchGlyph } from "@/components/twitch/twitch";
 import { useLocalStorage } from "@/lib/hooks/use_local_storage";
-import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useGlobalUnread } from "@/lib/social/global_chat_seen";
 import { useFriendUids } from "@/lib/social/use_friends";
 import { useSocial } from "@/lib/social/use_social";
@@ -27,14 +21,6 @@ import { useTwitchStreams } from "@/lib/twitch/use_twitch";
 import { type PanelTab, OnlinePlayers, TAB_KEY } from "@/pages/home/overview/online_players/online_players";
 
 import styles from "./players_rail.module.css";
-import {
-  setGamesListOpen,
-  setOfflineGamesShown,
-  useDockSlot,
-  useGamesListOpen,
-  useOfflineGameCount,
-  useOfflineGamesShown,
-} from "./rail_slot";
 import { type EdgeSizes, clampWidth, ResizeEdge } from "./resize_edge";
 import { ShellMessages as Messages } from "./shell.messages";
 import { WindowDragStrip } from "./window_drag_strip";
@@ -59,15 +45,10 @@ export const PlayersRail = React.memo(function PlayersRail() {
   const [choice, setChoice] = useLocalStorage<RailChoice>(RAIL_KEY, "auto");
   const narrow = useMediaQuery(NARROW);
   const folded = choice === "folded" || (choice === "auto" && narrow);
-  // On a phone the rail is no column: its buttons are in the chat bar under the page, and its panel opens over the page.
-  const phone = usePhoneLayout();
-  const [phoneOpen, setPhoneOpen] = useState(false);
-  const dockSlot = useDockSlot();
   const [storedWidth, setWidth] = useLocalStorage(RAIL_WIDTH_KEY, RAIL_SIZES.min);
   const width = clampWidth(storedWidth, RAIL_SIZES);
-  // Before the rail in both its forms, so a drag goes on when the rail folds or opens under it. None in the Android app:
-  // a finger on the folded rail's edge would drag it instead of scrolling the page beside it.
-  const edge = window.launcher?.bootstrap?.isAndroid ? null : (
+  // Before the rail in both its forms, so a drag goes on when the rail folds or opens under it.
+  const edge = (
     <ResizeEdge
       side="right"
       width={width}
@@ -86,7 +67,6 @@ export const PlayersRail = React.memo(function PlayersRail() {
   );
   // The global chat under the list (docs/design/global-chat.md), once the social stream is set up.
   const chatOn = useSocial((s) => s.state.status !== "off");
-  const open = () => (phone ? setPhoneOpen(true) : setChoice("open"));
   // The panel reads its tab from this computer's storage when it mounts, which opening the rail does.
   const openOn = (tab: PanelTab) => {
     try {
@@ -94,53 +74,28 @@ export const PlayersRail = React.memo(function PlayersRail() {
     } catch {
       // Opens on the tab it had.
     }
-    open();
+    setChoice("open");
   };
-  const openChat = chatOn
-    ? () => {
-        try {
-          localStorage.setItem(GLOBAL_CHAT_FOLDED_KEY, JSON.stringify(false));
-        } catch {
-          // Opens folded as it was.
-        }
-        open();
-      }
-    : undefined;
-  if (phone) {
-    return (
-      <>
-        {dockSlot &&
-          createPortal(<PhoneButtons onOpenFriends={() => openOn("friends")} onOpenChat={openChat} />, dockSlot)}
-        {phoneOpen && (
-          <>
-            <div className={styles.phoneScrim} onClick={() => setPhoneOpen(false)} />
-            <aside className={clsx(styles.rail, styles.phonePanel)} data-testid="players-rail">
-              <OnlinePlayers
-                className={styles.block}
-                trailing={
-                  <IconButton
-                    size="small"
-                    className={styles.foldButton}
-                    aria-label={Messages.hidePlayers()}
-                    data-testid="rail-fold"
-                    onClick={() => setPhoneOpen(false)}
-                  >
-                    <KeyboardDoubleArrowRightRoundedIcon fontSize="small" />
-                  </IconButton>
-                }
-              />
-              {chatOn && <GlobalChat />}
-            </aside>
-          </>
-        )}
-      </>
-    );
-  }
   if (folded) {
     return (
       <>
         {edge}
-        <FoldedRail onOpen={() => setChoice("open")} onOpenFriends={() => openOn("friends")} onOpenChat={openChat} />
+        <FoldedRail
+          onOpen={() => setChoice("open")}
+          onOpenFriends={() => openOn("friends")}
+          onOpenChat={
+            chatOn
+              ? () => {
+                  try {
+                    localStorage.setItem(GLOBAL_CHAT_FOLDED_KEY, JSON.stringify(false));
+                  } catch {
+                    // Opens folded as it was.
+                  }
+                  setChoice("open");
+                }
+              : undefined
+          }
+        />
       </>
     );
   }
@@ -192,34 +147,20 @@ const FoldedRail = ({
   const streaming = useMemo(() => new Set(streams.map((s) => s.uid)), [streams]);
   const unread = Object.values(conversations).reduce((n, c) => n + c.unread, 0);
   const chatUnread = useGlobalUnread();
-  // The Android app held sideways: no open button (Friends opens the rail), the friends a scrolling
-  // list with their names under their pictures, and the Mods button at the bottom (the games list over the page).
-  const android = window.launcher?.bootstrap?.isAndroid === true;
-  const friends = friendsOnline.map((p) => (
-    <FriendPicture
-      key={p.uid}
-      player={p}
-      live={streaming.has(p.uid)}
-      named={android}
-      onClick={() => openTab(p.uid, true)}
-    />
-  ));
   return (
-    <aside className={clsx(styles.folded, android && styles.foldedAndroid)} data-testid="players-rail-folded">
-      {!android && (
-        <Tooltip title={Messages.showPlayers()} placement="left">
-          <IconButton
-            size="small"
-            className={styles.foldButton}
-            aria-label={Messages.showPlayers()}
-            data-testid="rail-open"
-            onClick={onOpen}
-          >
-            <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
-            {unread > 0 && <span className={styles.unread}>{unread}</span>}
-          </IconButton>
-        </Tooltip>
-      )}
+    <aside className={styles.folded} data-testid="players-rail-folded">
+      <Tooltip title={Messages.showPlayers()} placement="left">
+        <IconButton
+          size="small"
+          className={styles.foldButton}
+          aria-label={Messages.showPlayers()}
+          data-testid="rail-open"
+          onClick={onOpen}
+        >
+          <KeyboardDoubleArrowLeftRoundedIcon fontSize="small" />
+          {unread > 0 && <span className={styles.unread}>{unread}</span>}
+        </IconButton>
+      </Tooltip>
       <Tooltip title={SocialMessages.friends()} placement="left">
         <IconButton
           size="small"
@@ -229,7 +170,6 @@ const FoldedRail = ({
           onClick={onOpenFriends}
         >
           <FriendsIcon fontSize="small" />
-          {android && unread > 0 && <span className={styles.unread}>{unread}</span>}
         </IconButton>
       </Tooltip>
       {onOpenChat && (
@@ -246,120 +186,24 @@ const FoldedRail = ({
           </IconButton>
         </Tooltip>
       )}
-      {android ? (
-        <>
-          <div className={styles.foldedFriends} data-testid="rail-friends">
-            {friends}
-          </div>
-          <ButtonBase
-            className={styles.foldedMods}
-            aria-label={Messages.mods()}
-            data-testid="rail-open-mods"
-            onClick={() => {
-              setOfflineGamesShown(false);
-              setGamesListOpen(true);
-            }}
-          >
-            <FolderRoundedIcon />
-            <span>{Messages.mods()}</span>
-          </ButtonBase>
-        </>
-      ) : (
-        friends
-      )}
+      {friendsOnline.map((p) => (
+        <FriendPicture key={p.uid} player={p} live={streaming.has(p.uid)} onClick={() => openTab(p.uid, true)} />
+      ))}
       {/* Its 12 px over the first button. */}
       <WindowDragStrip height={12} />
     </aside>
   );
 };
 
-/**
- * The rail's buttons in the chat bar on a phone, spread across it: friends, Mods (the Games page's games: their list
- * over the page shown; phone_mods_popup.tsx) and the global chat. Friends and the chat open the panel over
- * the page, with their unread counts; conversations open from the friends list.
- */
-const PhoneButtons = ({ onOpenFriends, onOpenChat }: { onOpenFriends: () => void; onOpenChat?: () => void }) => {
-  const conversations = useSocial((s) => s.state.conversations);
-  const unread = Object.values(conversations).reduce((n, c) => n + c.unread, 0);
-  const chatUnread = useGlobalUnread();
-  // The Games list open and games added (Android): Games, green, shows those to play offline; then Mods goes back.
-  const listOpen = useGamesListOpen();
-  const offlineShown = useOfflineGamesShown();
-  const added = useOfflineGameCount();
-  const gamesMode = listOpen && added > 0 && !offlineShown;
-  const label = gamesMode ? Messages.phoneGames() : Messages.mods();
-  return (
-    <>
-      <IconButton
-        className={styles.phoneButton}
-        aria-label={SocialMessages.friends()}
-        data-testid="rail-open-friends"
-        onClick={onOpenFriends}
-      >
-        <FriendsIcon />
-        {unread > 0 && <span className={styles.unread}>{unread}</span>}
-      </IconButton>
-      <ButtonBase
-        className={clsx(styles.phoneMods, gamesMode && styles.phoneModsGames)}
-        aria-label={label}
-        data-testid="rail-open-mods"
-        onClick={() => {
-          if (gamesMode) {
-            setOfflineGamesShown(true);
-            return;
-          }
-          // Over the page it is on (phone_mods_popup.tsx); a game picked there opens on the Games page.
-          setOfflineGamesShown(false);
-          setGamesListOpen(true);
-        }}
-      >
-        <span className={styles.phoneModsLabel}>
-          {gamesMode ? <SportsEsportsRoundedIcon /> : <FolderRoundedIcon />}
-          {label}
-        </span>
-      </ButtonBase>
-      {/* The global chat; before its stream is set up, the panel (its friends and conversations). */}
-      <IconButton
-        className={styles.phoneButton}
-        aria-label={SocialMessages.globalChat()}
-        data-testid="rail-open-chat"
-        onClick={onOpenChat ?? onOpenFriends}
-      >
-        <ChatBubbleOutlineRoundedIcon />
-        {chatUnread > 0 && <span className={styles.unread}>{chatUnread}</span>}
-      </IconButton>
-    </>
-  );
-};
-
 /** `live`: live on Twitch, the logo over the picture's top-right corner (no room for it beside a name here). */
-const FriendPicture = ({
-  player,
-  live,
-  onClick,
-  named = false,
-}: {
-  player: SocialPlayer;
-  live: boolean;
-  onClick: () => void;
-  /** The name under the picture (the Android app held sideways). */
-  named?: boolean;
-}) => {
+const FriendPicture = ({ player, live, onClick }: { player: SocialPlayer; live: boolean; onClick: () => void }) => {
   const url = useMainPictureUrl(player.main, player.mainIcon);
   return (
     <Tooltip title={player.displayName} placement="left">
-      <button
-        type="button"
-        className={clsx(styles.friend, named && styles.friendNamed)}
-        onClick={onClick}
-        aria-label={player.displayName}
-      >
-        <span className={styles.friendPicture}>
-          <MainPicture url={url ?? null} size={20} />
-          <span className={styles.onlineDot} />
-          {live && <TwitchGlyph size={13} className={styles.twitchCorner} />}
-        </span>
-        {named && <span className={styles.friendName}>{player.displayName}</span>}
+      <button type="button" className={styles.friend} onClick={onClick} aria-label={player.displayName}>
+        <MainPicture url={url ?? null} size={20} />
+        <span className={styles.onlineDot} />
+        {live && <TwitchGlyph size={13} className={styles.twitchCorner} />}
       </button>
     </Tooltip>
   );

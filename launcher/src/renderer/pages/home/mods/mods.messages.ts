@@ -7,9 +7,6 @@ export const ModsMessages = {
   yourBuilds: () => "Your games",
   addBuild: () => "Add game",
   addBuildTooltip: () => "A Wii or GameCube disc image.",
-  /** A phone's Add game (android/other_games.ts): the game is in the list's Games, a tap plays it. */
-  phoneGameAdded: (name: string) => `Added ${name}. It's in Games: tap it to play.`,
-  phoneGameThere: (name: string) => `${name} is already in your Games.`,
   addFolder: () => "Add mod folder",
   addFolderTooltip: () => "A Brawl mod's Dolphin folder, like Brawl Minus or REX.",
   noBuilds: () => "Add a game or a mod folder to play.",

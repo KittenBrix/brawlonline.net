@@ -126,10 +126,9 @@ export const InputDelaySettingView = ({
           <div
             css={css`
               display: flex;
-              flex-wrap: wrap; /* the value goes under the buttons on a narrow panel (a phone) */
               align-items: center;
               justify-content: space-between;
-              gap: 6px 12px;
+              gap: 12px;
             `}
           >
             <ToggleButtonGroup
@@ -297,7 +296,7 @@ const WayTile = ({
       <span
         css={css`
           display: flex;
-          flex-wrap: wrap; /* the tag goes under the detail where the tile is narrow */
+          flex-wrap: wrap;
           align-items: center;
           gap: 2px 8px;
           font-size: 12px;
@@ -379,11 +378,11 @@ const DelaySlider = ({
               top: 0;
               left: ${(i / last) * 100}%;
               transform: translateX(${i === 0 ? "0" : i === last ? "-100%" : "-50%"});
-              font-size: 12px;
+              font-size: 13px;
               white-space: nowrap;
               cursor: pointer;
               color: ${i === dragging ? "var(--text-primary)" : "var(--text-dim)"};
-              /* (Not bolder when lit: on a narrow slider the wider word ran into its neighbour.) */
+              font-weight: ${i === dragging ? 600 : 400};
             `}
           >
             {label}

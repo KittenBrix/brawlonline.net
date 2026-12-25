@@ -28,13 +28,9 @@ import { DISC_IMAGE_EXTENSIONS } from "../../quick_start/steps/iso_selection_ste
 import { SettingsCreateMessages } from "../create.messages";
 import { DolphinConfigureRow } from "../dolphin_settings/dolphin_settings";
 import { SettingGroup, SettingPath, SettingRow, SettingSegmented, SettingToggle } from "../settings_kit";
-import { ForkGameSettingRows } from "./fork_game_settings";
 import { GameSettingsMessages as Messages } from "./game_settings.messages";
 import { InputDisplaySetting } from "./input_display_setting";
 import { PlayProjectPlusWithSetting } from "./play_project_plus_with_setting";
-
-/** iOS has no Dolphin (EmissaryRecomp is its game): its Dolphin settings are hidden. */
-const NO_DOLPHIN = window.launcher?.bootstrap?.isIos === true;
 
 const renderValidityStatus = (isoValidity: IsoValidity) => {
   switch (isoValidity) {
@@ -125,9 +121,8 @@ export const GameGroup = React.memo(() => {
         />
       </SettingRow>
       {/* Controllers are set up here: first after the disc. */}
-      {/* iOS has no Dolphin: EmissaryRecomp is the game there (its controls are in its own F10 menu). */}
-      {!NO_DOLPHIN && <DolphinConfigureRow dolphinType={DolphinLaunchType.NETPLAY} />}
-      {!NO_DOLPHIN && <PlayProjectPlusWithSetting disabled={netplayDolphinOpen} />}
+      <DolphinConfigureRow dolphinType={DolphinLaunchType.NETPLAY} />
+      <PlayProjectPlusWithSetting disabled={netplayDolphinOpen} />
       <SettingToggle
         value={enableMusic}
         onChange={(checked) => void setEnableMusic(checked)}
@@ -136,17 +131,14 @@ export const GameGroup = React.memo(() => {
         disabled={netplayDolphinOpen}
         tooltip={closeDolphin}
       />
-      {/* A window out of focus: the desktop's; a phone's game in the background is paused. */}
-      {!window.launcher?.bootstrap?.isAndroid && (
-        <SettingToggle
-          value={backgroundAudio}
-          onChange={(checked) => void setBackgroundAudio(checked)}
-          icon={<VolumeUpOutlinedIcon />}
-          label={Messages.backgroundAudio()}
-          disabled={netplayDolphinOpen}
-          tooltip={closeDolphin}
-        />
-      )}
+      <SettingToggle
+        value={backgroundAudio}
+        onChange={(checked) => void setBackgroundAudio(checked)}
+        icon={<VolumeUpOutlinedIcon />}
+        label={Messages.backgroundAudio()}
+        disabled={netplayDolphinOpen}
+        tooltip={closeDolphin}
+      />
       <SettingToggle
         value={potatoMode}
         onChange={(checked) => void setPotatoMode(checked)}
@@ -185,7 +177,6 @@ export const GameGroup = React.memo(() => {
         />
       </SettingRow>
       <InputDisplaySetting />
-      <ForkGameSettingRows disabled={netplayDolphinOpen} />
     </SettingGroup>
   );
 });

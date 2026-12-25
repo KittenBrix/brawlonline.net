@@ -134,10 +134,12 @@ newer versionCode) and installs on one tap. Two additions:
    switch (a tester installs the prerelease's APK from its page instead).
 2. Started (2026-12-20): stable class names and `src/android/phone/phone.css` (`src/android/phone/README.md`).
    Play, Leaderboard, Other Games, the Play buttons and Public rooms are out of upstream's CSS modules. Play and
-   Leaderboard also have Android page wrappers (`PHONE_PAGES` in the webpack config), and Settings > Game's rows
+   Leaderboard also have Android page wrappers (`.erb/configs/phone_layout.ts`), and Settings > Game's rows
    moved to `fork_game_settings.tsx`. The three files 0.2.63 stopped on are now upstream's, or upstream's plus a
    few one-line calls. The launcher's edited upstream files went from 41 (2584 lines) to 33 (2004).
-   `check_phone_layout.mjs` reports a class upstream renamed. Left: the CSS of the parts below.
+   `check_phone_layout.mjs` reports a class upstream renamed.
+   2026-12-25: the sidebar, players rail, Settings and Other Games are upstream's files again too: their phone parts are
+   wrappers in `src/android/phone/shared/`, which the iOS app's page gets as well.
 3. Slots for the UI code: `PageSlot` (an Android part placed into upstream's page by its stable class, with no line
    in upstream's file) for parts added at the end of an element; one-line calls into fork files elsewhere. Left: the
    players rail, sidebar, Settings tabs, games rail, mods view and chat dock.

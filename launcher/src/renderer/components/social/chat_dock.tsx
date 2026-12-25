@@ -76,7 +76,7 @@ export const ChatDock = React.memo(function ChatDock() {
   }, [tabs]);
 
   return (
-    <div className={clsx(styles.dock, phone && styles.phoneDock)} ref={dockRef} data-testid="chat-dock">
+    <div className={clsx(styles.dock, phone && "phone-dock")} ref={dockRef} data-testid="chat-dock">
       {tabs.map((tab) => {
         const player = findPlayer(state, tab.uid) ?? tab.player;
         if (!tab.open || !player) {
@@ -107,7 +107,7 @@ export const ChatDock = React.memo(function ChatDock() {
       )}
       {/* On a phone the conversations are in the friends list (the rail's Friends button in the bar): no Messages. */}
       {phone ? (
-        <div ref={setDockSlot} className={styles.dockSlot} data-testid="dock-slot" />
+        <div ref={setDockSlot} className="phone-dock-slot" data-testid="dock-slot" />
       ) : (
         <MessagesButton open={listOpen} onClick={() => setListOpen((o) => !o)} />
       )}

@@ -2,10 +2,15 @@
 // upstream no longer has (README.md beside this file). A rename upstream makes no build or type error: the phone rule
 // just stops applying, or a PageSlot shows nothing. This finds it before a release.
 //
-//   node src/android/phone/check_phone_layout.mjs        (in launcher/; exits 1 when a class is missing)
+//   node src/android/phone/check_phone_layout.mjs            (in launcher/; exits 1 when it reports something)
+//   node src/android/phone/check_phone_layout.mjs --stamp    (after bringing the copies below up to date)
 //
-// The names are the Android bundle's ("<file>__<class>", or "<folder>_<file>__<class>" for a file name two modules
-// share: webpack.config.android.ts). Read from phone.css's selectors and the wrappers' quoted strings, comments left out.
+// It reports too each part of upstream's that a wrapper has its own version of and upstream has changed since: the
+// wrapper's "copy-of: <file> <name> <hash>" lines. The phone goes on with the older one until someone brings it over.
+//
+// The names are the phone bundles' ("<file>__<class>", or "<folder>_<file>__<class>" for a file name two modules
+// share: .erb/configs/phone_layout.ts). Read from phone.css's selectors and the wrappers' quoted strings, comments left out.
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -30,7 +35,7 @@ function walk(dir, out = []) {
 const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const MODULE = /\.module\.s?css$/;
 
-// Upstream's classes as the Android bundle names them: the same rule as webpack.config.android.ts.
+// Upstream's classes as the Android bundle names them: the same rule as .erb/configs/phone_layout.ts.
 const modules = walk(src).filter((f) => MODULE.test(f));
 const counts = new Map();
 for (const f of modules) {
@@ -76,9 +81,50 @@ for (const name of missing) {
     : `no CSS module is named "${stable}" any more`;
   console.log(`${name} (${used.get(name).join(", ")}): ${where}`);
 }
+
+// Upstream's declaration of that name: from its line to the line that closes it.
+function partOf(file, name) {
+  const full = path.join(src, file);
+  if (!fs.existsSync(full)) {
+    return null;
+  }
+  const lines = fs.readFileSync(full, "utf8").split("\n");
+  const start = lines.findIndex((l) => new RegExp(`^(export )?(const|function) ${name}\\b`).test(l));
+  const length = start < 0 ? -1 : lines.slice(start).findIndex((l) => /^\}?\)?;?$/.test(l) && l !== "");
+  return length < 0 ? null : lines.slice(start, start + length + 1).join("\n");
+}
+
+const stamp = process.argv.includes("--stamp");
+let copies = 0;
+let stale = 0;
+for (const f of walk(here).filter((file) => /\.tsx?$/.test(file))) {
+  const text = fs.readFileSync(f, "utf8");
+  const next = text.replace(/^\/\/ copy-of: (\S+) (\S+) (\S+)$/gm, (line, file, name, was) => {
+    copies++;
+    const part = partOf(file, name);
+    const now = part === null ? null : crypto.createHash("sha256").update(part).digest("hex").slice(0, 8);
+    if (now !== null && (stamp || now === was)) {
+      return `// copy-of: ${file} ${name} ${now}`;
+    }
+    stale++;
+    console.log(
+      `${path.relative(src, f)}: upstream's ${name} (${file}) ${
+        now === null ? "is gone" : "changed"
+      } since it was copied`,
+    );
+    return line;
+  });
+  if (stamp && next !== text) {
+    fs.writeFileSync(f, next);
+  }
+}
+
+if (missing.length > 0 || stale > 0) {
+  console.log(
+    `phone layout: ${missing.length} of the ${used.size} classes it names are gone upstream, ${stale} of its ${copies} copied parts are out of date`,
+  );
+  process.exit(1);
+}
 console.log(
-  missing.length === 0
-    ? `phone layout: all ${used.size} of upstream's classes it names are there`
-    : `phone layout: ${missing.length} of the ${used.size} classes it names are gone upstream`,
+  `phone layout: all ${used.size} of upstream's classes it names are there, its ${copies} copied parts up to date`,
 );
-process.exit(missing.length === 0 ? 0 : 1);

@@ -36,9 +36,6 @@ import { ChatGroup, DiscordGroup, QuickChatGroup, SpectateGroup } from "./social
 import { TrainingSettings } from "./training_settings/training_settings";
 import type { SettingsEntry } from "./types";
 
-/** iOS has no Dolphin (EmissaryRecomp is its game, Brawlback is a Dolphin): those groups are left out there. */
-const NO_DOLPHIN = window.launcher?.bootstrap?.isIos === true;
-
 export function createSettingsPage(): { Page: React.ComponentType } {
   const settings = (showChangelog: () => void): SettingsEntry[] => [
     {
@@ -68,7 +65,7 @@ export function createSettingsPage(): { Page: React.ComponentType } {
           left: (
             <>
               <ReplaysGroup />
-              {!NO_DOLPHIN && <PlaybackDolphinGroup />}
+              <PlaybackDolphinGroup />
             </>
           ),
           right: <ClipsGroup />,
@@ -104,7 +101,7 @@ export function createSettingsPage(): { Page: React.ComponentType } {
               <TrainingSettings />
             </>
           ),
-          right: NO_DOLPHIN ? undefined : <BrawlbackGroup />,
+          right: <BrawlbackGroup />,
         },
       ],
     },
@@ -124,8 +121,8 @@ export function createSettingsPage(): { Page: React.ComponentType } {
           right: (
             <>
               <AdvancedGroup />
-              {!NO_DOLPHIN && <DolphinAdvancedGroup dolphinType={DolphinLaunchType.NETPLAY} />}
-              {!NO_DOLPHIN && <DolphinAdvancedGroup dolphinType={DolphinLaunchType.PLAYBACK} />}
+              <DolphinAdvancedGroup dolphinType={DolphinLaunchType.NETPLAY} />
+              <DolphinAdvancedGroup dolphinType={DolphinLaunchType.PLAYBACK} />
             </>
           ),
         },

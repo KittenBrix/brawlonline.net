@@ -143,7 +143,7 @@ jobs:
           fi
           [ "$CODE" != 0 ] || [ "$CHECK" = true ] || problems+=("the launcher's type check or tests fail")
           if [ "$LAYOUT" = false ]; then
-            problems+=("the phone layout names CSS classes upstream renamed or removed (src/android/phone/)")
+            problems+=("upstream changed parts the phone layout is made from (src/android/phone/)")
           fi
           {
             if [ ${#problems[@]} = 0 ]; then
