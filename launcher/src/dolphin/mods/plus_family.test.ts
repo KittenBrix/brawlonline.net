@@ -7,6 +7,7 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import catalog from "../../../../server/config/games.json";
 import {
   cardKey,
   codeFolders,
@@ -68,33 +69,28 @@ describe("gameKey", () => {
 
 describe("the supported builds", () => {
   it("are mm's games table without Project+ (server/config/games.json)", () => {
-    // (the list is made from the table: this holds what the launcher relies on in it)
+    // Which builds those are is the table's, and the desktop adds to it: a list here held its next release back (Brawl
+    // Minus, 0.2.74). This holds what the launcher relies on in it.
+    const table = (catalog.games as { id: string; retired?: boolean; ownLauncher?: boolean }[]).slice(1);
+    const ids = (list: { id: string }[]) => list.map((b) => b.id);
+    expect(catalog.games[0].id).toBe("pplus");
+    expect(new Set(ids(table)).size).toBe(table.length);
     // Retired releases last: a card whose codes two entries share is the current release's build.
-    expect(PLUS_FAMILY_BUILDS.map((b) => b.id)).toEqual([
-      "pex-1.8",
-      "cobalt-1.35.2",
-      "rex-0.5",
-      "rplus",
-      "vbrawl-v4",
-      "combo-1.2.1",
-      "cobalt-1.35",
-      "cobalt-1.34",
-      "rex-raturdays-1.2.0",
-    ]);
+    expect(ids([...PLUS_FAMILY_BUILDS])).toEqual(
+      ids([...table.filter((g) => !g.retired), ...table.filter((g) => g.retired)]),
+    );
     for (const b of PLUS_FAMILY_BUILDS) {
       expect(b.codes.length, b.id).toBeGreaterThan(0);
       expect(b.codes.every((c) => /^[0-9a-f]{32}$/.test(c))).toBe(true);
       expect(b.folder).not.toBe("Project+");
       expect(plusFamilyBuild(b.id)).toBe(b);
     }
-    // REX, R+ (and the REX Raturdays TE before it), vBrawl and Combo Mode boot their own launchers; the P+Ex builds boot P+'s.
-    expect(PLUS_FAMILY_BUILDS.filter((b) => b.ownLauncher).map((b) => b.id)).toEqual([
-      "rex-0.5",
-      "rplus",
-      "vbrawl-v4",
-      "combo-1.2.1",
-      "rex-raturdays-1.2.0",
-    ]);
+    // P+'s own launcher boots the P+Ex builds, and the others boot theirs.
+    expect(ids(PLUS_FAMILY_BUILDS.filter((b) => b.ownLauncher))).toEqual(
+      ids(PLUS_FAMILY_BUILDS.filter((b) => table.some((g) => g.id === b.id && g.ownLauncher))),
+    );
+    expect(plusFamilyBuild("pex-1.8")?.ownLauncher).toBeUndefined();
+    expect(plusFamilyBuild("rex-0.5")?.ownLauncher).toBe(true);
     // One plugin for every build (game-code/PPOnline/include/variant.h): no entry names a file.
     expect(PLUS_FAMILY_BUILDS.every((b) => !("plugin" in b))).toBe(true);
     expect(plusFamilyBuild("pplus")).toBeNull();
