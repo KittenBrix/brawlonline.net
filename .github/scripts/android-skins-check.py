@@ -72,7 +72,7 @@ def main():
     here = {
         "texture packs": f"{skins}.texturePacks()",
         "HD textures": f"{skins}.hdTexturesState()",
-        "stages": "window.launcher.stages.library()",
+        "stages": "window.launcher.stages.library('pplus')",
         "music": "window.launcher.music.state('pplus')",
         "songs of GameBanana": "window.launcher.music.listing()",
     }

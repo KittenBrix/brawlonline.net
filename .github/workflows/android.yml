@@ -214,6 +214,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     continue-on-error: true
+    outputs:
+      built: ${{ steps.upload.outcome == 'success' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -224,10 +226,15 @@ jobs:
             ~/.cargo/registry
             launcher/src-tauri/android/target
           key: android-skins-${{ hashFiles('launcher/src-tauri/android/Cargo.lock') }}
+      # First its tests, which hold that a skin never reaches an online match: a library that fails them is in no APK.
+      - name: Test
+        working-directory: launcher/src-tauri/android
+        run: cargo test
       - name: Build
         working-directory: launcher/src-tauri/android
         run: bash build.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
         with:
           name: skins
           path: launcher/src-tauri/android/target/aarch64-linux-android/release/libbrawlskins.so
@@ -521,12 +528,14 @@ jobs:
   # (lanehdh1-lab/brawlonlineapk, the smoke job of its android.yml), which caught a crash on the first start after an
   # update that a fresh install did not show.
   smoke:
-    needs: [check, apk]
+    needs: [check, skins, apk]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
       PKG: net.brawlonline.emissary
+      # (The skins job never fails the run: `result` is a success either way, so it says itself what it made.)
+      SKINS: ${{ needs.skins.outputs.built }}
     steps:
       - name: Enable KVM
         run: |
@@ -641,7 +650,12 @@ jobs:
           adb logcat -c
           adb shell am force-stop "$PKG"
           start; sleep 40
-          venv/bin/python src/.github/scripts/android-skins-check.py --install || fail=1
+          if [ "$SKINS" = true ]; then
+            venv/bin/python src/.github/scripts/android-skins-check.py --install || fail=1
+          else
+            # The library did not build from this source: the release goes out with the page off rather than not at all.
+            echo "::warning::skins: this build has no libbrawlskins.so, so its Skins page is off"
+          fi
           adb exec-out screencap -p > logcat-skins.png
           if crashed skins; then echo "::error::skins: the app crashed"; fail=1; fi
           exit $fail
@@ -733,11 +747,14 @@ jobs:
 
   # A robot build (auto/android-<version>, review/android-<version>: android-auto-release.yml) that failed to build,
   # failed its emulator start test or to publish: phones stay on the release before, and the robot doesn't start that
-  # version again (its branch is there). Tell a person (.github/auto-update/notify.sh), once: the run is the robot's.
+  # version again until main moves. Tell a person (.github/auto-update/notify.sh), once: the run is the robot's. Only
+  # when it failed twice: android-desktop-watch.yml runs the failed jobs again the first time (a runner or a download
+  # that failed passes then).
   notify:
     needs: [check, launcher, apk, smoke, publish]
     if: >-
       failure() && github.event_name == 'workflow_dispatch' &&
+      (github.run_attempt > 1 || vars.ANDROID_DESKTOP_WATCH == 'off') &&
       (startsWith(github.ref_name, 'auto/android-') || startsWith(github.ref_name, 'review/android-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -762,7 +779,6 @@ jobs:
           {
             echo "- **the robot's build of ${TAG:-$GITHUB_REF_NAME} failed:** $RESULTS"
             echo "- branch $GITHUB_REF_NAME ($(git rev-parse --short HEAD)); the emulator's logcat is the run's smoke-logcat artifact"
-            echo "- fix it on main or in the branch, then Actions > Android > Run workflow on the branch with Publish and"
-            echo "  Prerelease (or delete the branch: the robot then starts that version again)"
+            echo "- it failed twice. Fix it on main: the robot then starts this version again by itself within 10 minutes"
           } > "$RUNNER_TEMP/body.md"
           bash .github/auto-update/notify.sh needs "Android ${VERSION:-$GITHUB_REF_NAME}: the robot's build failed" "$RUNNER_TEMP/body.md" "$RUN"

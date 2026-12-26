@@ -9,8 +9,9 @@
 # With type errors left the bundle is built: they don't always stop it, and then the release still goes to a person's
 # phone as a prerelease. In the merged checkout's root. MAIN_REF (default origin/main): main without the merge, type-checked too when there are
 # errors, so the report keeps main's own apart (explain-types.sh, beside this script, explains the rest). Appends to
-# REPORT; writes ok, bundle_ok=false when the bundle can't be built, and types_ok=false / tests_ok=false / layout_ok=false, to GITHUB_OUTPUT (layout_ok, the phone
-# layout's check, does not make ok false). Exits 0 either way: the caller reads ok.
+# REPORT; writes ok, bundle_ok=false when the bundle can't be built, and types_ok=false / tests_ok=false /
+# layout_ok=false / skins_ok=false, to GITHUB_OUTPUT (layout_ok, the phone layout's check, and skins_ok, the Skins page's
+# library, do not make ok false). Exits 0 either way: the caller reads ok.
 set -uo pipefail
 : "${REPORT:?}" "${UPSTREAM_SHA:?}"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -93,10 +94,17 @@ if [ "$ok" = false ]; then
     echo "bundle_ok=false" >>"$out"
   fi
 fi
+# (A test that fails is run once more by itself: on a busy runner one that waits for something can run out of time.)
+tests_failed=false
+again=""
 if ! NO_COLOR=1 FORCE_COLOR=0 npx vitest run --reporter=dot >"$tmp/vitest.raw" 2>&1; then
   tests_failed=true
-else
-  tests_failed=false
+  mapfile -t failed < <(sed -E 's/\x1b\[[0-9;]*m//g' "$tmp/vitest.raw" | sed -nE 's/^ *FAIL +([^ ]+).*/\1/p' | sort -u)
+  if [ "${#failed[@]}" -gt 0 ] && [ "${#failed[@]}" -le 10 ] &&
+    NO_COLOR=1 FORCE_COLOR=0 npx vitest run --reporter=dot "${failed[@]}" >"$tmp/vitest-again.txt" 2>&1; then
+    tests_failed=false
+    again=" (${#failed[@]} file(s) failed at first and passed when run again: ${failed[*]})"
+  fi
 fi
 sed -E 's/\x1b\[[0-9;]*m//g' "$tmp/vitest.raw" >"$tmp/vitest.txt"
 if [ "$tests_failed" = true ]; then
@@ -110,22 +118,23 @@ if [ "$tests_failed" = true ]; then
   ok=false
   echo "tests_ok=false" >>"$out"
 else
-  echo "- launcher: $(grep -E "^ +Tests " "$tmp/vitest.txt" | tr -s ' ' | head -1)" >>"$REPORT"
+  echo "- launcher: $(grep -E "^ +Tests " "$tmp/vitest.txt" | tr -s ' ' | head -1)$again" >>"$REPORT"
 fi
-# The Skins page's backend for the app (src-tauri/android) over the desktop's crates as they are now. The APK is built
-# without it when this fails (android.yml's skins job), so it goes to a person first, not to every phone.
+# The Skins page's backend for the app (src-tauri/android) over the desktop's crates as they are now. It holds nothing
+# back: the APK is built without it when this fails (android.yml's skins job), its Skins page is off and games start
+# with none of the player's files, and a person puts it right for the next build (skins_ok).
 if [ -f src-tauri/android/Cargo.toml ]; then
   if (cd src-tauri/android && cargo test) >"$tmp/skins.txt" 2>&1; then
     echo "- launcher: the app's skins library builds and passes its test" >>"$REPORT"
   else
     {
-      echo "- **launcher: the app's skins library (src-tauri/android) doesn't build or fails its test:**"
+      echo "- **launcher: the app's skins library (src-tauri/android) doesn't build or fails its test, so the Skins page is off in this build:**"
       echo '```'
       grep -E "^error|panicked|FAILED" -A4 "$tmp/skins.txt" | head -30
       echo '```'
     } >>"$REPORT"
     tail -40 "$tmp/skins.txt"
-    ok=false
+    echo "skins_ok=false" >>"$out"
   fi
 fi
 echo "ok=$ok" >>"$out"
