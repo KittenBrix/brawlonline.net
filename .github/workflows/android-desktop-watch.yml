@@ -68,14 +68,16 @@ jobs:
               fi
             fi
             # A robot build that failed has its failed jobs run once more: a runner that died or a download that broke
-            # passes then. One that fails again tells a person (android.yml's notify job).
+            # passes then. One that fails again tells a person (android.yml's notify job). Not one from before main moved:
+            # the robot makes a new build of that, and would wait an hour for this one to fail again (0.2.77).
             again=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android.yml --event workflow_dispatch --limit 5 \
               --json databaseId,headBranch,status,conclusion,attempt -q "[.[] | select(.headBranch == \"auto/android-$v\" or
                 .headBranch == \"review/android-$v\")][0] | select(.status == \"completed\" and .conclusion == \"failure\"
-                and .attempt == 1) | .databaseId" || true)
-            if [ -n "$again" ]; then
+                and .attempt == 1) | \"\(.databaseId) \(.headBranch)\"" || true)
+            if [ -n "$again" ] &&
+              [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/${again#* }...main" -q .ahead_by 2>/dev/null)" = 0 ]; then
               echo "$(date -u +%H:%M) the build of $v failed: its failed jobs run once more"
-              gh run rerun "$again" --repo "$GITHUB_REPOSITORY" --failed &&
+              gh run rerun "${again%% *}" --repo "$GITHUB_REPOSITORY" --failed &&
                 echo "- $(date -u +%H:%M) desktop $v: the build's failed jobs run once more" >> "$GITHUB_STEP_SUMMARY" || true
             fi
             # The iOS app (ios-auto-release.yml) follows each Android release. Its own hourly schedule doesn't fire here
