@@ -642,9 +642,9 @@ fn setup_settings_subscriptions(
     // Replays and spectated games play with the same music setting as the game.
     both_option("enableMusic", |enable_music| PartialSyncedDolphinSettings { enable_music: flag_option(enable_music), ..Default::default() });
 
-    // Only the games this PC plays: replays, spectated games and clips always draw the whole stage
-    // (the playback Dolphin never gets the key, and GameBridge ignores it in a playback).
-    netplay_option("potatoMode", |potato_mode| PartialSyncedDolphinSettings { potato_mode: flag_option(potato_mode), ..Default::default() });
+    // Both Dolphins: the games this PC plays or spectates. Replays and clips always draw the whole
+    // stage (GameBridge ignores it in a replay, a render has it off on its command line).
+    both_option("potatoMode", |potato_mode| PartialSyncedDolphinSettings { potato_mode: flag_option(potato_mode), ..Default::default() });
 
     // Both Dolphins: replays and spectated games are watched the same way (and clips render so).
     both_option("disableScreenShake", |disable_screen_shake| PartialSyncedDolphinSettings {
@@ -784,6 +784,12 @@ fn setup_settings_subscriptions(
     netplay_option("netplayNetwork", |netplay_network| PartialSyncedDolphinSettings {
         // (`setOnlineSettings` tells a network from Automatic by its truthiness.)
         netplay_network: text_option(netplay_network).map(|network| if truthy(netplay_network) { network } else { String::new() }),
+        ..Default::default()
+    });
+
+    // Manual Port Forward: from the next game opened.
+    netplay_option("manualPortForward", |port| PartialSyncedDolphinSettings {
+        manual_port_forward: Some(ppo_common::manual_port::normalize_manual_port(port)),
         ..Default::default()
     });
 
@@ -1114,7 +1120,11 @@ mod tests {
                 json!(false),
                 vec![r#"netplay.updateSettings({"enableMusic":false})"#, r#"playback.updateSettings({"enableMusic":false})"#],
             ),
-            ("potatoMode", json!(true), vec![r#"netplay.updateSettings({"potatoMode":true})"#]),
+            (
+                "potatoMode",
+                json!(true),
+                vec![r#"netplay.updateSettings({"potatoMode":true})"#, r#"playback.updateSettings({"potatoMode":true})"#],
+            ),
             (
                 "disableScreenShake",
                 json!(true),
@@ -1138,6 +1148,11 @@ mod tests {
             ("enableStreamGames", json!(false), vec![r#"netplay.updateSettings({"enableStreamGames":false})"#]),
             ("netplayNetwork", json!("10.0.0.0/8"), vec![r#"netplay.updateSettings({"netplayNetwork":"10.0.0.0/8"})"#]),
             ("netplayNetwork", json!(""), vec![r#"netplay.updateSettings({"netplayNetwork":""})"#]),
+            (
+                "manualPortForward",
+                json!({ "enabled": true, "port": 2626 }),
+                vec![r#"netplay.updateSettings({"manualPortForward":{"enabled":true,"port":2626}})"#],
+            ),
             ("netplayDolphinPath", json!("D:\\Dolphin\\Dolphin.exe"), vec![r#"installDolphin("netplay")"#]),
             ("playbackDolphinPath", json!("D:\\Dolphin\\Dolphin.exe"), vec![r#"installDolphin("playback")"#]),
             // No subscriber.

@@ -144,7 +144,7 @@ export const HighlightList = ({ filePath, pplusRelease }: { filePath: string; pp
       sourceId={`stats:${filePath}`}
       entries={entries}
       resetKey={filePath}
-      versionNote={<ReplayVersionNote release={pplusRelease} />}
+      topNote={<ReplayVersionNote release={pplusRelease} />}
       emptyNote={
         data.error
           ? Messages.noData()
@@ -167,7 +167,8 @@ type HighlightRowsProps = {
   entries: HighlightEntry[];
   /** Changes when the list is another (a new replay): nothing of the last one's is kept. */
   resetKey: string;
-  versionNote?: React.ReactNode;
+  /** Said under the top bar, above everything else (the replay's version, the search going on). */
+  topNote?: React.ReactNode;
   /** Said above the rows (none found, detection off...). */
   emptyNote?: string | null;
   hideRows?: boolean;
@@ -191,7 +192,7 @@ export const HighlightRows = ({
   sourceId,
   entries,
   resetKey,
-  versionNote,
+  topNote,
   emptyNote,
   hideRows,
   showDates,
@@ -438,7 +439,7 @@ export const HighlightRows = ({
           {headerBelow && <div className={styles.below}>{headerBelow}</div>}
         </div>
       )}
-      {versionNote}
+      {topNote}
       <RenderJobs jobs={jobs} />
       <PlaybackBanner
         request={request}

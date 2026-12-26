@@ -201,6 +201,9 @@ constexpr u32 L_CSS_PICKS = 0x180, CSS_PADS = 8;
 // v15, game-written with the lock-in: the alternate-stage buttons above its asl byte (ppom.h
 // lockAslHigh; Gprb::Session::AslWord).
 constexpr u32 L_LOCK_ASL_HIGH = 0x1A0;
+// (still v15) 1: L_ASPECT is Options > Screen > Standard's picture, so a match is drawn as Brawl's
+// own 4:3 looks (ppom.h Local.standard).
+constexpr u32 L_STANDARD = 0x1A1;
 using CssPick = std::array<u8, 4>;  // present, CSS id, costume (including alt), slot colour
 constexpr u32 PX_V9 = static_cast<u32>(Gprb::Session::PORT_EXTRA_V9_SIZE);
 constexpr u32 PX_MORE = static_cast<u32>(Gprb::Session::PORT_EXTRA_SIZE) - PX_V9;
@@ -275,6 +278,9 @@ constexpr u32 SPX_BRAWL_RULES = 0x26;
 // The next: the rules' ledge grab limit (MatchRules::ledge_grab_limit; ppom.h
 // Special.ledgeGrabLimit; SESSION_LEDGE_GRAB_LIMIT).
 constexpr u32 SPX_LEDGE_GRAB_LIMIT = 0x29;
+// The next: Lucario's 999% taunt is off (MatchInfo::no_max_aura; ppom.h Special.noMaxAura).
+constexpr u32 SPX_NO_MAX_AURA = 0x2A;
+static_assert(0x2C0 + SPX_NO_MAX_AURA == SESSION_NO_MAX_AURA);
 static_assert(SPX_BRAWL_RULES + BRAWL_RULES_SIZE <= SPX_LEDGE_GRAB_LIMIT &&
               0x2C0 + SPX_LEDGE_GRAB_LIMIT == SESSION_LEDGE_GRAB_LIMIT);
 // v9: ppom.h PortExtra per in-game port (Gprb::Session::PortExtra's first PX_V9 bytes).
@@ -2099,9 +2105,10 @@ static bool s_told_standard = false;
 // (a stage's camera is made with it; the plugin's match_hud squeezes its text by it): a Standard
 // byte with the 16:9 camera drew Final Destination's backdrop for 4:3 twice over. So as the main
 // menu closes the byte is put back to the camera's shape (gfCameraManager +0x738): after a restart
-// or a match that is 16:9, and the plugin draws the 4:3 picture from the 16:9 camera as it does
-// online; after the menu's own change to Standard this boot the camera is 4:3 and the game draws
-// it itself, as offline. Not while a session runs (its start pins the byte). Never under a
+// that can be 16:9 (a match puts a 4:3 one back as it ends), and the plugin draws the 4:3 picture
+// from the 16:9 camera as it does online; after the menu's own change to Standard this boot the
+// camera is 4:3 and the game draws it itself, as offline. Not while a session runs (its start
+// pins the byte). Never under a
 // whole-machine session.
 //
 // Wide is bit 0x80 alone (m_isWidescreen: every read of the byte in the DOL is
@@ -2236,20 +2243,22 @@ void PutAspect(std::vector<u8>& local)
   s_told_screen = aspect != 0.0f;
   s_told_standard = standard && aspect != 0.0f;
   PutU32(local, L_ASPECT, std::bit_cast<u32>(aspect));
+  if (local.size() >= L_STANDARD + 1)
+    local[L_STANDARD] = s_told_standard ? 1 : 0;
 }
 
 // v11: the launcher's potato mode ([Online] PotatoMode), in the LOCAL writes of the games this
-// PC plays (live and a watched room game). A playback (a replay, a highlight or clip render, a
-// Spectate tab game) always draws the whole stage: `playing` false writes 0. Never under a
-// whole-machine session (an Other Games room, or the netplay backend): its machines compare all of
-// guest RAM, and what potato mode leaves undrawn differs there. (GameBridge does not run under
-// NetPlay at all; that hand-off boots the game again, LOCAL zeroed.)
-void PutPotato(std::vector<u8>& local, bool playing)
+// PC plays or spectates (from its room, the Spectate tab, Multiview). A replay and a highlight or
+// clip render always draw the whole stage: `on` false writes 0. Never under a whole-machine session
+// (an Other Games room, or the netplay backend): its machines compare all of guest RAM, and what
+// potato mode leaves undrawn differs there. (GameBridge does not run under NetPlay at all; that
+// hand-off boots the game again, LOCAL zeroed.)
+void PutPotato(std::vector<u8>& local, bool on)
 {
   if (local.size() >= L_POTATO + 1)
   {
     local[L_POTATO] =
-        playing && Config::Get(Config::ONLINE_POTATO_MODE) && !Machine::IsArmed() ? 1 : 0;
+        on && Config::Get(Config::ONLINE_POTATO_MODE) && !Machine::IsArmed() ? 1 : 0;
   }
 }
 
@@ -2546,6 +2555,7 @@ std::vector<u8> PlaybackSession(const std::vector<u8>& rec, u16 version)
     for (u32 k = 0; k < BRAWL_RULES_SIZE; ++k)
       out[S_SPECIAL + SPX_BRAWL_RULES + k] = rec[S_SPECIAL + SPX_BRAWL_RULES + k] == 1 ? 1 : 0;
     out[S_SPECIAL + SPX_LEDGE_GRAB_LIMIT] = rec[S_SPECIAL + SPX_LEDGE_GRAB_LIMIT];
+    out[S_SPECIAL + SPX_NO_MAX_AURA] = rec[S_SPECIAL + SPX_NO_MAX_AURA] == 1 ? 1 : 0;
     for (int i = 0; i < SESSION_PLAYERS; ++i)
     {
       if (!out[S_PLAYERS + i * SP_SIZE + SP_PRESENT])
@@ -2711,7 +2721,7 @@ void SyncPlayback(const Core::CPUThreadGuard& guard, const Located& loc,
   local[L_DISCONNECTED] = pv.disconnected ? 1 : 0;
   for (u32 i = L_LOCK; i < local.size(); ++i)
     local[i] = R8(guard, loc.local + i);
-  PutPotato(local, false);
+  PutPotato(local, pv.live);
   PutAspect(local);
   PutCodes(local, false);
   local[L_DESYNCED] = pv.desynced ? 1 : 0;
@@ -2791,14 +2801,14 @@ bool SyncRoomWatch(const Core::CPUThreadGuard& guard, const Located& loc,
   return true;
 }
 
-// SKINS (Online/Skins.h): this machine's extra CSS slots (the map, whenever the launcher's file
+// SKINS (Online/Skins.h): this machine's CSS slots that stand for another (the map, whenever the launcher's file
 // changed and no match runs).
 void PutSkinMap(const Core::CPUThreadGuard& guard, const Located& loc)
 {
   if (loc.skins == 0)
     return;
   u32 serial = 0;
-  const auto own = Online::Skins::OwnSlots(&serial);
+  const auto own = Online::Skins::SlotMap(&serial);
   if (serial == s_skins_serial)
     return;
   s_skins_serial = serial;
@@ -2808,6 +2818,7 @@ void PutSkinMap(const Core::CPUThreadGuard& guard, const Located& loc)
     const Online::Skins::Own o = i < n ? own[i] : Online::Skins::Own{};
     W32(guard, u32(o.kind) << 24 | u32(o.slot) << 16 | u32(o.base_slot) << 8 | (o.online ? 1u : 0u),
         loc.skins + SK_MAP + SK_ENTRY * i);
+    W32(guard, u32(o.marker) << 24, loc.skins + SK_MAP + SK_ENTRY * i + 4);
   }
   PowerPC::MMU::HostWrite<u8>(guard, static_cast<u8>(n), loc.skins + SK_COUNT);
   W32(guard, R32(guard, loc.skins + SK_SEQ) + 1, loc.skins + SK_SEQ);
@@ -3009,6 +3020,7 @@ void SyncSession(const Core::CPUThreadGuard& guard, const Located& loc)
   // SESSION's rules: the running session's (its ticket's), else on the room CSS the room's
   // (what the RULES screens show and the next game will play).
   std::optional<MatchRules> rules = in_room ? room.view->rules : std::nullopt;
+  bool no_max_aura = false;  // the running session's (MatchInfo::no_max_aura)
   // A 2v2 party's pair room (Client::TickPairRoom): started beside the party's 2v2 search, over
   // once its session ended by itself (a hold START, the partner gone, a desync), when the search
   // ends with it.
@@ -3049,6 +3061,7 @@ void SyncSession(const Core::CPUThreadGuard& guard, const Located& loc)
     if (ms.match && ms.handoff == "started")
     {
       rules = ms.match->rules;
+      no_max_aura = ms.match->no_max_aura;
       // In-game ports: a 1v1's decider (host) is P1, as in the gameplay session; with more
       // players, and in every room game (ports = slots, the room host deciding from any slot),
       // each sits on its server port (GameplayOnlineBackend). A room's 2-player game once took
@@ -3371,6 +3384,7 @@ void SyncSession(const Core::CPUThreadGuard& guard, const Located& loc)
     const auto brawl = BrawlRulesBytes(rules);
     std::copy(brawl.begin(), brawl.end(), session.begin() + S_SPECIAL + SPX_BRAWL_RULES);
     session[S_SPECIAL + SPX_LEDGE_GRAB_LIMIT] = rules ? rules->ledge_grab_limit : 0;
+    session[S_SPECIAL + SPX_NO_MAX_AURA] = no_max_aura ? 1 : 0;
     if (in_room && !party_session)
       PutRoomSpecial(session, room, lobby);
   }
@@ -3474,11 +3488,11 @@ void LogBuildProfile(const Core::CPUThreadGuard& guard, const Located& located)
     return;
   const u32 word = R32(guard, located.build + BUILD_PROFILE);
   static constexpr std::array<const char*, 4> STAGES = {"none known", "P+'s older design",
-                                                        "P+ v3.2's", "?"};
+                                                        "P+ v3.2's", "Project M's"};
   static constexpr std::array<const char*, 4> ALTS = {"none", "P+'s", "hidden alt sets", "?"};
   std::string missing;
   for (const auto& [bit, what] : {std::pair<u32, const char*>{0x100, "the character slot table"},
-                                  {0x200, "a stage select of P+'s"},
+                                  {0x200, "a stage select it knows"},
                                   {0x400, "the File Patch Code's folder"},
                                   {0x800, "a plugin with this kind of build's code (a test build of "
                                           "PPOnline.rel without one of its switches)"}})
