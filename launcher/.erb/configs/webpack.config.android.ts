@@ -4,6 +4,7 @@
  *
  *   npm run build:android   ->   release/android/ (index.html, renderer.js, style.css, assets)
  */
+import { readFileSync } from "fs";
 import path from "path";
 import webpack from "webpack";
 import { customizeObject, mergeWithCustomize } from "webpack-merge";
@@ -13,6 +14,9 @@ import rendererConfig from "./webpack.config.renderer.prod";
 import webpackPaths from "./webpack.paths";
 
 const android = (file: string) => path.join(webpackPaths.srcPath, "android", file);
+/** The desktop's plugin loader for a mod without one, read at each build (src/android/syringe_boot.ts). */
+const syringe = (file: string) =>
+  readFileSync(path.join(webpackPaths.rootPath, "src-tauri/crates/dolphin_mods/src/syringe", file), "base64");
 
 const configuration = mergeWithCustomize({
   customizeObject: customizeObject({ entry: "replace", target: "replace", externals: "replace", output: "merge" }),
@@ -68,6 +72,10 @@ const configuration = mergeWithCustomize({
       "process.type": JSON.stringify("renderer"),
       "process.platform": JSON.stringify("android"),
       "process.env.ANDROID_LAUNCHER": JSON.stringify("1"),
+      "process.env.SYRINGE_FILES": JSON.stringify({
+        bootCodes: syringe("boot_codes.bin"),
+        core: syringe("sy_core.rel"),
+      }),
     }),
   ],
 });

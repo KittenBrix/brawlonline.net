@@ -4,8 +4,9 @@
 //   1. which built-in game here is a supported release of it (its card and boot file, plus_family.ts), the
 //      catalog's newest release only (online_release.ts);
 //   2. its card with Brawl Online's plugin and the netplay fixes the desktop puts on it (the menu, the waiting room's
-//      stage, the random stage switch, substages): on the downloaded card itself ("inPlace", Settings > Game's Game
-//      SD Cards, the phone's default: half the space; mod_card.ts) or on a copy (pponline-sd-<id>);
+//      stage, the random stage switch, substages, a plugin loader for a mod without one): on the downloaded card
+//      itself ("inPlace", Settings > Game's Game SD Cards, the phone's default: half the space; mod_card.ts) or on a
+//      copy (pponline-sd-<id>);
 //   3. the app starts it in Dolphin with that card and boot file (LauncherGame.java android:playMod).
 import { buildCatalogRelease, onlineGame } from "@common/online_games";
 import type { InstalledGame } from "../dolphin/games/types";
@@ -35,6 +36,7 @@ import { callApp } from "./electron_shim";
 import { appPaths, gameRunning, settingsManager } from "./game";
 import { games, playableGames, setRunningCatalogGame } from "./games";
 import { plainModCard, readyCardInPlace } from "./mod_card";
+import { bundledSyringe, syringeFix } from "./syringe_boot";
 
 const log = (message: string) => console.warn(`[mods] ${message}`);
 /** What an app from before mod_card.ts noted of the plugin it wrote into a game's card. */
@@ -103,6 +105,7 @@ async function readyCard(
     ...(await roomStageFix(game.sdPath, folder, log)),
     ...(await netplayStageSwitchFix(game.sdPath, folder, card.build.id, log)),
     ...(await substageFix(game.sdPath, folder, log)),
+    ...(await syringeFix(game.sdPath, folder, bundledSyringe(), log)),
   ];
   const pluginPath = plusFamilyPluginPath(folder);
   if (settingsManager.get().settings.modCardStorage === "copy") {
