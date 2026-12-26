@@ -170,6 +170,16 @@ export const newPlaylistName = (playlists: MusicPlaylist[]): string => {
   return Messages.playlistNo(n);
 };
 
+/** `name`, or the first "`name` 2", "`name` 3".. when a playlist is called that. */
+export const freePlaylistName = (playlists: MusicPlaylist[], name: string): string => {
+  const names = new Set(playlists.map((p) => p.name));
+  let free = name;
+  for (let n = 2; names.has(free); n++) {
+    free = `${name} ${n}`;
+  }
+  return free;
+};
+
 /** Imports songs from disk; answers those added (or there already). */
 export const importSongs = async (paths: string[]): Promise<MusicSong[]> => {
   const got = await withSongs(() => window.launcher.music.importSongs(paths));
@@ -178,6 +188,10 @@ export const importSongs = async (paths: string[]): Promise<MusicSong[]> => {
   }
   return got?.added ?? [];
 };
+
+/** Copies a song of another game among the player's own; answers that one. */
+export const takeSong = (build: string, key: string): Promise<MusicSong | null> =>
+  withSongs(() => window.launcher.music.takeSong(build, key));
 
 /**
  * Songs the page brought in, in the library by now: on the stage or in the playlist that is open (`here`: on the Music
@@ -261,6 +275,11 @@ export const oddsForOrder = (rows: MusicRow[], keys: string[], moved: string): R
 
 /** The key of a playlist's song: the player's are in it by their id, built-in ones by their key. */
 export const keyInPlaylist = (song: string) => (song.includes(":") ? song : `c:${song}`);
+
+/** The song of a row as a playlist has it: the player's that plays there, else the build's own. */
+export const songInPlaylist = (row: MusicRow): string =>
+  // (The second of a song that is in a list twice is the same song.)
+  row.song ?? row.key.replace(/#\d+$/, "");
 
 /** Every song of the build itself: its title by its key. */
 export const builtInSongs = (lists: MusicState["lists"]): Map<string, string> => {

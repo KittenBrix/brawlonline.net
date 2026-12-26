@@ -94,6 +94,32 @@ TEST(SetFormat, TournamentFormats)
   EXPECT_EQ(e.steps[0].type, StepType::Pick);
 }
 
+TEST(SetFormat, RankedWithThreeBans)
+{
+  // Brawl Minus's Ranked (mm's `bans`, 2026-12-25): five starters, eight stages in all, three bans, Dave's rule.
+  Format f = RankedFormat({0x01, 0x02, 0x21, 0x15, 0x61}, {0x13, 0x1C, 0x2A, 0x01, 0x02, 0x21, 0x15, 0x61});
+  f.bans = 3;
+  EXPECT_FALSE(CheckFormat(f));
+  SetState set;
+  set.wins = {1, 1};
+  set.last_winner = 1;
+  set.last_win_stage = {0x15, 0x1C};
+  Steps e = StepsOf(f, set, 3, {}, {});
+  ASSERT_EQ(e.steps.size(), 2u);
+  EXPECT_EQ(e.steps[0].player, 1);
+  EXPECT_EQ(e.steps[0].count, 3);
+  EXPECT_EQ(e.remaining.size(), 7u);  // not the stage the loser won on
+  // Two bans leave the winner on the step, the third gives the loser the pick out of four.
+  e = StepsOf(f, set, 3, {}, {0x13, 0x2A});
+  EXPECT_EQ(e.step_idx, 0);
+  EXPECT_EQ(e.left, 1);
+  e = StepsOf(f, set, 3, {}, {0x13, 0x2A, 0x01});
+  EXPECT_EQ(e.step_idx, 1);
+  EXPECT_EQ(e.remaining.size(), 4u);
+  e = StepsOf(f, set, 3, {0x61}, {0x13, 0x2A, 0x01});
+  EXPECT_EQ(e.stage, 0x61);
+}
+
 TEST(SetFormat, FirstStrikerFromTheBits)
 {
   Format f = RankedFormat(STARTERS, COUNTERPICKS);
@@ -428,8 +454,28 @@ TEST(SetFormat, IceClimbersClause)
   // Meta Knight with Ice Climbers against neither: the MK stage clause only (the picker may take
   // Final Destination).
   EXPECT_EQ(clauses({MK, ICS}, {FOX, FOX}), Clauses(1));
+  // With mk_ics_strikes (every player's build knows it): neither clause in that match-up alone.
+  f.mk_ics_strikes = true;
+  EXPECT_EQ(clauses({MK}, {ICS}), Clauses{});
+  EXPECT_EQ(clauses({ICS}, {MK}), Clauses{});
+  EXPECT_EQ(clauses({MK, FOX}, {ICS, FOX}), Clauses{});
+  EXPECT_EQ(clauses({MK}, {FOX}), Clauses(1));
+  EXPECT_EQ(clauses({ICS}, {FOX}).fd_side, 0);
+  EXPECT_EQ(clauses({MK, ICS}, {FOX, FOX}), Clauses(1));
+  // Its steps are the usual ones: 1-2-1 over all five starters, Final Destination among them.
+  const Steps usual = EvaluateSteps(f, {}, 1, {nullptr, nullptr}, clauses({MK}, {ICS}));
+  ASSERT_EQ(usual.steps.size(), 3u);
+  EXPECT_EQ(usual.steps[1].count, 2);
+  EXPECT_EQ(usual.remaining.size(), 5u);
+  EXPECT_EQ(std::count(usual.remaining.begin(), usual.remaining.end(), 0x02), 1);
+  // Without the MK stage clause too.
+  f.mk_clause = false;
+  EXPECT_EQ(clauses({MK}, {ICS}), Clauses{});
+  f.mk_clause = true;
   // Without the Ice Climbers' clause, Meta Knight against Ice Climbers is an MK clause game.
   f.ics_clause = false;
+  EXPECT_EQ(clauses({MK}, {ICS}), Clauses(1));
+  f.mk_ics_strikes = false;
   EXPECT_EQ(clauses({MK}, {ICS}), Clauses(1));
   f.ics_clause = true;
 

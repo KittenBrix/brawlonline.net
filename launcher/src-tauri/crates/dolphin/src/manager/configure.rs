@@ -193,8 +193,8 @@ impl DolphinManager {
             enable_music: Some(s.get_enable_music()),
             background_audio: Some(s.get_background_audio()),
             disable_chat: Some(s.get_disable_chat()),
-            // Only the games this PC plays: replays, spectated games and clips draw the whole stage.
-            potato_mode: Some(netplay && s.get_potato_mode()),
+            // The games this PC plays or spectates (Dolphin leaves it out of replays, a clip's render has it off).
+            potato_mode: Some(s.get_potato_mode()),
             disable_screen_shake: Some(s.get_disable_screen_shake()),
             // Only the games this PC plays: it flashes this player's own fighter.
             red_flash_l_cancel: Some(netplay && s.get_red_flash_l_cancel()),
@@ -202,6 +202,8 @@ impl DolphinManager {
             hold_to_pause: Some(netplay && s.get_hold_to_pause()),
             enable_stream_games: Some(s.get_enable_stream_games()),
             netplay_network: Some(s.get_netplay_network()),
+            // Only the games this PC plays: a replay or a spectated game connects to no player.
+            manual_port_forward: netplay.then(|| s.get_manual_port_forward()),
             pplus_release: Some(self.pplus_versions()?.current_release().to_owned()),
             input_display: Some({
                 // The playback Dolphin's: Show in replays.
