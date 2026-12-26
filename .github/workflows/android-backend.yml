@@ -1,0 +1,53 @@
+# The desktop's backend as a library for the Android app (docs/design/android-backend.md): still builds from the desktop's
+# code, still answers every call of the pages, and links for phones. Publishes nothing, and no app uses it yet.
+name: Android backend
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'launcher/src-tauri/**'
+      - .github/workflows/android-backend.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The two at once: each compiles everything, for another kind of processor.
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: launcher/src-tauri/android-backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # (Not --check: what the desktop added since comes along here, and is written down with the next change.)
+      - run: python3 sync.py
+      - run: cargo test
+
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: launcher/src-tauri/android-backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: python3 sync.py
+      - run: bash ../android/build.sh ../android-backend brawlbackend BackendNative start invoke gameEnded save
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-backend
+          path: launcher/src-tauri/android-backend/target/aarch64-linux-android/release/libbrawlbackend.so
+          retention-days: 7
+          if-no-files-found: error
