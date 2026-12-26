@@ -4,8 +4,9 @@
 # and before GitHub's 6-hour limit starts the next watcher and ends. The cron line below only restarts the chain if it
 # ever breaks; Actions minutes are free on a public repository.
 #
-# It changes nothing itself: the robot decides whether a version needs building (no release, prerelease or
-# auto/android-<version> branch of it yet), merges, builds, tests on the emulator and publishes.
+# It changes nothing itself: the robot decides whether a version needs building (no release or prerelease of it yet, and
+# not built from the same inputs before), merges, builds, tests on the emulator and publishes. A build that failed gets
+# its failed jobs run once more from here, and a version is started again when main has moved since its build.
 name: Android desktop watch
 
 on:
@@ -49,9 +50,12 @@ jobs:
               # gh api prints a 404's error body on stdout: only its exit status says whether the branch is there.
               branch=""
               # auto/android-<v>, or review/android-<v> (pushed for a person when update.sh took the desktop's version
-              # of a page: its build runs about an hour before its prerelease is listed).
+              # of a page: its build runs about an hour before its prerelease is listed). One that has all of main is
+              # built or being built; main having moved since is a fix the version needs, so it starts again.
               for b in auto review; do
-                if gh api "repos/$GITHUB_REPOSITORY/branches/$b/android-$v" --silent 2>/dev/null; then branch=yes; fi
+                if new=$(gh api "repos/$GITHUB_REPOSITORY/compare/$b/android-$v...main" -q .ahead_by 2>/dev/null); then
+                  [ "$new" != 0 ] || branch=yes
+                fi
               done
               running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-auto-release.yml --limit 5 \
                 --json status -q '[.[] | select(.status != "completed")] | length')
@@ -62,6 +66,17 @@ jobs:
                 started=$v
                 started_at=$(date +%s)
               fi
+            fi
+            # A robot build that failed has its failed jobs run once more: a runner that died or a download that broke
+            # passes then. One that fails again tells a person (android.yml's notify job).
+            again=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android.yml --event workflow_dispatch --limit 5 \
+              --json databaseId,headBranch,status,conclusion,attempt -q "[.[] | select(.headBranch == \"auto/android-$v\" or
+                .headBranch == \"review/android-$v\")][0] | select(.status == \"completed\" and .conclusion == \"failure\"
+                and .attempt == 1) | .databaseId" || true)
+            if [ -n "$again" ]; then
+              echo "$(date -u +%H:%M) the build of $v failed: its failed jobs run once more"
+              gh run rerun "$again" --repo "$GITHUB_REPOSITORY" --failed &&
+                echo "- $(date -u +%H:%M) desktop $v: the build's failed jobs run once more" >> "$GITHUB_STEP_SUMMARY" || true
             fi
             # The iOS app (ios-auto-release.yml) follows each Android release. Its own hourly schedule doesn't fire here
             # either, so the newest Android release with no iOS release following it is started from here, at most

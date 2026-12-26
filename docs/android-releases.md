@@ -73,6 +73,17 @@ Before a publish, the **smoke** job installs the APK on an Android 14 emulator o
 update a phone takes), starts it twice and fails on a crash of any of the app's processes; its logcat is the run's
 `smoke-logcat` artifact. A failed smoke job stops the publish.
 
+What the robot does without anyone when a build goes wrong:
+
+- **The Skins page's library** (`launcher/src-tauri/android`) doesn't compile or fails its tests: the APK is built
+  without it. Its Skins page is off, games start with none of the player's files, and an issue says so. Online play
+  doesn't need it.
+- **A build fails:** the watcher (`android-desktop-watch.yml`) runs its failed jobs once more. A second failure opens
+  an issue.
+- **The same inputs again** (desktop, main, the queue, EmissaryRecomp): not built twice. A push to `main` starts the
+  version again within about 10 minutes.
+- **A launcher test fails:** it is run once more by itself before it counts.
+
 Phones with an `android-v0.7.x` release from KittenBrix/EmissaryRecomp: uninstall it, then install a release from
 here (its versionCode is lower, so Android refuses it as an update, and that app looks for updates on EmissaryRecomp).
 

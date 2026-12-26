@@ -148,6 +148,17 @@ jobs:
           key: android-robot-strike-${{ steps.plan.outputs.fingerprint }}
           lookup-only: true
 
+      # Its build was started: android.yml has it from there (and android-desktop-watch.yml runs its failed jobs once
+      # more). The same inputs would make the same build again (0.2.74 was built four times, an hour each, before its
+      # failure was looked at).
+      - name: Was a build with the same inputs already started?
+        id: built
+        if: steps.plan.outputs.go == 'true' && inputs.force != true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/robot-built
+          key: android-robot-built-${{ steps.plan.outputs.fingerprint }}
+
       - name: Go, or stop as the last run with these inputs did
         id: decide
         if: steps.plan.outputs.go == 'true'
@@ -155,8 +166,21 @@ jobs:
           HIT: ${{ steps.memory.outputs.cache-hit }}
           FINGERPRINT: ${{ steps.plan.outputs.fingerprint }}
           MEMORY: ${{ runner.temp }}/robot-memory/failed.md
+          BUILT: ${{ steps.built.outputs.cache-hit }}
+          BUILT_NOTE: ${{ runner.temp }}/robot-built/built.md
         run: |
-          if [ "$HIT" = true ]; then
+          if [ "$BUILT" = true ]; then
+            {
+              echo "## Nothing changed since this version's build was started: not built again"
+              echo
+              cat "$BUILT_NOTE" 2>/dev/null || true
+              echo
+              echo "A push to main, the queue branch or EmissaryRecomp makes the next run build again; or Run workflow with"
+              echo "**force**."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::inputs $FINGERPRINT were already built: $(head -1 "$BUILT_NOTE" 2>/dev/null)"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$HIT" = true ]; then
             {
               echo "## Nothing changed since the last failed run: not run again"
               echo
@@ -310,6 +334,21 @@ jobs:
             fi
           } >> "$REPORT"
 
+      - name: Remember that its build was started
+        if: steps.push.outcome == 'success'
+        env:
+          BUILT: ${{ runner.temp }}/robot-built
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: mkdir -p "$BUILT" && echo "- $DESKTOP's build was started by $RUN ($(date -u '+%Y-%m-%d %H:%M UTC'))" > "$BUILT/built.md"
+      - name: Save that its build was started
+        if: steps.push.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/robot-built
+          key: android-robot-built-${{ steps.plan.outputs.fingerprint }}
+
       # A run that didn't get to its build is remembered by its inputs' fingerprint, so the runs after it with the same
       # inputs stop at once (the memory step above). What fails the same way every time (a merge git can't make, the Android
       # files guard, a bundle that doesn't build) is remembered at once; anything else (a flaky test, the network) the second time.
@@ -391,6 +430,21 @@ jobs:
           ISSUE_TITLE: Left out of ${{ steps.plan.outputs.desktop }} (not in the Android app)
         run: |
           bash "$RUNNER_TEMP/robot/notify.sh" needs "$DESKTOP: edits to put back (iOS or server; Android is not held back)" "$REPORT" "$RUN"
+
+      # The Skins page's library did not build or failed its tests: phones get the release with that page off, and a person
+      # puts it right for the next one.
+      - name: Tell a person the Skins page is off
+        if: always() && steps.push.outcome == 'success' && steps.types.outputs.skins_ok == 'false'
+        continue-on-error: true
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          REPORT: ${{ runner.temp }}/report.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}
+          ANDROID_ROBOT_NTFY: ${{ secrets.ANDROID_ROBOT_NTFY }}
+          ISSUE_TITLE: The Skins page is off in Android ${{ steps.plan.outputs.desktop }}
+        run: |
+          bash "$RUNNER_TEMP/robot/notify.sh" needs "Android $DESKTOP goes out with its Skins page off" "$REPORT" "$RUN"
 
       # Once per failure: the runs after this one with the same inputs stop before they get here (the memory step).
       # .github/auto-update/notify.sh: the webhook, ntfy and/or the issue, whichever are set.
