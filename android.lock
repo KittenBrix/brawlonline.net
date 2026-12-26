@@ -1,7 +1,7 @@
 {
-  "appVersion": "0.2.76",
+  "appVersion": "0.2.77",
   "emissary": {
     "repo": "KittenBrix/EmissaryRecomp",
-    "commit": "70684aa578811ce57617e563ab667eed285eba7c"
+    "commit": "a7b0975b1f0413aac74f155f962929a1eb60a9e2"
   }
 }
