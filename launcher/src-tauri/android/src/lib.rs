@@ -148,8 +148,12 @@ fn music(paths: &Paths) -> Arc<Music> {
 
 /// The Stages tab (app/src/stages_tab.rs).
 fn stages(paths: &Paths) -> Arc<Stages> {
-    let card = paths.card.clone();
-    Stages::new(StagesSetup { user_data: paths.user_data.clone(), card: Arc::new(move || card.clone()), website: paths.website.clone() })
+    let builds = paths.clone();
+    Stages::new(StagesSetup {
+        user_data: paths.user_data.clone(),
+        builds: Arc::new(move || vec![pplus(&builds)]),
+        website: paths.website.clone(),
+    })
 }
 
 pub struct Backend {
@@ -248,7 +252,7 @@ impl Backend {
             LOG.error(format!("The music was left out: {e}"));
             Default::default()
         });
-        hosted.extend(self.stages.card_files(&b.card, For::Online).unwrap_or_else(|e| {
+        hosted.extend(self.stages.card_files(b, For::Online).unwrap_or_else(|e| {
             LOG.error(format!("The stages were left out: {e}"));
             Vec::new()
         }));
