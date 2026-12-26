@@ -17,13 +17,18 @@ use ppo_ipc::{IpcError, Registry};
 use ppo_mod_pack::archive::{format_of, Format, Limits};
 use serde::Deserialize;
 use serde_json::json;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 const LOG: Scope = Scope::new("skins");
 /// The largest archive read for costumes. (Texture packs are larger, and are read from the file.)
 const MAX_IMPORT: u64 = 64 * 1024 * 1024;
 const TOO_LARGE: &str = "The file is too large.";
+/// How long a file or folder may give nothing before it is not imported: a hard disk that slept is up by then.
+const QUIET: Duration = Duration::from_secs(20);
+const NO_ANSWER: &str = "This file can't be read. Copy it to another folder and try again.";
 
 /// The player's songs, ppo-music's (that crate is built on this one). What is brought in is added to them.
 pub trait Songs: Send + Sync {
@@ -63,12 +68,12 @@ const NO_SONG: &str = "No song found.";
 const NO_STAGE: &str = "No stage found.";
 
 /// The player's stage skins, ppo-stages' (that crate is built on this one). What is brought in is added to them: those
-/// added, as the page has them (`StageSkin`).
+/// added, as the page has them (`StageSkin`). `build`: the game picked on the page, whose stages they are checked by.
 pub trait Stages: Send + Sync {
     /// The stages of a file, an archive or a folder.
-    fn import(&self, path: &Path) -> Result<Vec<serde_json::Value>, String>;
+    fn import(&self, build: &str, path: &Path) -> Result<Vec<serde_json::Value>, String>;
     /// Those of a downloaded file, of the mod `name`.
-    fn add(&self, file: &str, bytes: &[u8], name: &str, author: Option<String>, source: SkinSource) -> Result<Vec<serde_json::Value>, String>;
+    fn add(&self, build: &str, file: &str, bytes: &[u8], name: &str, author: Option<String>, source: SkinSource) -> Result<Vec<serde_json::Value>, String>;
 }
 
 /// The tab of the page that something is brought in from: what has more than one of these in it is brought in for that.
@@ -170,6 +175,56 @@ fn costumes_of(path: &Path) -> Result<Vec<ArchiveFile>, String> {
     files_of(&name, std::fs::read(path).map_err(|e| e.to_string())?)
 }
 
+/// Reads `path` once, so that one in a place that doesn't answer (a network drive that is gone, a cloud folder that
+/// stopped) is an error and not an import without an end. What else is wrong with it, the import says.
+async fn answers(path: &Path) -> Result<(), IpcError> {
+    let at = path.to_owned();
+    let read = move |more: &dyn Fn()| {
+        if ppo_common::fs_stat::is_dir(&at) {
+            let _ = std::fs::read_dir(&at).map(|mut d| d.next());
+            return;
+        }
+        let Ok(file) = std::fs::File::open(&at) else { return };
+        let (mut file, mut part) = (file.take(MAX_IMPORT), vec![0; 1 << 20]);
+        while file.read(&mut part).is_ok_and(|n| n > 0) {
+            more();
+        }
+    };
+    if goes_on(QUIET, read).await {
+        return Ok(());
+    }
+    LOG.warn(format!("{} gave nothing for {} s", path.display(), QUIET.as_secs()));
+    Err(ipc_error(NO_ANSWER.into()))
+}
+
+/// Whether `work` ends, never `quiet` long without a call of what it is given. It is on a thread of its own, which is
+/// left behind when it doesn't: nothing can stop it, and the threads that the other calls need must not run out.
+async fn goes_on(quiet: Duration, work: impl FnOnce(&dyn Fn()) + Send + 'static) -> bool {
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    std::thread::spawn(move || {
+        work(&|| {
+            let _ = tell.send(());
+        });
+    });
+    loop {
+        match tokio::time::timeout(quiet, told.recv()).await {
+            Ok(Some(())) => {}
+            Ok(None) => return true,
+            Err(_) => return false,
+        }
+    }
+}
+
+/// `import` of `from`, named in the log once it has taken long: the file is read by then, so it is something here.
+async fn named_when_slow<T>(from: &Path, import: impl std::future::Future<Output = T>) -> T {
+    let mut import = std::pin::pin!(import);
+    if let Ok(done) = tokio::time::timeout(QUIET, &mut import).await {
+        return done;
+    }
+    LOG.warn(format!("The import of {} has taken {} s", from.display(), QUIET.as_secs()));
+    import.await
+}
+
 /// `paths` as they are imported: loose textures are one pack, everything else is its own.
 fn grouped(paths: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
     let (textures, others): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| texture_packs::is_texture_file(p));
@@ -224,9 +279,10 @@ impl Importer {
         if let Some(songs) = self.songs.clone().filter(|s| s.is_song(&name) && !ppo_common::fs_stat::is_dir(&at)) {
             return files(move || songs.import(&at)).await?.some();
         }
+        let of_build = build.to_owned();
         let others = move |i: &Importer, of: Tab| match of {
             Tab::Music => i.songs.as_ref().map_or_else(|| Err(NO_SONG.into()), |s| s.import(&at)?.found()),
-            _ => i.stages.as_ref().map_or_else(|| Err(NO_STAGE.into()), |s| Brought::stages(s.import(&at)?)),
+            _ => i.stages.as_ref().map_or_else(|| Err(NO_STAGE.into()), |s| Brought::stages(s.import(&of_build, &at)?)),
         };
         self.first_of(tab, self.paths(from, build), Arc::new(others)).await
     }
@@ -238,10 +294,10 @@ impl Importer {
         let crate::library_setup::Link { name, file, bytes, source, author, result: costumes } = self.shelf.add_link(url).await?;
         // (Costumes among them are in the library by now.)
         let tab = if costumes.as_ref().is_ok_and(|r| !r.added.is_empty()) { Tab::Skins } else { tab };
-        let (all, title) = (bytes.clone(), name.clone());
+        let (all, title, of_build) = (bytes.clone(), name.clone(), build.to_owned());
         let others = move |i: &Importer, of: Tab| match of {
             Tab::Music => i.songs.as_ref().map_or_else(|| Err(NO_SONG.into()), |s| s.add(&file, all.clone())?.found()),
-            _ => i.stages.as_ref().map_or_else(|| Err(NO_STAGE.into()), |s| Brought::stages(s.add(&file, &all, &title, author.clone(), source.clone())?)),
+            _ => i.stages.as_ref().map_or_else(|| Err(NO_STAGE.into()), |s| Brought::stages(s.add(&of_build, &file, &all, &title, author.clone(), source.clone())?)),
         };
         self.first_of(tab, self.link(name, bytes, costumes, build), Arc::new(others)).await
     }
@@ -358,7 +414,12 @@ pub fn setup(registry: &mut Registry, dolphin: Arc<dyn SkinsDolphin>, shelf: She
             let mut out = Brought::default();
             let mut failed = None;
             for from in grouped(paths.into_iter().map(PathBuf::from).collect()) {
-                match i.bring(from, &build, tab).await {
+                let at = from[0].clone();
+                let brought = match answers(&at).await {
+                    Ok(()) => named_when_slow(&at, i.bring(from, &build, tab)).await,
+                    Err(e) => Err(e),
+                };
+                match brought {
                     Ok(one) => {
                         out.result.added.extend(one.result.added);
                         out.result.refused.extend(one.result.refused);
@@ -429,11 +490,11 @@ mod tests {
     struct TestStages;
 
     impl Stages for TestStages {
-        fn import(&self, path: &Path) -> Result<Vec<Value>, String> {
+        fn import(&self, _build: &str, path: &Path) -> Result<Vec<Value>, String> {
             let names = std::fs::read_dir(path).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().into_owned());
             Ok(names.filter(|n| n.starts_with("STG")).map(Value::from).collect())
         }
-        fn add(&self, _: &str, _: &[u8], _: &str, _: Option<String>, _: SkinSource) -> Result<Vec<Value>, String> {
+        fn add(&self, _: &str, _: &str, _: &[u8], _: &str, _: Option<String>, _: SkinSource) -> Result<Vec<Value>, String> {
             Ok(Vec::new())
         }
     }
@@ -462,6 +523,24 @@ mod tests {
         fn link(&self, _: &str) -> BoxFuture<'static, Result<BroughtSongs, String>> {
             Box::pin(async { Ok(BroughtSongs::default()) })
         }
+    }
+
+    #[tokio::test]
+    async fn a_place_that_does_not_answer_is_given_up_on() {
+        let quiet = Duration::from_millis(500);
+        // Slow, but it goes on.
+        let slow = |more: &dyn Fn()| {
+            for _ in 0..15 {
+                std::thread::sleep(Duration::from_millis(50));
+                more();
+            }
+        };
+        assert!(goes_on(quiet, slow).await);
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        assert!(!goes_on(quiet, move |_| assert!(held.recv().is_err())).await);
+        drop(hold);
+        // A file that isn't there does answer.
+        assert!(answers(Path::new("no such folder/FitMario00.pac")).await.is_ok());
     }
 
     #[tokio::test]

@@ -12,7 +12,8 @@ other machine plays the base slot, and the game stays the same on both.
   the card, skins.json, the pictures file), so it needs no skin from outside. In an Unranked game the
   owner's machine shows the skin with its battle portrait and stock icons on its own port; the other
   machine's game has nothing of it.
-- test_own_skin_in_the_waiting_room_and_every_game: the skin in the waiting room, and as P2 in games 1 and 2.
+- test_own_skin_in_the_waiting_room_and_every_game: the skin in the waiting room, and as P2 in games 1 and 2; in an
+  extra slot, and in the place of the fighter's first costume with another one for the others to see.
 - test_skins_across_a_game_switch: a search that switches from Project+ to Cobalt in place; each build
   reads its own card, with its own skins.
 - test_the_card_stays_as_it_is_with_a_skin_on: the game's writes are kept beside the card.
@@ -65,7 +66,9 @@ pytestmark = [pytest.mark.dolphin, pytest.mark.gpu, pytest.mark.slow]
 LAUNCHER = ROOT / "launcher" / "src-tauri"
 TEST = "skin-online"
 FOX_KIND = 7          # gmCharacterKind (launcher fighters.rs)
+ROY_KIND = 0x32
 OWN_SLOT, BASE_SLOT = 3, 1   # the CSS slot with the skin, the stock slot it stands for
+REPLACED_SLOT = 0x80         # the marker's slot of a skin in a costume's place (play_files.rs REPLACED_SLOTS)
 # Another fighter's skin in the same slot number (each fighter's are counted on their own).
 MARIO_SKIN = {"kind": 0, "slot": OWN_SLOT, "baseSlot": BASE_SLOT, "online": True}
 OWN_MAP = [(0, OWN_SLOT, BASE_SLOT, True), (FOX_KIND, OWN_SLOT, BASE_SLOT, True)]
@@ -115,6 +118,32 @@ def own_skin_setup(skin: bytes, kind: int, folder: str, name: str, slot: int, ba
         p.write_text(json.dumps({"version": 1, "own": [*others, own]}), encoding="utf-8")
 
     return put
+
+
+def replaced_costume_setup(skin: bytes, kind: int, folder: str, name: str, costume: int, base: int,
+                           pictures: bytes) -> Callable[[Path], None]:
+    """[`own_skin_setup`] of a skin in the place of the costume `costume` (its CSS slot and its file's number), which
+    the others see as the costume of CSS slot `base`."""
+
+    def put(user_dir: Path) -> None:
+        at = f"/Project+/pf/fighter/{folder}/Fit{name}"
+        patch_sd.patch_image(Path(user_dir) / "Wii" / "sd.raw",
+                             [(skin, f"{at}{costume:02}.pac"), (skin, f"{at}${ppom.own_skin_hex(REPLACED_SLOT)}.pac")])
+        pp = Path(user_dir) / "skin-pictures.brres"
+        pp.write_bytes(pictures)
+        p = Path(user_dir) / "Online" / "skins.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        entry = {"kind": kind, "slot": REPLACED_SLOT, "costumes": [costume], "baseSlot": base, "ids": "abababababab",
+                 "pictures": str(pp)}
+        p.write_text(json.dumps({"version": 1, "own": [], "replaced": [entry]}), encoding="utf-8")
+
+    return put
+
+
+def _roy_setup(pictures: bytes | None = None) -> Callable[[Path], None]:
+    with open(patch_sd.TEMPLATE_SD, "rb") as f:
+        skin = fat32.Fat32(f).read_file("/Project+/pf/fighter/roy/FitRoy02.pac")
+    return own_skin_setup(skin, ROY_KIND, "roy", "Roy", OWN_SLOT, BASE_SLOT, pictures, (MARIO_SKIN,))
 
 
 def _fox_setup(pictures: bytes | None = None) -> Callable[[Path], None]:
@@ -265,15 +294,18 @@ def test_a_skin_in_a_costumes_place_in_a_direct_game(backend: OnlineBackend, dol
         g.c.mm_cancel()
 
 
+@pytest.mark.parametrize("fighter", ["fox", "roy"])
 def test_own_skin_and_its_pictures(backend: OnlineBackend, dolphin: Callable[..., DolphinInstance],
-                                   gpu_backend: str) -> None:
+                                   gpu_backend: str, fighter: str) -> None:
     """A locks in Fox's CSS slot 3, which their launcher gave a skin standing for stock slot 1. The
     lock-in carries costume 1; A's machine lends A's port the skin's marker tag, P+'s loader opens
     FitFox$E001E003.pac for it and the HUD shows the skin's pictures. B's machine shows costume 1 with
-    its stock pictures. The confirmed checksums agree."""
-    test = "skin-online-pictures"
+    its stock pictures. The confirmed checksums agree. Roy likewise: the picture in the portrait files of his
+    costumes is not named InfFace.<n> as Fox's is (bug report #1034)."""
+    test = "skin-online-pictures" if fighter == "fox" else f"skin-online-pictures-{fighter}"
+    kind, name, set_up = (FOX_KIND, "Fox", _fox_setup) if fighter == "fox" else (ROY_KIND, "Roy", _roy_setup)
     ua, ub = backend.create_user("skia", "SKIA"), backend.create_user("skib", "SKIB")
-    a = _boot(dolphin, "sk-a", backend, ua, gpu_backend, test, "gameplay", before_launch=_fox_setup(_pictures_bytes()))
+    a = _boot(dolphin, "sk-a", backend, ua, gpu_backend, test, "gameplay", before_launch=set_up(_pictures_bytes()))
     b = _boot(dolphin, "sk-b", backend, ub, gpu_backend, test, "gameplay")
     _both(a.to_main_menu, b.to_main_menu)
     _both(a.to_online_page, b.to_online_page)
@@ -282,7 +314,9 @@ def test_own_skin_and_its_pictures(backend: OnlineBackend, dolphin: Callable[...
         B.write_rules(g.c, stocks=1, minutes=2, items_off=True)
         ppom.allow_test_rules(g.c)
     sk = ppom.read_skins(a.c, ppom.find_block(a.c))
-    assert sk is not None and sk["map"] == OWN_MAP, sk
+    assert sk is not None and sk["map"] == [OWN_MAP[0], (kind, *OWN_MAP[1][1:])], sk
+    if fighter != "fox":
+        B.css_pick_character(a.c, 0, B.CSS_ID[fighter])
     pick_slot(a, OWN_SLOT)
     _search(a, 1)
     _search(b, 1)
@@ -296,7 +330,7 @@ def test_own_skin_and_its_pictures(backend: OnlineBackend, dolphin: Callable[...
     # A's port has the skin's marker tag on A's machine, nobody has one on B's.
     tags_a, tags_b = a.c.read_mem(TAG_COSTUME_TAG, 4), b.c.read_mem(TAG_COSTUME_TAG, 4)
     assert tags_a[aport] < 0x78 and tags_a[bport] >= 0x78, tags_a.hex()
-    assert tag_path(a).endswith(f"/fox/FitFox${ppom.own_skin_hex(OWN_SLOT)}.pac"), tag_path(a)
+    assert tag_path(a).endswith(f"/{fighter}/Fit{name}${ppom.own_skin_hex(OWN_SLOT)}.pac"), tag_path(a)
     assert all(t >= 0x78 for t in tags_b), tags_b.hex()
     _wait(lambda: skin_pics(a)["portraits"] >= 1, 30, "A's machine shows the skin's battle portrait")
     pa, pb = skin_pics(a), skin_pics(b)
@@ -372,20 +406,25 @@ def test_a_replay_shows_the_skin(backend: OnlineBackend, dolphin: Callable[..., 
     assert st["phase"] != "error" and st["desync_frame"] == -1 and st["frames_checked"] > 300, st
 
 
+@pytest.mark.parametrize("place", ["extra", "replaced"])
 def test_own_skin_in_the_waiting_room_and_every_game(backend: OnlineBackend, dolphin: Callable[..., DolphinInstance],
-                                                     gpu_backend: str) -> None:
+                                                     gpu_backend: str, place: str) -> None:
     """Bug reports #992 and #993 (2026-12-23): a Mario skin in an extra slot showed plain Mario in the waiting
     room, and as P2 from the set's second game on. The room was given the lock-in's costume, the stock one the
     slot stands in for. From game 2 on the game loads the last match's P2 into slot 1 as the CSS is left, in the
-    stock costume; the match kept that fighter, as only slot 0 was known to have one by then."""
-    test = "skin-online-room"
+    stock costume; the match kept that fighter, as only slot 0 was known to have one by then.
+    `replaced`: the skin has the place of Mario's first costume, and the others see him in his second."""
+    test = "skin-online-room" if place == "extra" else "skin-online-room-replaced"
     ua, ub = backend.create_user("skia", "SKIA"), backend.create_user("skib", "SKIB")
     with open(patch_sd.TEMPLATE_SD, "rb") as f:
         skin = fat32.Fat32(f).read_file("/Project+/pf/fighter/mario/FitMario05.pac")
-    marker = f"FitMario${ppom.own_skin_hex(OWN_SLOT)}.pac"
+    slot, set_up = OWN_SLOT, own_skin_setup(skin, 0, "mario", "Mario", OWN_SLOT, BASE_SLOT, _pictures_bytes())
+    if place == "replaced":
+        slot, set_up = 0, replaced_costume_setup(skin, 0, "mario", "Mario", 0, BASE_SLOT, _pictures_bytes())
+    marker = f"FitMario${ppom.own_skin_hex(slot if place == 'extra' else REPLACED_SLOT)}.pac"
     # Both have it: which of them is P2 is not the test's to choose.
     a, b = (_boot(dolphin, name, backend, u, gpu_backend, test, "gameplay",
-                  before_launch=own_skin_setup(skin, 0, "mario", "Mario", OWN_SLOT, BASE_SLOT, _pictures_bytes()))
+                  before_launch=set_up)
             for name, u in (("sk-a", ua), ("sk-b", ub)))
     _both(a.to_main_menu, b.to_main_menu)
     _both(a.to_online_page, b.to_online_page)
@@ -394,17 +433,22 @@ def test_own_skin_in_the_waiting_room_and_every_game(backend: OnlineBackend, dol
         B.write_rules(g.c, stocks=1, minutes=1, items_off=True)
         ppom.allow_test_rules(g.c)
         B.css_pick_character(g.c, 0, B.CSS_ID["mario"])
-        pick_slot(g, OWN_SLOT)
+        pick_slot(g, slot)
     _search(a, 1)
     a.shot("room")
-    # The room's fighter is the CSS's, in the extra slot: nothing is loaded over it.
+    # The room's fighter is the CSS's, in the skin's slot: nothing is loaded over it.
     room = [f for f in _files_read(a, "mario") if re.fullmatch(r"FitMario\d+\.pac", f)]
     sel = a.c.read_u32(a.c.read_u32(0x805A00E0) + 0x10)
-    assert a.c.read_mem(sel + 0xB8, 6)[5] == OWN_SLOT and len(room) == 1, room
+    assert a.c.read_mem(sel + 0xB8, 6)[5] == slot and len(room) == 1, room
     _search(b, 1)
     _peer_shown(a, ub)
     _peer_shown(b, ua)
     _wait(lambda: all(online_set.gstatus(g.c)["phase"] == "running" for g in (a, b)), 240, "game 1 running")
+    # What the others are told.
+    assert all(ppom.read_local(g.c, ppom.find_block(g.c))["lock"]["costume"] == BASE_SLOT for g in (a, b))
+    for g in (a, b):
+        _wait(lambda g=g: skin_pics(g)["portraits"] >= 1, 30, f"{g.name} shows the skin's portrait")
+        g.shot("match")
     rep = online_set.play_set([a, b], games=2, mode="unranked")
     assert all(g["checksums"]["mismatches"] == 0 for g in rep["games"]), rep["games"]
     for g in (a, b):

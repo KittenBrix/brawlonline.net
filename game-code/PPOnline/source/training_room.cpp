@@ -30,6 +30,7 @@
 #include "online.h"
 #include "online_menu.h"
 #include "ppom.h"
+#include "skins.h"
 #include "training_room.h"
 
 extern "C" {
@@ -546,11 +547,11 @@ namespace TrainingRoom {
         u8* rec = (u8*)selp + 0xB8;
         rec[0x00] = li.charKind;
         rec[0x01] = 0;                                   // human
-        // The colour. In a skin (Skins) its own extra slot, which the CSS's fighter already is and
+        // The colour. In a skin (Skins) its own CSS slot, which the CSS's fighter already is and
         // only this machine sees here: the lock-in has the stock slot it stands in for, so the
         // room showed that one and the skin looked as if it did not load (bug reports #992, #993).
-        const u8 own = PPOM::g_block.skins.ownSlot;
-        rec[0x05] = own && !(li.costume & PPOM::COSTUME_ALTS) ? own : li.costume & PPOM::COSTUME_COLOUR;
+        const int own = Skins::ownCssSlot();
+        rec[0x05] = own >= 0 && !(li.costume & PPOM::COSTUME_ALTS) ? (u8)own : li.costume & PPOM::COSTUME_COLOUR;
         // P+'s alt (hold Z / R on the search's START) from the lock-in, and none in the other
         // slots: P+ sets the costume from its alt words every frame, and the room's fighter (slot
         // 0) wore whatever alt the last online match had left on that slot (bug report #38).
@@ -810,8 +811,26 @@ namespace TrainingRoom {
         }
     }
 
+    // The room's HUD (0x800FC43C) asks for its five files (info_wifi_practice.brres, ...) with its
+    // "in the background" argument, 1, as the offset to read from (`mr r6,r30` before each request).
+    // The disc ignores it; the File Patch Code reads a file of the card from its second byte, one byte
+    // short: "Read Failed", then a crash on the HUD's missing models as the room opens. Brawl Minus's
+    // card has the first of them. The offset is 0.
+    static void readHudFilesWhole()
+    {
+        static const u32 AT[] = {0x800FC460, 0x800FC478, 0x800FC4AC, 0x800FC4B8, 0x800FC4CC};
+        static const u32 FROM_ARG = 0x7FC6F378 /* mr r6,r30 */, FROM_START = 0x38C00000 /* li r6,0 */;
+        for (int i = 0; i < 5; i++) {
+            if (*(volatile u32*)AT[i] != FROM_ARG) continue;
+            *(volatile u32*)AT[i] = FROM_START;
+            DCFlushRange((void*)AT[i], 4);
+            ICInvalidateRange((void*)AT[i], 4);
+        }
+    }
+
     void install(CoreApi* api)
     {
+        readHudFilesWhole();
         api->sySimpleHookRel(0x000371C4, reinterpret_cast<void*>(hookAfterSetup), 1 /* SORA_SCENE */);
         api->sySimpleHookRel(0x000371FC, reinterpret_cast<void*>(hookState7), 1);
         api->sySimpleHookRel(0x0023F73C, reinterpret_cast<void*>(hookStageModuleName), 27 /* SORA_MELEE */);
