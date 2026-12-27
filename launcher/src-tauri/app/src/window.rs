@@ -48,15 +48,21 @@ pub fn is_page(label: &str) -> bool {
 
 /// `scheme://host/` as this platform's webview addresses a scheme registered through Tauri.
 pub fn scheme_url(scheme: &str, host: &str) -> String {
-    if cfg!(any(windows, target_os = "android")) {
+    // (Android: https, as the page is a secure context only there and asks nothing of plain http.)
+    if cfg!(target_os = "android") {
+        format!("https://{scheme}.{host}/")
+    } else if cfg!(windows) {
         format!("http://{scheme}.{host}/")
     } else {
         format!("{scheme}://{host}/")
     }
 }
 
-/// The page `file` (in dist/renderer) as an app:// URL.
+/// The page `file` (in dist/renderer) as an app:// URL (Android's web view has no schemes of an app's own).
 pub fn app_scheme_url(file: &str) -> String {
+    #[cfg(target_os = "android")]
+    return format!("{}{file}", scheme_url(APP_SCHEME, APP_HOST));
+    #[cfg(not(target_os = "android"))]
     format!("{APP_SCHEME}://{APP_HOST}/{file}")
 }
 
@@ -91,7 +97,7 @@ fn initialization_script(app: &AppHandle, host: &Host) -> Result<String> {
     // macOS: the same line for WKWebView (mac/webview.rs).
     #[cfg(target_os = "macos")]
     let bridge = format!("{}{bridge}", crate::mac::webview::DROPPED_FILE_SHIM);
-    // iOS: the page laid out at the web view's width, scaled only by its zoom (mobile_zoom).
+    // iOS, Android: the page laid out at the web view's width, scaled only by its zoom (mobile/viewport.rs).
     #[cfg(mobile)]
     let bridge = format!("{}\n{bridge}", include_str!("mobile/viewport.js"));
     let platform = if cfg!(windows) {
@@ -279,6 +285,11 @@ fn create_main(app: &AppHandle, host: &Arc<Host>, settings: &crate::host::AppSet
                 }
             });
         });
+    // The addresses `scheme_url` gives.
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.use_https_scheme(true);
+    }
     // The menu bar of Windows and Linux belongs to the window (hidden until Alt); the macOS one is
     // the app's (main.rs).
     #[cfg(all(desktop, not(target_os = "macos")))]
@@ -299,7 +310,7 @@ fn create_main(app: &AppHandle, host: &Arc<Host>, settings: &crate::host::AppSet
     {
         builder = builder.with_environment(crate::webview_windows::environment(host, settings)?);
     }
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", mobile))))]
     if let Some(icon) = window_icon(host) {
         builder = builder.icon(icon)?;
     }
@@ -320,7 +331,7 @@ fn create_main(app: &AppHandle, host: &Arc<Host>, settings: &crate::host::AppSet
         // The page's `screenX`, `outerWidth`... (answered by the bridge) follow the window.
         WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
             tell_window_rect();
-            // iOS: the page fits the window again (mobile_zoom) as the system resizes it.
+            // iOS, Android: the page fits the window again (mobile/viewport.rs) as the system resizes it.
             #[cfg(mobile)]
             if matches!(event, WindowEvent::Resized(_)) {
                 apply_zoom();
@@ -367,7 +378,7 @@ fn create_main(app: &AppHandle, host: &Arc<Host>, settings: &crate::host::AppSet
 /// The window icon on Linux (assets/icon.png; Windows has the .ico's own
 /// sizes, set in webview_windows.rs; macOS uses the bundle's icon). None where the assets aren't
 /// next to the build.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+#[cfg(all(unix, not(any(target_os = "macos", mobile))))]
 pub fn window_icon(host: &Host) -> Option<tauri::image::Image<'static>> {
     let bytes = std::fs::read(host.env.assets_dir.join("icon.png")).ok()?;
     tauri::image::Image::from_bytes(&bytes).ok()
@@ -466,7 +477,7 @@ impl ZoomWindow for Dips<'_> {
     }
 
     fn set_bounds(&self, bounds: Rectangle) {
-        // iOS: the system sizes the app's window; the page fits it by its zoom instead.
+        // iOS, Android: the system sizes the app's window; the page fits it by its zoom instead.
         if cfg!(mobile) {
             return;
         }
@@ -482,7 +493,7 @@ impl ZoomWindow for Dips<'_> {
     }
 
     fn work_area(&self) -> Rectangle {
-        // iOS: no window is grown to the zoom (mobile_zoom fits the page to the web view and scales
+        // iOS, Android: no window is grown to the zoom (mobile/viewport.rs fits the page to the web view and scales
         // it from there), so every Interface zoom fits: the desktop's cap would hold an iPhone at 100 %.
         if cfg!(mobile) {
             return Rectangle { x: 0.0, y: 0.0, width: 1.0e6, height: 1.0e6 };
@@ -525,11 +536,11 @@ impl ZoomWindow for Dips<'_> {
     }
 
     fn set_zoom_factor(&self, factor: f64) {
-        // iOS: the page is laid out for the desktop's window, so it is scaled to fit the web view
-        // first (`mobile_zoom`), and Interface zoom scales it from there.
+        // iOS, Android: the page is laid out for the desktop's window, so it is scaled to fit the web view
+        // first (mobile/viewport.rs), and Interface zoom scales it from there.
         #[cfg(mobile)]
         {
-            mobile_zoom(&self.0, factor);
+            crate::mobile::viewport::zoom(&self.0, factor);
             return;
         }
         #[cfg(desktop)]
@@ -537,93 +548,6 @@ impl ZoomWindow for Dips<'_> {
             let _ = self.0.set_zoom(factor);
         }
     }
-}
-
-/// UIKit's UIEdgeInsets (a view's `safeAreaInsets`).
-#[cfg(mobile)]
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct EdgeInsets {
-    top: f64,
-    left: f64,
-    bottom: f64,
-    right: f64,
-}
-
-#[cfg(mobile)]
-// SAFETY: four CGFloats (f64 on every iOS device the app runs on), as UIKit declares it.
-unsafe impl objc2::Encode for EdgeInsets {
-    const ENCODING: objc2::Encoding =
-        objc2::Encoding::Struct("UIEdgeInsets", &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING]);
-}
-
-/// iOS: the page's scale, `factor` (Interface zoom) times its fit. As the Android app's viewport
-/// does (launcher/src/android/viewport.ts), the page is 720 CSS pixels tall at the web view's
-/// shape, and the desktop window's narrowest width (MIN_WINDOW, 980) when it is taller than wide.
-/// WKWebView's `pageZoom` shrinks a page without widening its layout, so the scale is the
-/// viewport's (mobile/viewport.js): `width` the web view's width over the scale, and that scale.
-/// The web view's own size: Tauri makes the window the builder's desktop size, so the window and
-/// the views down to the web view take the scene's size first. The page keeps its controls out of
-/// the screen's unsafe edges (an iPhone's rounded corners, its camera cutout, the home bar), where
-/// one in a corner, Settings say, was cut off by the curve and could not be tapped: viewport.js pads
-/// the page's body by the window's safe-area insets, so the body's own background (the theme's
-/// colour) fills them.
-/// On a phone the page is also 12.5 % bigger than its fit before Interface zoom: at the fit alone
-/// (720 CSS pixels in a phone's 390 or so points) its smallest controls were too small to tap.
-#[cfg(mobile)]
-fn mobile_zoom(window: &WebviewWindow, factor: f64) {
-    use objc2::msg_send;
-    use objc2::runtime::AnyObject;
-    use objc2_foundation::NSRect;
-    let page = window.clone();
-    let _ = window.with_webview(move |webview| {
-        let view = webview.inner() as *mut AnyObject;
-        if view.is_null() {
-            return;
-        }
-        // SAFETY: `inner` is the page's WKWebView, used on the main thread (with_webview's).
-        let (width, height, insets) = unsafe {
-            let ui_window: *mut AnyObject = msg_send![view, window];
-            let scene: *mut AnyObject = if ui_window.is_null() { std::ptr::null_mut() } else { msg_send![ui_window, windowScene] };
-            if !scene.is_null() {
-                let space: *mut AnyObject = msg_send![scene, coordinateSpace];
-                let frame: NSRect = msg_send![space, bounds];
-                let _: () = msg_send![ui_window, setFrame: frame];
-                // UIViewAutoresizingFlexibleWidth | FlexibleHeight.
-                let mut v = view;
-                while !v.is_null() && v != ui_window {
-                    let _: () = msg_send![v, setFrame: frame];
-                    let _: () = msg_send![v, setAutoresizingMask: 18usize];
-                    v = msg_send![v, superview];
-                }
-            }
-            let bounds: NSRect = msg_send![view, bounds];
-            // The window's, as it now is: a turn of the device resizes the window and comes back here.
-            let insets: EdgeInsets = if ui_window.is_null() {
-                EdgeInsets { top: 0.0, left: 0.0, bottom: 0.0, right: 0.0 }
-            } else {
-                msg_send![ui_window, safeAreaInsets]
-            };
-            (bounds.size.width, bounds.size.height, insets)
-        };
-        if width <= 0.0 || height <= 0.0 {
-            return;
-        }
-        // The page's fit is to the safe area, which its controls are kept in.
-        let (safe_w, safe_h) = ((width - insets.left - insets.right).max(1.0), (height - insets.top - insets.bottom).max(1.0));
-        let fit = if height > width { safe_w / crate::interface_zoom::MIN_WINDOW.width } else { safe_h / 720.0 };
-        // A phone (its short side under 500 points; an iPad mini's is 744): a little bigger.
-        let phone = if width.min(height) < 500.0 { 1.125 } else { 1.0 };
-        let scale = factor * fit * phone;
-        let _ = page.eval(format!(
-            "window.__ppoViewport && window.__ppoViewport({:.2}, {scale:.4}, [{:.2}, {:.2}, {:.2}, {:.2}])",
-            width / scale,
-            insets.top / scale,
-            insets.right / scale,
-            insets.bottom / scale,
-            insets.left / scale,
-        ));
-    });
 }
 
 /// Runs `change` on the main thread with the main window's zoom. A level it returns is stored as

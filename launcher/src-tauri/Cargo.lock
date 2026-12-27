@@ -488,6 +488,7 @@ dependencies = [
  "http",
  "image",
  "interprocess",
+ "jni 0.22.4",
  "libc",
  "log",
  "md-5",
@@ -510,6 +511,9 @@ dependencies = [
  "ppo-dolphin-install",
  "ppo-dolphin-mods",
  "ppo-emissary",
+ "ppo-engine-abi",
+ "ppo-engine-seam",
+ "ppo-engines",
  "ppo-game-assets",
  "ppo-http",
  "ppo-ipc",
@@ -524,6 +528,7 @@ dependencies = [
  "ppo-spectate",
  "ppo-stages",
  "rfd",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "snap",
@@ -4037,6 +4042,46 @@ dependencies = [
  "tokio",
  "url",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ppo-engine-abi"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
+]
+
+[[package]]
+name = "ppo-engine-seam"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "futures",
+ "memchr",
+ "ppo-common",
+ "ppo-dolphin",
+ "ppo-dolphin-install",
+ "ppo-emissary",
+ "ppo-engines",
+ "ppo-http",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "ppo-engines"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
 ]
 
 [[package]]

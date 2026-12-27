@@ -1,5 +1,5 @@
-// iOS: the page's scale is its viewport's: laid out `width` CSS pixels wide, at `scale`
-// (window.rs mobile_zoom, with Interface zoom). WKWebView's pageZoom would shrink the page
+// iOS and Android: the page's scale is its viewport's: laid out `width` CSS pixels wide, at `scale`
+// (viewport.rs, with Interface zoom). WKWebView's pageZoom would shrink the page
 // without widening its layout. `insets`: the screen's safe-area insets in CSS pixels (top, right,
 // bottom, left): the body is padded by them, so no control sits under an iPhone's rounded corners or
 // camera cutout, and the body's own background (the theme's colour) fills them.

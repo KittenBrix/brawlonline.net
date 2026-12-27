@@ -37,9 +37,9 @@ impl Sink for AppLog {
 pub fn error_box(title: &str, content: &str) {
     #[cfg(windows)]
     windows_error_box(title, content);
-    #[cfg(target_os = "ios")]
-    log::error!("{title}: {content}");
-    #[cfg(not(any(windows, target_os = "ios")))]
+    #[cfg(mobile)]
+    crate::mobile::report_error(title, content);
+    #[cfg(not(any(windows, mobile)))]
     {
         rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(title).set_description(content).set_buttons(rfd::MessageButtons::Ok).show();
     }
