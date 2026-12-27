@@ -27,9 +27,9 @@ export const handleDolphinExitCode = (exitCode: number | null): string | undefin
   if (isAndroid) {
     if (exitCode === ANDROID_GAME_CRASHED) return Messages.androidGameCrashed();
     if (exitCode === ANDROID_GAME_NOT_RESPONDING) return Messages.androidGameNotResponding();
-    if (exitCode === EMISSARY_GRAPHICS_DEVICE_LOST) return Messages.emissaryGraphicsDeviceLost();
-    if (exitCode === EMISSARY_NO_GRAPHICS_API) return Messages.emissaryNoGraphicsApi("Vulkan");
-    return undefined;
+    return [EMISSARY_GRAPHICS_DEVICE_LOST, EMISSARY_NO_GRAPHICS_API].includes(exitCode)
+      ? handleLinuxExitCode(exitCode)
+      : undefined;
   }
 
   if (isWindows) {

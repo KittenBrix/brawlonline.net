@@ -20,7 +20,19 @@ const { updateDolphin, showInfo, showError, checkAppUpdate, checkForAppUpdates }
 });
 
 // (Upstream's module brings in the whole page.)
-vi.mock("@/app/shell/sidebar", () => ({ Tools: () => null, LogoButton: () => null, Sidebar: () => null }));
+vi.mock("@/app/shell/sidebar", () => {
+  const none = () => null;
+  return {
+    LogoButton: none,
+    NavLink: none,
+    PlayDialogs: none,
+    SetupStatus: none,
+    Sidebar: none,
+    Tools: none,
+    TournamentsLink: none,
+    useNavIndicator: none,
+  };
+});
 vi.mock("@/app/header/user_menu/user_menu", () => ({ UserMenu: () => null }));
 vi.mock("@/app/shell/queue_box", () => ({ QueueBox: () => null }));
 vi.mock("@/components/social/notifications_menu", () => ({ NotificationsBell: () => null }));
