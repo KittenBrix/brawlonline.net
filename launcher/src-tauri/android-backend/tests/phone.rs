@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 struct App {
     asked: Mutex<Vec<(String, Value)>>,
     events: Mutex<Vec<(String, Value)>>,
+    /// Its answer to `emissary`.
+    emissary: Mutex<Value>,
 }
 
 impl Phone for App {
@@ -25,7 +27,7 @@ impl Phone for App {
     }
     fn ask(&self, what: &str, with: Value) -> Result<Value, String> {
         self.asked.lock().unwrap().push((what.into(), with));
-        Ok(Value::Null)
+        Ok(if what == "emissary" { self.emissary.lock().unwrap().clone() } else { Value::Null })
     }
 }
 
@@ -140,6 +142,100 @@ fn the_desktops_backend_on_a_phone() {
     assert!(comm.to_string().contains(replay.to_str().unwrap()), "{comm}");
     backend.game_ended(playback["run"].as_u64().unwrap(), 0);
 
+    // The one Dolphin.ini of a phone. Normal is played as Smooth, and a replay has its own input display.
+    let online = |key: &str| {
+        let text = std::fs::read_to_string(data.join("User/Config/Dolphin.ini")).unwrap();
+        let online = text.split("[Online]").nth(1).unwrap().split("\n[").next().unwrap().to_owned();
+        online.lines().find_map(|line| line.strip_prefix(key)?.trim_start().strip_prefix('=').map(|v| v.trim().to_owned()))
+    };
+    let set = |key: &str, value: Value| call("updateSettings", json!({ "updates": [{ "key": key, "value": value }] })).unwrap();
+    let end = |start: &Value| {
+        backend.game_ended(start["run"].as_u64().unwrap(), 0);
+        app.wait_for("the end", |channel, event| channel == "dolphin_dolphinEvent" && event["type"] == "CLOSED");
+        app.events.lock().unwrap().clear();
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    app.events.lock().unwrap().clear();
+    set("inputDelay", json!(0));
+    set("inputDisplay", json!({ "enabled": false, "replays": true, "x": 1, "y": 2, "width": 3 }));
+    set("playProjectPlusWith", json!("emissary"));
+    let start = |name: &str, payload: Value| {
+        let answer = call(name, payload).unwrap();
+        let [start] = &app.starts()[..] else { panic!("one game: {answer}") };
+        (answer, start.clone())
+    };
+    let play = json!({ "bootGame": true });
+
+    // EmissaryRecomp picked, and the app does not have it: Dolphin, and the player is told why.
+    let (answer, dolphin) = start("launchNetplayDolphin", play.clone());
+    assert_eq!((&dolphin["game"], dolphin.get("emissary")), (&json!("dolphin"), None));
+    assert_eq!(answer["emissaryFallback"]["status"], "notInstalled", "{answer}");
+    assert_eq!((online("InputDelay").as_deref(), online("InputDisplay").as_deref()), (Some("-2"), Some("False")));
+    end(&dolphin);
+
+    // It has: the same start in EmissaryRecomp, and no word of Dolphin.
+    *app.emissary.lock().unwrap() = json!({ "installed": true, "mods": true });
+    let (answer, recomp) = start("launchNetplayDolphin", play.clone());
+    assert_eq!((&recomp["game"], &recomp["emissary"]), (&json!("emissary"), &json!({})));
+    assert_eq!(answer, json!({ "status": "started" }));
+    assert_eq!(recomp["config"]["Dolphin.General.WiiSDCardPath"], json!(card));
+    end(&recomp);
+
+    // A picture that is a frame late takes a frame off Match Offline.
+    set("inputDelay", json!(-4));
+    let (_, plain) = start("launchNetplayDolphin", play.clone());
+    let without = online("InputDelay").unwrap();
+    end(&plain);
+    write(data.join("Config.toml"), "[video]\nframe_interpolation_fps = 120\nframe_interpolation_mode = \"interpolate\"\n");
+    let (_, late) = start("launchNetplayDolphin", play.clone());
+    assert_eq!((without.as_str(), online("InputDelay").as_deref()), ("2", Some("1")));
+    end(&late);
+
+    // A replay there too; then a game has the player's own settings again, all of them.
+    let settings = || {
+        let text = std::fs::read_to_string(data.join("User/Config/Dolphin.ini")).unwrap();
+        let mut lines: Vec<String> = text.split("[Online]").nth(1).unwrap().split("\n[").next().unwrap().lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let before = settings();
+    let (_, watched) = start("viewSlpReplay", json!({ "files": [{ "path": replay }] }));
+    assert_eq!((&watched["game"], &watched["emissary"]), (&json!("emissary"), &json!({})));
+    assert_eq!((online("InputDisplay").as_deref(), online("RankedOpponent").as_deref()), (Some("True"), Some("Full")));
+    end(&watched);
+    let (_, after) = start("launchNetplayDolphin", play.clone());
+    assert_eq!(settings(), before);
+    end(&after);
+
+    // A video: Dolphin's, whatever plays Project+, at the size asked for. The finished file goes to the phone's Movies.
+    let clip = json!({ "path": replay, "startFrame": 0, "endFrame": 60 });
+    let request = json!({ "request": { "items": [clip], "names": ["One"], "music": true, "combo": false } });
+    let queued = call("renderHighlights", request).unwrap();
+    assert_eq!(queued["status"], "queued", "{queued}");
+    let began = Instant::now();
+    let render = loop {
+        if let Some(start) = app.starts().pop() {
+            break start;
+        }
+        assert!(began.elapsed() < Duration::from_secs(20), "no render: {}", call("getRenderJobs", Value::Null).unwrap());
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!((&render["game"], &render["rest"]), (&json!("dolphin"), &json!(["-b", "--render"])));
+    let comm = render["comm"].as_str().unwrap();
+    let asked: Value = serde_json::from_slice(&std::fs::read(comm).unwrap()).unwrap();
+    assert_eq!(asked["mode"], "render", "{asked}");
+    app.asked.lock().unwrap().clear();
+    write(PathBuf::from(asked["output"].as_str().unwrap()), "a video");
+    write(PathBuf::from(format!("{comm}.status.json")), json!({ "commandId": asked["commandId"], "state": "ended" }).to_string());
+    app.wait_for("the video", |_, event| event["type"] == "RENDER_PROGRESS" && event["job"]["state"] == "done" && event["job"]["output"].is_null());
+    let asks = std::mem::take(&mut *app.asked.lock().unwrap());
+    let kept: Vec<_> = asks.iter().filter(|(what, _)| what == "saveVideo").map(|(_, with)| with).collect();
+    assert_eq!(kept, [&json!({ "path": asked["output"], "name": "One" })]);
+    end(&render);
+    let (_, after) = start("launchNetplayDolphin", play.clone());
+    assert_eq!(settings(), before);
+    end(&after);
+
     // A setting is kept in the desktop's file; the old backend's files are as it left them.
     call("updateSettings", json!({ "updates": [{ "key": "inputDelay", "value": 2 }] })).unwrap();
     backend.save();
@@ -156,6 +252,9 @@ fn the_desktops_backend_on_a_phone() {
     assert_eq!((&now["settings"]["matchMobile"], now.get("matchMobile")), (&json!(false), None));
     let told: Value = serde_json::from_slice(&std::fs::read(data.join("User/Online/matchmaking-settings.json")).unwrap()).unwrap();
     assert_eq!(told, json!({ "version": 1, "matchMobile": false }));
+    let (_, unmatched) = start("launchNetplayDolphin", play);
+    assert_eq!(online("MatchMobile").as_deref(), Some("False"));
+    end(&unmatched);
 
     // The pages' calls. A new one of the desktop's that is only for the app around the backend fails here by name.
     let calls = page_calls(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src"));

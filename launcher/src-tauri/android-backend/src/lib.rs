@@ -4,6 +4,7 @@
 //! - `desktop.rs` (written by sync.py): the desktop's files taken in.
 //! - `host.rs`: what those ask of the app around them.
 //! - `engine.rs`: how a game starts and ends.
+//! - `phone_play.rs`: a phone's own part in a start: its settings, and EmissaryRecomp.
 //! - `profile.rs`: a phone's first start with it.
 //! - `jni_api.rs`: the Java side.
 
@@ -12,6 +13,7 @@ pub mod engine;
 pub mod host;
 mod jni_api;
 pub mod own_settings;
+pub mod phone_play;
 pub mod profile;
 
 use host::services::{Device, HostServices};
@@ -120,6 +122,9 @@ impl Backend {
         let to_pages = ppo_ipc::Events::new(events.clone());
         let modules = install_modules::install(&mut registry, to_pages, &services, prepared.flags, install_modules::Start::First);
         let modules = Arc::new(modules.map_err(|e| e.to_string())?);
+        let nothing = phone_play::none_installed(folders.launcher.join("engine/emissary-recomp"));
+        modules.dolphin.set_emissary(Arc::new(move || nothing.clone()));
+        engine.set_play(phone_play::PhonePlay::new(phone.clone(), modules.settings.clone(), folders.data.clone()));
         let host = Arc::new(Host { shutdown: shutdown::Shutdown::new(), phone });
         events.set_host(&host);
         install_modules::add_quit_steps(&host, &modules);
@@ -155,7 +160,11 @@ impl Backend {
             payload
         };
         let answer = self.registry.invoke(name, payload)?;
-        Some(self.runtime.block_on(answer).map_err(|e| e.message))
+        let answer = self.runtime.block_on(answer).map_err(|e| e.message);
+        Some(answer.map(|answer| match self.engine.play() {
+            Some(play) => play.told(answer),
+            None => answer,
+        }))
     }
 
     /// The game that `startGame` named `run` ended.

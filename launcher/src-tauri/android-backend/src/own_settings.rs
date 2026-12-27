@@ -40,7 +40,7 @@ pub fn told(channel: &str, mut payload: Value) -> Value {
 }
 
 /// "Match with mobile players" changed in `payload`: the file a running game takes it from for its next search (core's
-/// Rooms.cpp PollMatchmakingSettings). A game that starts later has it from the app.
+/// Rooms.cpp PollMatchmakingSettings). A game that starts later has it from phone_play.rs.
 pub fn tell_game(payload: &Value, online: &Path) -> std::io::Result<()> {
     let changed = payload["updates"].as_array().into_iter().flatten().rfind(|update| update["key"] == "matchMobile");
     let Some(on) = changed.and_then(|update| update["value"].as_bool()) else { return Ok(()) };

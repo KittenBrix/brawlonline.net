@@ -9,7 +9,7 @@ export const PhoneMessages = {
   settings: () => "Settings",
   desktopBackend: () => "Desktop's Backend (Test)",
   desktopBackendDescription: () =>
-    "Runs the launcher on the desktop version's own code, so new desktop features work here sooner. Your login, replays and games stay when you turn it on or off. EmissaryRecomp and saving videos don't work with it yet. The app restarts.",
+    "Runs the launcher on the desktop version's own code, so new desktop features work here sooner. Your login, replays and games stay when you turn it on or off. It is still being tested. The app restarts.",
   openLatestIosRelease: () => "Open the latest iOS release",
   openingLatestIosRelease: () => "Opening the latest iOS release...",
 };

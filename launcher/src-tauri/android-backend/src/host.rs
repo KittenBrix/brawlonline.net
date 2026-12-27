@@ -11,7 +11,8 @@ pub mod process;
 pub mod ready;
 pub mod services;
 
-use serde_json::Value;
+use ppo_dolphin::ipc::DOLPHIN_EVENT;
+use serde_json::{json, Value};
 use std::sync::Arc;
 
 /// The app around the library (net.brawlonline.emissary.BackendNative), called from threads of the library's.
@@ -49,6 +50,23 @@ pub struct Host {
 
 impl Host {
     pub fn deliver(&self, channel: &str, args: &[Value]) {
-        self.phone.event(channel, crate::own_settings::told(channel, args.first().cloned().unwrap_or(Value::Null)));
+        let payload = args.first().cloned().unwrap_or(Value::Null);
+        if channel == DOLPHIN_EVENT && payload["type"] == "RENDER_PROGRESS" && payload["job"]["state"] == "done" && payload["job"]["output"].is_string() {
+            return self.keep_video(payload);
+        }
+        self.phone.event(channel, crate::own_settings::told(channel, payload));
+    }
+
+    /// A finished video goes where a phone's videos are; then the pages hear it is done, with no file of ours to show.
+    fn keep_video(&self, mut payload: Value) {
+        let phone = self.phone.clone();
+        std::thread::spawn(move || {
+            let job = &payload["job"];
+            match phone.ask("saveVideo", json!({ "path": job["output"], "name": job["name"] })) {
+                Ok(_) => payload["job"]["output"] = Value::Null,
+                Err(e) => ppo_core::Scope::new("android").warn(format!("the video stays in the app's files: {e}")),
+            }
+            phone.event(DOLPHIN_EVENT, payload);
+        });
     }
 }

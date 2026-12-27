@@ -51,3 +51,32 @@ fn the_settings_are_copied_once_and_a_file_that_cant_be_read_is_never_replaced()
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "the player's");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// EmissaryRecomp gets a mod's codes by its folder on the card, which the desktop's start does not say.
+#[tokio::test]
+async fn a_mods_folder_is_read_from_its_card() {
+    use brawlbackend::phone_play::{mod_on, ModPlay};
+    use ppo_brawl_assets::fat32_writer::Fat32Volume;
+    use ppo_brawl_assets::testing::fat_image::{make_empty_fat32_image, EmptyFat32};
+    use ppo_dolphin_mods::plus_family::{card_key_sync, plus_family_builds};
+
+    let dir = std::env::temp_dir().join(format!("brawlbackend-mod-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (card, boot) = (dir.join("sd.raw"), dir.join("boot.dol"));
+    std::fs::write(&boot, "boot").unwrap();
+    make_empty_fat32_image(&card, EmptyFat32::default()).unwrap();
+    let mut volume = Fat32Volume::open_with(&card, true).unwrap();
+    volume.write_file("/Mod+/NETPLAY.GCT", b"codes").unwrap();
+    volume.close().unwrap();
+    let (card, boot) = (card.to_str().unwrap(), boot.to_str().unwrap());
+
+    assert_eq!(mod_on(plus_family_builds(), card, boot).await, None, "a mod nobody knows");
+    let mut build = plus_family_builds()[0].clone();
+    let code = card_key_sync(card, "Mod+", boot).unwrap().split_once(':').unwrap().1.to_owned();
+    (build.name, build.folder, build.codes) = ("Mod".into(), "Mod+".into(), vec![code]);
+    for own_launcher in [None, Some(true)] {
+        build.own_launcher = own_launcher;
+        assert_eq!(mod_on(&[build.clone()], card, boot).await, Some(ModPlay { folder: "Mod+".into(), name: "Mod".into() }));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

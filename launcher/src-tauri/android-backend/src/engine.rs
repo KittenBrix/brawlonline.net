@@ -7,12 +7,13 @@
 //! so the app can refuse or pass on what a newer desktop asks for instead of playing without it.
 
 use crate::host::Phone;
+use crate::phone_play::{EmissaryPlay, PhonePlay};
 use ppo_dolphin::in_app::{InAppEngine, OnExit};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// EmissaryRecomp's program in a version's folder: Linux's, the platform the desktop's code takes a phone for.
 pub const EMISSARY_PROGRAM: &str = "WiiCompiled";
@@ -62,12 +63,15 @@ pub struct GameStart {
     pub env: BTreeMap<String, String>,
     /// Arguments none of the above.
     pub rest: Vec<String>,
+    /// EmissaryRecomp plays it (phone_play.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emissary: Option<EmissaryPlay>,
 }
 
 impl GameStart {
     pub fn new(run: u64, game: Game, env: &[(String, String)], args: &[String]) -> GameStart {
         let env = env.iter().cloned().collect();
-        let mut start = GameStart { run, game, user: None, boot: None, comm: None, room: None, config: BTreeMap::new(), env, rest: vec![] };
+        let mut start = GameStart { run, game, user: None, boot: None, comm: None, room: None, config: BTreeMap::new(), env, rest: vec![], emissary: None };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             let to = match arg.as_str() {
@@ -106,6 +110,8 @@ struct Running {
 pub struct Engine {
     phone: Arc<dyn Phone>,
     dolphin: PathBuf,
+    /// Set once the backend is up: no game starts before.
+    play: OnceLock<PhonePlay>,
     running: Mutex<Running>,
     runtime: tokio::runtime::Handle,
 }
@@ -113,7 +119,15 @@ pub struct Engine {
 impl Engine {
     /// `dolphin`: the file the desktop's code takes for Dolphin's program.
     pub fn new(phone: Arc<dyn Phone>, dolphin: PathBuf, runtime: tokio::runtime::Handle) -> Arc<Engine> {
-        Arc::new(Engine { phone, dolphin, running: Mutex::default(), runtime })
+        Arc::new(Engine { phone, dolphin, play: OnceLock::new(), running: Mutex::default(), runtime })
+    }
+
+    pub fn set_play(&self, play: PhonePlay) {
+        let _ = self.play.set(play);
+    }
+
+    pub fn play(&self) -> Option<&PhonePlay> {
+        self.play.get()
     }
 
     fn game(&self, program: &str) -> Option<Game> {
@@ -142,7 +156,7 @@ impl Engine {
 }
 
 /// `ask` waits for the app: not on a worker that the rest of the backend needs meanwhile.
-fn wait_for<T>(ask: impl FnOnce() -> T) -> T {
+pub fn wait_for<T>(ask: impl FnOnce() -> T) -> T {
     match tokio::runtime::Handle::try_current() {
         Ok(now) if now.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(ask),
         _ => ask(),
@@ -165,8 +179,10 @@ impl InAppEngine for Engine {
             now.on_exit = Some(on_exit);
             now.run
         };
-        let start = serde_json::to_value(GameStart::new(run, game, env, args)).map_err(|e| e.to_string())?;
-        let started = wait_for(|| self.phone.ask("startGame", start));
+        let mut start = GameStart::new(run, game, env, args);
+        let ready = self.play.get().map_or(Ok(()), |play| play.prepare(&mut start));
+        let start = ready.and_then(|()| serde_json::to_value(start).map_err(|e| e.to_string()));
+        let started = start.and_then(|start| wait_for(|| self.phone.ask("startGame", start)));
         if let Err(why) = started {
             // It never ran: the start's error is the answer, not an exit.
             let mut now = self.running.lock().unwrap();

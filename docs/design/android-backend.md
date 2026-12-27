@@ -44,6 +44,7 @@ for `aarch64-linux-android`. The other 8 calls are the window's on the desktop t
 - `engine.rs`: the desktop starts a game as a program with arguments and variables. `ppo_dolphin::in_app` lets an app
   stand in for that program (iOS uses it). Ours turns the start into one JSON message for the app, and the game's end
   into the program's exit.
+- `phone_play.rs`: a phone's own part in a start: the settings the game reads, and whether EmissaryRecomp plays it.
 - `profile.rs`: the first start. The login file is the same file in the same format, so it is used as it is. The
   settings are the same JSON under another name: they are copied, with the phone's own defaults written out.
 - `jni_api.rs`: `start`, `invoke`, `gameEnded`, `save`.
@@ -58,7 +59,7 @@ that the backend is on (`android:paths`). `desktop_backend.ts` has which calls s
 them) and passes the others in the desktop's own form (`tauri/codec.ts`).
 
 **Our own settings** (`own_settings.rs`): the desktop's code files a setting it does not know beside "settings", where no
-page looks. "Match with mobile players" is one: it is put in its place, and the game has it from the app at each start.
+page looks. "Match with mobile players" is one: it is put in its place, and written for the game at each start.
 "Game SD Cards" is not shown with the backend on: the desktop keeps one card for each game too, with the same notes beside
 it (`<card>.online`).
 
@@ -92,8 +93,13 @@ Each part is tried on a phone before the next. Nothing is released without the o
 - There is no DolphinTool on a phone. What needs it (reading a disc image, a game's pictures) stays with the app.
 - A start of the backend writes the desktop's settings into `User/Config/Dolphin.ini` (`[Online]`), as the old one does.
 - The backend takes a phone for Linux, so what it says about the system (`getAppBootstrapSync`) stays the page's own.
-- EmissaryRecomp does not play with it yet: the backend gives the player's settings to its Dolphin alone. Play says so.
-- Saving a video (`--render`) is refused, and a bug report has no log of the phone's own.
+- Android's EmissaryRecomp is an add-on of the app's that the desktop's code can't see. That code starts "Dolphin" with
+  everything prepared, and `phone_play.rs` makes it EmissaryRecomp's when the player picked it: Project+, its mods whose
+  files are in one folder, and Project+'s replays. Replays of a mod, rooms and videos play in Dolphin.
+- A phone has one `User` folder for games and replays, so a replay's settings are put in it for that start and the next
+  start writes the player's again.
+- A video is made with Dolphin in front (there is no hidden one that has the phone's encoder), then moved to Movies.
+- A bug report has no log of the phone's own.
 - Normal input delay plays as Smooth, as before. Changed to Normal from the launcher during a game, it is Normal until the
   game ends.
 - What the player changes in Settings with it on is not carried back when it is turned off.

@@ -38,6 +38,8 @@ pub fn phone_defaults(folders: &Folders) -> Map<String, Value> {
         "modCardStorage": "inPlace",
         "backgroundAudio": false,
         "clipOnLrz": false,
+        // The app moves each video from here to the phone's Movies (host.rs).
+        "clipsFolder": folders.launcher.join("videos"),
         "disableHighlightDetection": true,
         "autoUpdateLauncher": false,
         "interfaceZoom": 200,
