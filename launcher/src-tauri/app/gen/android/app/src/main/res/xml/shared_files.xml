@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where a file that Links.kt shares may be: the app's own folder. Another app reads only the one it is given. -->
+<paths>
+    <files-path name="files" path="." />
+</paths>

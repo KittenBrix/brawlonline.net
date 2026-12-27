@@ -1,0 +1,6 @@
+<resources>
+    <!-- The window behind the page until it is there: the desktop window's own colour (app/src/window.rs). -->
+    <style name="Theme.BrawlOnline" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
+    </style>
+</resources>

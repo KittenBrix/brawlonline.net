@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The app's own updates (AppUpdate.kt). The player allows it in the system's settings, and each install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- A game (SdlEngineActivity.kt): a controller's rumble, and Wi-Fi that does not nap between packets. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- No backup: the profile holds sign-ins, whose keys do not leave the phone. -->
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/Theme.BrawlOnline">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:enableOnBackInvokedCallback="true"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- A game: a process and a task of its own (EngineActivity.kt). -->
+        <activity
+            android:name=".EngineActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection|touchscreen"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":game"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity="net.brawlonline.tauri.game"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+        <!-- The same for a client whose library is SDL's (SdlEngineActivity.kt). -->
+        <activity
+            android:name=".SdlEngineActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection|touchscreen"
+            android:enableOnBackInvokedCallback="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:preferMinimalPostProcessing="true"
+            android:process=":game"
+            android:screenOrientation="fullUser"
+            android:taskAffinity="net.brawlonline.tauri.game"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+        <service
+            android:name=".EngineService"
+            android:exported="false" />
+        <!-- Asks a client's library whether it reads a disc image (EngineProbe.kt): never in the launcher's process. -->
+        <service
+            android:name=".EngineProbeService"
+            android:exported="false"
+            android:process=":probe" />
+
+        <!-- The file that a share sheet gives to another app (Links.kt). The name is what wry's file input asks for too. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+    </application>
+</manifest>

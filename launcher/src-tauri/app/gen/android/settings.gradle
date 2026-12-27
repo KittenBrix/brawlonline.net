@@ -1,0 +1,6 @@
+// Written by the Rust build with the path of the `tauri` crate's own Android library.
+if (!file('tauri.settings.gradle').exists()) {
+    throw new GradleException('Run scripts/build-apk.sh once: the Rust build writes files this project needs.')
+}
+include ':app'
+apply from: 'tauri.settings.gradle'

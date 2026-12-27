@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "The launcher's own page as Android's web view addresses it (window.rs `scheme_url`): the same two commands as default.json",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "remote": { "urls": ["https://app.launcher", "https://app.launcher/*"] },
+  "permissions": ["allow-ipc-invoke", "allow-ipc-send"]
+}

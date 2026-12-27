@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "BrawlOnline",
+  "identifier": "net.brawlonline.tauri",
+  "bundle": {
+    "android": {
+      "minSdkVersion": 30
+    }
+  }
+}
