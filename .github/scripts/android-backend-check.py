@@ -41,11 +41,12 @@ def switch(on):
 if __name__ == "__main__":
     fine = switch(True)
     if fine:
-        for name in ("mods_getState", "getReplays", "discord_getState", "listNetplayNetworks", "getAppSettingsSync"):
+        for name in ("mods_getState", "getRenderJobs", "listNetplayNetworks", "getAppSettingsSync"):
             got = ask(f"window.__androidLauncher.callApp('{name}',{{}})")
             print(f"backend: {name}", json.dumps(got)[:300])
+            fine = "error" not in got and fine
         settings = ask("window.__androidLauncher.ipcRenderer.sendSync('getAppSettingsSync').settings.interfaceZoom")
         print("backend: the settings:", settings)
-        fine = isinstance(settings.get("ok"), (int, float))
+        fine = isinstance(settings.get("ok"), (int, float)) and fine
     fine = switch(False) and fine
     sys.exit(0 if fine else 1)
