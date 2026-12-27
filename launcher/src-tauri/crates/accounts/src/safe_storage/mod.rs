@@ -78,7 +78,7 @@ impl SafeStorage {
         #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = user_data;
-            Self::new(given::given().unwrap_or_else(|| Arc::new(linux::LinuxOsCrypt::for_app(app_name))))
+            Self::new(given::given_for(user_data).unwrap_or_else(|| Arc::new(linux::LinuxOsCrypt::for_app(app_name))))
         }
     }
 }
