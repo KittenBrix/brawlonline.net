@@ -10,9 +10,11 @@ it in (`.erb/configs/phone_layout.ts`). The desktop build never sees it.
 | App | Its page's config | Built by |
 | --- | --- | --- |
 | Android | `.erb/configs/webpack.config.android.ts` | `npm run build:android` |
-| iOS | `.erb/configs/webpack.config.renderer.ios.ts` | `src-tauri/app/gen/apple/scripts/build-page.sh` |
+| iOS and Tauri Android | `.erb/configs/webpack.config.renderer.ios.ts` (one page for both) | `src-tauri/app/gen/apple/scripts/build-page.sh` |
 
-The iOS app says it is `isAndroid` too (with `isIos`), so `usePhoneLayout` and the checks below hold in both.
+The Tauri apps say they are `isAndroid` too, plus `isTauriMobile` (iOS also `isIos`), so `usePhoneLayout` and the checks
+below hold in all three. Where the old Android app differs from the Tauri apps, test `isTauriMobile`; `isIos` is only for
+what iOS itself does differently.
 
 ## How it attaches
 
@@ -28,6 +30,7 @@ The iOS app says it is `isAndroid` too (with `isIos`), so `usePhoneLayout` and t
    upstream's as it is and add to it, or export another part in its place (`export *`, then its own on top):
    - `shared/sidebar.tsx`, `shared/players_rail.tsx`: the phone's columns, from upstream's parts;
    - `shared/settings_page.tsx`: the tabs, upright; `shared/settings_parts.tsx`: rows a phone hasn't, or has more of;
+   - `shared/dolphin_words.ts`: the words for a failed set-up in the Tauri apps, which have no Dolphin;
    - `shared/mods_view.tsx`, `shared/games_rail.tsx`: Add game, and the games list over the page. `shared/mods_popup.tsx`
      shows that list on the other pages: the Games page itself, unseen, whose `GamesRail` goes in the popup;
    - `shared/controller_layout.ts`: only for `app.tsx` (a swap's `within`);

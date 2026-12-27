@@ -12,7 +12,7 @@ import { pickFiles } from "./skins_parts";
 export * from "@/pages/skins/skins_page";
 
 // (iOS has this bundle too, and its page is upstream's.)
-const IOS = window.launcher?.bootstrap?.isIos === true;
+const IOS = window.launcher?.bootstrap?.isTauriMobile === true; // the Tauri apps (iOS, Tauri Android)
 
 /** A file input of the page (the Music tab's, in dialogs too) asks the app's picker: a web page's gives no paths. */
 export function pickForInput(event: MouseEvent) {

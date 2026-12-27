@@ -41,6 +41,14 @@ export const SHARED_SWAPS: PhoneSwap[] = [
     file: /\/renderer\/pages\/settings\/(addons_settings\/addons_settings|dolphin_settings\/dolphin_settings|game_settings\/input_display_setting|game_settings\/play_project_plus_with_setting|settings_kit)\.tsx$/,
     by: phone("shared/settings_parts.tsx"),
   },
+  {
+    file: /\/renderer\/(initialize_app|lib\/dolphin\/dolphin|lib\/dolphin\/handle_dolphin_exit_code)\.messages\.ts$/,
+    by: phone("shared/dolphin_words.ts"),
+  },
+  {
+    file: /\/renderer\/pages\/settings\/help_page\/support_box\/support_box\.messages\.ts$/,
+    by: phone("shared/support_box_messages.ts"),
+  },
 ];
 
 /** The Android app alone. */
@@ -146,7 +154,7 @@ export function withPhoneLayout(
   entry: string[],
 ): webpack.Configuration {
   const android = app === "android";
-  configuration.entry = [...entry, phone("shared/shared.css"), ...(android ? [phone("phone.css")] : [])];
+  configuration.entry = [...entry, phone("shared/shared.css"), phone("phone.css")];
   configuration.plugins = [
     ...(configuration.plugins ?? []),
     new PhoneSwaps(android ? [...SHARED_SWAPS, ...ANDROID_SWAPS] : SHARED_SWAPS),

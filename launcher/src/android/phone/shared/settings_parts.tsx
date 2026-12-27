@@ -12,6 +12,8 @@ import { InputDisplaySetting as UpstreamInputDisplaySetting } from "@/pages/sett
 import { PlayProjectPlusWithSetting as UpstreamPlayWith } from "@/pages/settings/game_settings/play_project_plus_with_setting";
 import * as kit from "@/pages/settings/settings_kit";
 
+import { GameClientSetting } from "./game_client_setting";
+
 // Everything else those modules export, as it is (a module's own export wins over a star export).
 /* eslint-disable import/export */
 export * from "@/pages/settings/addons_settings/addons_settings";
@@ -21,16 +23,16 @@ export * from "@/pages/settings/game_settings/play_project_plus_with_setting";
 export * from "@/pages/settings/settings_kit";
 
 const PHONE = window.launcher?.bootstrap?.isAndroid === true;
-/** iOS has no Dolphin (EmissaryRecomp is its game, Brawlback is a Dolphin): their settings are left out there. */
-const NO_DOLPHIN = window.launcher?.bootstrap?.isIos === true;
-/** A part without its place on iOS (it renders nothing), as it is elsewhere. */
-const unlessIos = <T,>(part: T): T => (NO_DOLPHIN ? ((() => null) as unknown as T) : part);
+/** The Tauri apps have no Dolphin (EmissaryRecomp is their game, Brawlback is a Dolphin): their settings are left out there. */
+const NO_DOLPHIN = window.launcher?.bootstrap?.isTauriMobile === true;
+/** A part without its place there (it renders nothing), as it is elsewhere. */
+const unlessNoDolphin = <T,>(part: T): T => (NO_DOLPHIN ? ((() => null) as unknown as T) : part);
 
-export const DolphinConfigureRow = unlessIos(dolphin.DolphinConfigureRow);
-export const PlaybackDolphinGroup = unlessIos(dolphin.PlaybackDolphinGroup);
-export const DolphinAdvancedGroup = unlessIos(dolphin.DolphinAdvancedGroup);
-export const PlayProjectPlusWithSetting = unlessIos(UpstreamPlayWith);
-export const BrawlbackGroup = unlessIos(UpstreamBrawlbackGroup);
+export const DolphinConfigureRow = unlessNoDolphin(dolphin.DolphinConfigureRow);
+export const PlaybackDolphinGroup = unlessNoDolphin(dolphin.PlaybackDolphinGroup);
+export const DolphinAdvancedGroup = unlessNoDolphin(dolphin.DolphinAdvancedGroup);
+export const PlayProjectPlusWithSetting = unlessNoDolphin(UpstreamPlayWith);
+export const BrawlbackGroup = unlessNoDolphin(UpstreamBrawlbackGroup);
 
 /** The last row of Settings > Game: this app's own settings go under it. */
 export const InputDisplaySetting = () => {
@@ -39,6 +41,8 @@ export const InputDisplaySetting = () => {
     <>
       <UpstreamInputDisplaySetting />
       {PHONE && <ForkGameSettingRows disabled={gameOpen} />}
+      {/* The Tauri apps' game clients and their versions (game_client_setting.tsx); the old Android app has Dolphin only. */}
+      {NO_DOLPHIN && <GameClientSetting />}
     </>
   );
 };

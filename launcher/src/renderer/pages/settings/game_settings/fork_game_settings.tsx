@@ -1,5 +1,5 @@
 // Settings > Game: the fork's own rows, at the end of upstream's Game group (game_settings.tsx renders this in one
-// line, so an upstream change to that file merges cleanly). "Game SD cards" on Android (not iOS); "Match with mobile
+// line, so an upstream change to that file merges cleanly). "Game SD cards" on the old Android app (not the Tauri apps); "Match with mobile
 // players" everywhere.
 import PhoneAndroidOutlinedIcon from "@mui/icons-material/PhoneAndroidOutlined";
 
@@ -13,7 +13,7 @@ export const ForkGameSettingRows = ({ disabled }: { disabled?: boolean }) => {
   const [matchMobile, setMatchMobile] = useMatchMobile();
   return (
     <>
-      {window.launcher?.bootstrap?.isAndroid && !window.launcher.bootstrap.isIos && (
+      {window.launcher?.bootstrap?.isAndroid && !window.launcher.bootstrap.isTauriMobile && (
         <ModCardStorageSetting disabled={disabled} />
       )}
       {/* Changes a running game's next search too (matchmaking-settings.json). */}

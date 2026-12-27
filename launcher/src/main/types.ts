@@ -53,6 +53,8 @@ export type AppBootstrap = {
   isAndroid?: boolean;
   /** The iOS app, which has the phone layout (isAndroid too) but not the Android app's own bridge. */
   isIos?: boolean;
+  /** The Tauri mobile apps (iOS and the Tauri Android app); the older Android app (src/android's shim) leaves it out. */
+  isTauriMobile?: boolean;
   /** The Android app's own version (0.2.49-3); the desktop leaves it out. */
   appVersion?: string;
   /** "x64" or "arm64" (Linux has a build of each). */

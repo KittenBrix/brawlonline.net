@@ -1,5 +1,5 @@
 /**
- * The iOS app's page (src-tauri/app/gen/apple/scripts/build-page.sh): the desktop's (webpack.config.renderer.prod.ts)
+ * The Tauri mobile apps' one page, iOS's and the Tauri Android app's (src-tauri/app/gen/apple/scripts/build-page.sh): the desktop's (webpack.config.renderer.prod.ts)
  * with the phone layout the Android app has too (phone_layout.ts).
  */
 import path from "path";
