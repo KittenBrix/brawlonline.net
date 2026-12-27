@@ -24,14 +24,22 @@ class MainActivity : TauriActivity() {
     LauncherStart.prepare(this) // super.onCreate starts the Rust side.
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    // Back: the page's history, else the home screen with the app alive, as a home screen does. Finishing the activity
-    // here ended in Rust's window-destroyed quit with the process still running (an abort in a destroyed mutex).
+    // Back follows what the page shows, not the web view's history (the router mixes push and replace, so the history is
+    // not the screens' order): the page (shared/back.ts) closes the top window or goes up a level and answers true; at
+    // the front menu it answers false and the app goes to the home screen, as a home screen does. Finishing the
+    // activity here ended in Rust's window-destroyed quit with the process still running (an abort in a destroyed mutex).
     onBackPressedDispatcher.addCallback(
       this,
       object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
           val page = launcherPage
-          if (page != null && page.canGoBack()) page.goBack() else moveTaskToBack(true)
+          if (page == null) {
+            moveTaskToBack(true)
+          } else {
+            page.evaluateJavascript("window.__ppoBack ? window.__ppoBack() : false") { handled ->
+              if (handled != "true") moveTaskToBack(true)
+            }
+          }
         }
       },
     )

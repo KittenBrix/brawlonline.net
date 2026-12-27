@@ -154,7 +154,7 @@ export function withPhoneLayout(
   entry: string[],
 ): webpack.Configuration {
   const android = app === "android";
-  configuration.entry = [...entry, phone("shared/shared.css"), phone("phone.css")];
+  configuration.entry = [...entry, phone("shared/back.ts"), phone("shared/shared.css"), phone("phone.css")];
   configuration.plugins = [
     ...(configuration.plugins ?? []),
     new PhoneSwaps(android ? [...SHARED_SWAPS, ...ANDROID_SWAPS] : SHARED_SWAPS),
