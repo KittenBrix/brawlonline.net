@@ -256,3 +256,13 @@ E1..E4 when the phone is on
 `.github/workflows/tauri-android.yml` is written, not pushed or run. Jobs: check (tag, version = android.lock's, versionCode), page (plugin and page), apk (Rust arm64, Gradle R8 release with `-PappBuild`, zipalign, apksigner with the current key from the `EMISSARY_KEYSTORE_*` and `EMISSARY_KEY_*` secrets, checks, SHA256SUMS), publish (prerelease by default). Left out: the emulator smoke test (needs C7's fake engine, which only a debug build has) and promotion (D3: a workflow that clears the prerelease flag, or edits the release, with `contents: write`). Checked with a YAML parse, `bash -n` of every step and a local align, sign and verify of an existing release APK with a throwaway key; `actionlint` could not be installed here.
 
 A5 note: `set_releases_managed_outside(on)` (emissary.rs) now takes effect at any time: it also drops the cached release (and its error), so a later `state()`/`latest()` neither shows stale release data after switching to managed, nor stays blind after switching back (the next call fetches again). Test: `releases_managed_outside_set_after_a_fetch_drops_the_cached_release_and_back`.
+
+## Tabled: tasks that need a game controller (owner, 2026-12-27)
+
+The owner has no controller on hand, so these wait until one is available. Code that is already written stays; only the device tests and follow-up work are tabled.
+
+- **F4 (Android controllers in launcher menus):** coded, committed, never tested with a pad. Test steps are in docs/mobile-parity.md (section 3h and the F4 row).
+- **iOS launcher menus with a controller:** the parity doc found that nothing starts the PADRead menu reader on iOS; the work (parity doc 3h) is tabled.
+- **iOS MENU button with a pad connected (F3):** test the touch layout only; the "pad connected: only MENU remains" check is tabled.
+- **Dragoon-only iPad test app:** it has no touch controls and needs a controller (tools/ios/test-app/README.md in the Dragoon fork), so the iPad run is tabled.
+- **Controller slot swaps / leaderboard-skins rows marked unknown in the parity doc** that need a pad.
