@@ -97,7 +97,7 @@ private func rememberFolder(_ url: URL) {
     writePickedFolders(all)
 }
 
-/// At the app's start (app/src/mobile/emissary.rs set_up_process): the folders picked in earlier runs
+/// At the app's start (app/src/mobile/ios/emissary.rs set_up_process): the folders picked in earlier runs
 /// reachable again. A bookmark that no longer resolves is dropped; a stale one is made again.
 @_cdecl("ppo_ios_restore_folder_access")
 public func ppoIosRestoreFolderAccess() {

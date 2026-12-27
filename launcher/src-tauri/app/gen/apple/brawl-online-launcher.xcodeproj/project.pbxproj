@@ -23,6 +23,7 @@
 		709426E325DC653695DE24E3 /* EmissaryGlue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C8CBDB1BBF9FF75799F593B /* EmissaryGlue.swift */; };
 		78331EA1B0658F7C9F74EBFC /* LauncherDriveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76BA133D15004B47EBC5732A /* LauncherDriveUITests.swift */; };
 		8824E98B1D8F5F04A59DED9A /* EmissaryBridgeSimulator.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */; };
+		6F88824C977ECF26F12BC663 /* EmissaryEngineAbi.c in Sources */ = {isa = PBXBuildFile; fileRef = 478CBCB71B3B3C9EE6674C44 /* EmissaryEngineAbi.c */; };
 		9549A98DA23B9D7F2948BD44 /* GameController.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 76F351501F2F29CD83343E75 /* GameController.framework */; };
 		9F1ED2C19FED2EB26F616D2D /* CoreHaptics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 68CA2C289F44E79799344B57 /* CoreHaptics.framework */; };
 		A48BE6F7BABA6DE4E2F9463C /* FilePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B423BA1FBCD66D5A6F74E0A0 /* FilePicker.swift */; };
@@ -58,6 +59,7 @@
 		170A7EA0227325641B43EF36 /* libbz2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libbz2.tbd; path = usr/lib/libbz2.tbd; sourceTree = SDKROOT; };
 		1A501429C67B052EB95CF126 /* drag.rs */ = {isa = PBXFileReference; path = drag.rs; sourceTree = "<group>"; };
 		1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = EmissaryBridgeSimulator.c; sourceTree = "<group>"; };
+		478CBCB71B3B3C9EE6674C44 /* EmissaryEngineAbi.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = EmissaryEngineAbi.c; sourceTree = "<group>"; };
 		2001D01B98A9F79E2C3CFC37 /* window_drag.rs */ = {isa = PBXFileReference; path = window_drag.rs; sourceTree = "<group>"; };
 		2416361A076990DD3B5913E3 /* webview.rs */ = {isa = PBXFileReference; path = webview.rs; sourceTree = "<group>"; };
 		25BFEBE8CB4EF7B6C4D3A4A5 /* webview_windows.rs */ = {isa = PBXFileReference; path = webview_windows.rs; sourceTree = "<group>"; };
@@ -223,6 +225,7 @@
 				6517C89E8817195F21F2B69D /* Bridging-Header.h */,
 				F6B72FCD3F59670FA56F69B1 /* EmissaryBridge.h */,
 				1F824615FDD7AF7DBF5C5B4F /* EmissaryBridgeSimulator.c */,
+				478CBCB71B3B3C9EE6674C44 /* EmissaryEngineAbi.c */,
 				5C8CBDB1BBF9FF75799F593B /* EmissaryGlue.swift */,
 				B423BA1FBCD66D5A6F74E0A0 /* FilePicker.swift */,
 				52007327000144E84A41A387 /* main.mm */,
@@ -495,7 +498,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nLAUNCHER=\"${SRCROOT:?}/../../../..\"\nOUT=\"${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}\"\ntest -f \"$LAUNCHER/release/app/dist/renderer/index.html\" || { echo \"error: run npm run build in launcher/ first\"; exit 1; }\nmkdir -p \"$OUT/dist\" \"$OUT/launcher-assets\"\nrsync -a --delete \"$LAUNCHER/release/app/dist/\" \"$OUT/dist/\"\nrsync -a --delete \"$LAUNCHER/assets/\" \"$OUT/launcher-assets/\"\n# The game plugin and its manifest (npm run stage:plugin: release/plugins), where the\n# packaged launcher looks for them (<resources>/plugins, dolphin_install/src/paths.rs; on iOS\n# <resources> is `bundled`, platform/src/paths: a folder named resources breaks codesign).\ntest -f \"$LAUNCHER/release/plugins/PPOnline.rel\" -a -f \"$LAUNCHER/release/plugins/PPOnline.json\" || { echo \"error: run npm run stage:plugin in launcher/ first\"; exit 1; }\nrm -rf \"$OUT/resources\"\nmkdir -p \"$OUT/bundled/plugins\"\nrsync -a --delete \"$LAUNCHER/release/plugins/\" \"$OUT/bundled/plugins/\"\n# Dolphin's Sys folder, which the engine's online core reads (BRAWL_ONLINE_SYS_DIR,\n# app/src/mobile/emissary.rs): the rollback data and the online menus' fonts and art.\nrsync -a --delete \"$LAUNCHER/../dolphin/Data/Sys/\" \"$OUT/bundled/Sys/\"\n# What the engine reads beside the running program, as its desktop builds have it there\n# (EmissaryRecomp cmake/PublicProducts.cmake): the audio's DSP ROM, a new NAND's first-run\n# files, and the online menus' own fonts and art, added to Sys/Resources above.\n# tools/ios/build-engine.sh stages them in Externals/emissary/engine-assets.\nASSETS=\"$SRCROOT/Externals/emissary/engine-assets\"\nif [ ! -f \"$ASSETS/dsp_coef.bin\" ]; then echo \"error: $ASSETS is missing: build the engine (EmissaryRecomp tools/ios/build-engine.sh)\"; exit 1; fi\ncp \"$ASSETS/dsp_coef.bin\" \"$OUT/dsp_coef.bin\"\nrsync -a --delete \"$ASSETS/wii_bootstrap/\" \"$OUT/wii_bootstrap/\"\nrsync -a \"$ASSETS/Sys/\" \"$OUT/bundled/Sys/\"\n";
+			shellScript = "set -e\nLAUNCHER=\"${SRCROOT:?}/../../../..\"\nOUT=\"${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}\"\ntest -f \"$LAUNCHER/release/app/dist/renderer/index.html\" || { echo \"error: run npm run build in launcher/ first\"; exit 1; }\nmkdir -p \"$OUT/dist\" \"$OUT/launcher-assets\"\nrsync -a --delete \"$LAUNCHER/release/app/dist/\" \"$OUT/dist/\"\nrsync -a --delete \"$LAUNCHER/assets/\" \"$OUT/launcher-assets/\"\n# The game plugin and its manifest (npm run stage:plugin: release/plugins), where the\n# packaged launcher looks for them (<resources>/plugins, dolphin_install/src/paths.rs; on iOS\n# <resources> is `bundled`, platform/src/paths: a folder named resources breaks codesign).\ntest -f \"$LAUNCHER/release/plugins/PPOnline.rel\" -a -f \"$LAUNCHER/release/plugins/PPOnline.json\" || { echo \"error: run npm run stage:plugin in launcher/ first\"; exit 1; }\nrm -rf \"$OUT/resources\"\nmkdir -p \"$OUT/bundled/plugins\"\nrsync -a --delete \"$LAUNCHER/release/plugins/\" \"$OUT/bundled/plugins/\"\n# Dolphin's Sys folder, which the engine's online core reads (BRAWL_ONLINE_SYS_DIR,\n# app/src/mobile/ios/engine_host.rs): the rollback data and the online menus' fonts and art.\nrsync -a --delete \"$LAUNCHER/../dolphin/Data/Sys/\" \"$OUT/bundled/Sys/\"\n# What the engine reads beside the running program, as its desktop builds have it there\n# (EmissaryRecomp cmake/PublicProducts.cmake): the audio's DSP ROM, a new NAND's first-run\n# files, and the online menus' own fonts and art, added to Sys/Resources above.\n# tools/ios/build-engine.sh stages them in Externals/emissary/engine-assets.\nASSETS=\"$SRCROOT/Externals/emissary/engine-assets\"\nif [ ! -f \"$ASSETS/dsp_coef.bin\" ]; then echo \"error: $ASSETS is missing: build the engine (EmissaryRecomp tools/ios/build-engine.sh)\"; exit 1; fi\ncp \"$ASSETS/dsp_coef.bin\" \"$OUT/dsp_coef.bin\"\nrsync -a --delete \"$ASSETS/wii_bootstrap/\" \"$OUT/wii_bootstrap/\"\nrsync -a \"$ASSETS/Sys/\" \"$OUT/bundled/Sys/\"\n";
 		};
 		C8DAC448262CAC3192FE63E5 /* Build Rust Code */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -527,6 +530,7 @@
 			files = (
 				07E25555BF6F99B603CB5921 /* Alert.swift in Sources */,
 				8824E98B1D8F5F04A59DED9A /* EmissaryBridgeSimulator.c in Sources */,
+				6F88824C977ECF26F12BC663 /* EmissaryEngineAbi.c in Sources */,
 				709426E325DC653695DE24E3 /* EmissaryGlue.swift in Sources */,
 				A48BE6F7BABA6DE4E2F9463C /* FilePicker.swift in Sources */,
 				6C492D0E03626EEF0CC835FC /* TouchControls.swift in Sources */,
