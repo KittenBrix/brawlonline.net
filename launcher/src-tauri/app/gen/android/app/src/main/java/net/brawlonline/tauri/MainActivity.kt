@@ -2,6 +2,9 @@ package net.brawlonline.tauri
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -58,7 +61,29 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  /** The launcher's page, for Back. */
+  /**
+   * Controllers move the launcher's menus through the page's own controller mode (src/renderer/lib/controller), which
+   * reads them with the web view's Gamepad API. The web view hears of a controller only while it has the focus, which it
+   * loses to nothing in particular (a dialog, no touch yet), so it is given it.
+   */
+  private fun focusPage(source: Int) {
+    val isPad = source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+      source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
+    launcherPage?.takeIf { isPad && !it.hasFocus() }?.requestFocus()
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    focusPage(event.source)
+    // B that the page does not take (controller mode is off) would become Android's Back, and leave the app.
+    return super.dispatchKeyEvent(event) || event.keyCode == KeyEvent.KEYCODE_BUTTON_B
+  }
+
+  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+    focusPage(event.source)
+    return super.dispatchGenericMotionEvent(event)
+  }
+
+  /** The launcher's page, for Back and the controllers. */
   private var launcherPage: WebView? = null
 
   override fun onWebViewCreate(webView: WebView) {

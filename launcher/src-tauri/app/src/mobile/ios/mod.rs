@@ -2,6 +2,8 @@
 
 mod emissary;
 mod engine_host;
+mod files_app;
+mod key_storage;
 pub mod menu_input;
 pub mod message_box;
 pub mod open_dialog;
@@ -10,11 +12,17 @@ pub mod screen;
 pub mod shell;
 pub mod system;
 
-pub use emissary::{prepare, register, set_up_process};
+pub use emissary::{prepare, register};
 use std::path::PathBuf;
 
 /// The system's name in messages.
 pub const OS_NAME: &str = "iOS";
+
+/// Before the launcher starts.
+pub fn set_up_process() {
+    ppo_accounts::safe_storage::given::give(std::sync::Arc::new(key_storage::Keychain));
+    emissary::set_up_process();
+}
 
 /// The packaged files are beside the program (ppo_platform's `resources_path`).
 pub fn given_resources() -> Option<PathBuf> {

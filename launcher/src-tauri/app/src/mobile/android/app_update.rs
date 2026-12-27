@@ -54,15 +54,60 @@ fn folder() -> PathBuf {
 /// Looks for a newer release and goes on to its install, as far as the player wants. On a thread that can wait.
 pub fn check(list: &str, downloads: &str) {
     let mut asked = ASKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(installed) = ask(jni_str!("installed")).and_then(|text| Package::parse(&text)) else { return LOG.error("this app's own version can't be read") };
-    let found = match text_of(list).and_then(|text| newest(&text, installed.code, ARCH, downloads)) {
-        Ok(found) => found,
-        Err(why) => return LOG.warn(format!("not checked: {why}")),
-    };
-    let Some(release) = found else { return LOG.warn(format!("no release is newer than {}", installed.code)) };
-    if asked.as_ref() == Some(&release.tag) {
-        return;
+    match find(list, downloads) {
+        Ok(Some((release, installed))) if asked.as_ref() != Some(&release.tag) => offer(&mut asked, &release, &installed),
+        Ok(_) => {}
+        Err(why) => LOG.warn(format!("not checked: {why}")),
     }
+}
+
+/// The page's call, for the logo's press (src/android/phone/shared/sidebar.tsx).
+pub fn register(registry: &mut ppo_ipc::Registry) {
+    registry.handle("engines:checkAppUpdate", |_: serde_json::Value| async move {
+        let found = tauri::async_runtime::spawn_blocking(check_now).await.map_err(|err| ppo_ipc::IpcError::new(err.to_string()))?;
+        let (found, message) = match found {
+            Ok(found) => (found, None),
+            Err(why) => (false, Some(why)),
+        };
+        Ok(serde_json::json!({ "found": found, "message": message }))
+    });
+}
+
+/// The player looks for an update: true when there is one, which they are then asked about on another thread, also when
+/// they put it off before.
+fn check_now() -> Result<bool, String> {
+    if cfg!(debug_assertions) {
+        return Err("A debug build has no updates".to_owned());
+    }
+    let found = match ASKED.try_lock() {
+        // (The question of a check under way is on the screen already, or its download.)
+        Err(std::sync::TryLockError::WouldBlock) => return Err("An update check is already running".to_owned()),
+        Err(std::sync::TryLockError::Poisoned(_)) | Ok(_) => find(RELEASES, DOWNLOADS),
+    };
+    let Some((release, installed)) = found.map_err(|why| {
+        LOG.warn(format!("not checked: {why}"));
+        "Could not look for updates. Check your connection and try again".to_owned()
+    })?
+    else {
+        return Ok(false);
+    };
+    let run = move || offer(&mut ASKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), &release, &installed);
+    std::thread::Builder::new().name("app-update-now".into()).spawn(run).map_err(|err| err.to_string())?;
+    Ok(true)
+}
+
+/// The newest release that is newer than this app, and this app.
+fn find(list: &str, downloads: &str) -> Result<Option<(Release, Package)>, String> {
+    let installed = ask(jni_str!("installed")).and_then(|text| Package::parse(&text)).ok_or("this app's own version can't be read")?;
+    let found = newest(&text_of(list)?, installed.code, ARCH, downloads)?;
+    if found.is_none() {
+        LOG.warn(format!("no release is newer than {}", installed.code));
+    }
+    Ok(found.map(|release| (release, installed)))
+}
+
+/// Asks the player about the release, and installs it when they want it.
+fn offer(asked: &mut Option<String>, release: &Release, installed: &Package) {
     LOG.warn(format!("{} ({}) is newer than {}", release.tag, release.code, installed.code));
     wait_until_free();
     *asked = Some(release.tag.clone());
@@ -76,7 +121,7 @@ pub fn check(list: &str, downloads: &str) {
     {
         return LOG.warn(format!("{version}: later"));
     }
-    let done = update(&release, &installed);
+    let done = update(release, installed);
     let _ = std::fs::remove_dir_all(folder());
     match done {
         Ok(()) => LOG.warn(format!("{version}: stopped by the player")),

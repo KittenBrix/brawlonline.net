@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // The game's own exit codes in the phone apps: what is said for each, in the words of the app it is.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

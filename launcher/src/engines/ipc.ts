@@ -98,5 +98,14 @@ export const ipc_enginesProgress = makeEndpoint.main(
   <{ download: EngineDownload | null }>_,
 );
 export const ipc_enginesCancel = makeEndpoint.main("engines:cancel", <EmptyPayload>_, <EmptyPayload>_);
+/**
+ * Android: looks for a newer release of the app itself. `found`: the app asks the player about it, over the page.
+ * `message`: why it could not be looked for.
+ */
+export const ipc_checkAppUpdate = makeEndpoint.main(
+  "engines:checkAppUpdate",
+  <EmptyPayload>_,
+  <{ found: boolean; message: string | null }>_,
+);
 /** Asks for a pack of the player's own with the system's picker, a zip or its unpacked folder, and installs it. */
 export const ipc_enginesSideload = makeEndpoint.main("engines:sideload", <{ folder: boolean }>_, <EnginesOutcome>_);

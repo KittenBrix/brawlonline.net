@@ -2,6 +2,7 @@
 // (renderer/lib/games_table.ts says why: the page would stay black).
 import type { EngineDownload, EngineInstall, EnginePick, EnginesOutcome, EnginesState } from "./ipc";
 import {
+  ipc_checkAppUpdate,
   ipc_enginesCancel,
   ipc_enginesInstall,
   ipc_enginesLeavePreview,
@@ -33,6 +34,7 @@ export default {
   install: (pick: EngineInstall): Promise<EnginesOutcome> => call(ipc_enginesInstall, pick),
   refresh: (): Promise<EnginesOutcome> => call(ipc_enginesRefresh, {}),
   progress: async (): Promise<EngineDownload | null> => (await call(ipc_enginesProgress, {})).download,
+  checkAppUpdate: (): Promise<{ found: boolean; message: string | null }> => call(ipc_checkAppUpdate, {}),
   cancel: async (): Promise<void> => void (await call(ipc_enginesCancel, {})),
   sideload: (folder: boolean): Promise<EnginesOutcome> => call(ipc_enginesSideload, { folder }),
 };

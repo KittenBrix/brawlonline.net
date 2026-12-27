@@ -24,6 +24,7 @@ mod try_box;
 #[cfg(debug_assertions)]
 mod try_engine;
 
+pub use app_update::register as register_app_update;
 pub use emissary::{prepare, set_up_process};
 use std::path::PathBuf;
 
@@ -50,10 +51,4 @@ pub fn given_resources() -> Option<PathBuf> {
 /// The folders of the page (`dist`) and of the icons.
 pub fn page_folders(paths: &ppo_core::AppPaths) -> (PathBuf, PathBuf) {
     (paths.resources.join("dist"), paths.resources.join("launcher-assets"))
-}
-
-const LOG: ppo_core::Scope = ppo_core::Scope::new("android");
-
-fn not_yet(what: &str) {
-    LOG.warn(format!("{what} not available yet"));
 }

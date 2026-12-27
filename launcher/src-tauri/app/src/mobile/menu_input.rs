@@ -1,6 +1,6 @@
-//! iOS and Android: the controllers for the launcher's controller mode come from EmissaryRecomp, the game's
+//! iOS: the controllers for the launcher's controller mode come from EmissaryRecomp, the game's
 //! own input (aurora's PADRead: the GameCube adapter, every pad SDL knows, the player's mappings), read
-//! while no game runs (ios/menu_input.rs, android/menu_input.rs). The page
+//! while no game runs (ios/menu_input.rs). On Android the web view reads them itself. The page
 //! hears them as the desktop's adapter reader sends them (gamecube_adapter.rs): the
 //! `ppo-gamecube-adapter` event, with the controller's `kind` and `source: "emissary"` added.
 
@@ -23,6 +23,8 @@ fn changed(json: &str) {
 pub fn register(registry: &mut ppo_ipc::Registry, _events: ppo_ipc::Events) {
     // Settings > Game client: this is the one fork-only place main.rs gives the registry to (no upstream line for it).
     crate::mobile::engine_ipc::register(registry);
+    #[cfg(target_os = "android")]
+    crate::mobile::register_app_update(registry);
     registry.handle("setControllerMode", |_mode: serde_json::Value| async move {
         Ok(serde_json::json!({ "gameOpen": false, "adapter": "none", "controllers": 0, "buttons": 0 }))
     });

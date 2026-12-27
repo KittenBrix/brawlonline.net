@@ -22,6 +22,8 @@ import UIKit
 /// - They show only while Emissary's settings (Controls, Control device) say Touch, the default, and no
 ///   controller is connected (GameController: a pad plugged in or paired over Bluetooth); set to Controller,
 ///   or with a controller in, there are none and every touch goes to the game. Unplugged, they come back.
+/// - MENU, which opens the game's own menu, shows on every screen of a game, as on Android (MenuButton.kt): with the
+///   controls, with a real controller, and in a replay. Holding Start opens it too.
 /// - In a portrait (or tall) window, as on Android (GameActivity.fitSurface), the game takes the top third and the
 ///   controls the rest: SDL's own window is resized to that band (SDL sizes its view from its UIWindow's bounds and
 ///   reports the change as a resize, which aurora follows). Unlike Android, only while the controls show: set to
@@ -50,7 +52,7 @@ enum TouchControls {
     private static var window: TouchControlsOverlayWindow?
 
     /// Shows the overlay in `scene` - call once the engine's window exists (or is about to) in that scene.
-    /// `menuOnly`: a replay or a spectated game, where nothing is played: no controller, only a Menu button (the
+    /// `menuOnly`: a replay or a spectated game, where nothing is played: no controller, only the Menu button (the
     /// game's options menu, with its Quit) and the taps on the game's menus.
     static func attach(to scene: UIWindowScene, menuOnly: Bool = false) {
         guard window == nil else { return }
@@ -164,10 +166,14 @@ private final class TouchControlsView: UIView {
     private let dpad = Control(.dpad, "", 0, UIColor(argb: 0xFFEEEEEE))
     private let stick = Control(.stick, "", 0, UIColor(argb: 0xFFEEEEEE))
     private let cstick = Control(.cstick, "C", 0, UIColor(argb: 0xFFFFD23F))
-    /// The Menu button of a replay or a spectated game (menuOnly): opens the game's options menu, as holding Start does.
+    /// Opens the game's options menu, as holding Start does. Always there; alone where the controls don't show.
     private let menu = Control(.button, "MENU", 0, UIColor(argb: 0xFFEEEEEE))
     private let menuOnly: Bool
-    private lazy var controls: [Control] = menuOnly ? [menu] : [a, b, x, y, z, l, r, start, dpad, cstick, stick]
+    private lazy var controller: [Control] = [a, b, x, y, z, l, r, start, dpad, cstick, stick]
+    /// The on-screen controller shows, not the Menu button alone.
+    private var showsController: Bool { selected && !menuOnly }
+    /// What shows now.
+    private var controls: [Control] { showsController ? controller + [menu] : [menu] }
     private lazy var faceButtons: [Control] = [a, b, x, y]
 
     private var fingers: [ObjectIdentifier: Finger] = [:]
@@ -208,14 +214,14 @@ private final class TouchControlsView: UIView {
     /// Follows the settings' control device: Touch shows the controls, Controller removes them; so does a
     /// controller being connected, while it is.
     private func pollSelected() {
-        // A replay's Menu button shows without a controller connected, whatever the control device: nothing is played.
+        // A replay takes the taps on the game's menus without a controller connected, whatever the control device.
         let now = (menuOnly || EmissaryBridge_TouchSelected()) && !Self.gamepadConnected()
         if now != selected {
             selected = now
             releaseAll()
             lastButtons = -1
-            EmissaryBridge_SetTouchEnabled(selected && !menuOnly)
-            setNeedsDisplay()
+            EmissaryBridge_SetTouchEnabled(showsController)
+            placeControls()
         }
         // Also here, not only on layout: SDL's window appears after this overlay, and is not ours to observe.
         fitGameWindow()
@@ -239,7 +245,7 @@ private final class TouchControlsView: UIView {
         // Between the launcher's window and this overlay, not left to which became visible last (both are .normal).
         if game.windowLevel != .normal + 0.5 { game.windowLevel = .normal + 0.5 }
         let full = scene.coordinateSpace.bounds
-        let fitted = selected && !menuOnly && full.height > full.width
+        let fitted = showsController && full.height > full.width
         let target = fitted ? CGRect(x: 0, y: 0, width: full.width, height: (full.height / 3).rounded(.down)) : full
         if game.frame != target { game.frame = target }
         // SDL sizes its view itself (UIKit_ComputeViewFrame, from the window's bounds when it last looked), so a
@@ -261,12 +267,23 @@ private final class TouchControlsView: UIView {
         fitGameWindow()
         // A turn of the device moves every control: what the fingers held no longer means anything.
         releaseAll()
-        if menuOnly {
-            // Top right, out of the way of what is watched.
+        placeControls()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        placeControls()
+    }
+
+    /// Where each control that shows is, in the view as it is now.
+    private func placeControls() {
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        setNeedsDisplay()
+        if !showsController {
+            // Top right, out of the way of the game.
             let u = min(bounds.width, bounds.height) / 100
             let w = 18 * u, h = 7 * u
             menu.bounds = CGRect(x: bounds.width - w - 3 * u - safeAreaInsets.right, y: 3 * u + safeAreaInsets.top, width: w, height: h)
-            setNeedsDisplay()
             return
         }
         let portrait = bounds.height > bounds.width
@@ -318,6 +335,8 @@ private final class TouchControlsView: UIView {
 
         let startW: CGFloat = 16 * u, startH: CGFloat = 6 * u
         start.bounds = CGRect(x: w / 2 - startW / 2, y: h - pad - startH, width: startW, height: startH)
+        // Beside L, as Android's.
+        menu.bounds = CGRect(x: 30 * u, y: 5.5 * u, width: startW, height: startH)
         return u
     }
 
@@ -335,6 +354,8 @@ private final class TouchControlsView: UIView {
         z.bounds = CGRect(x: w - pad - shoulderW, y: r.bounds.maxY + 2 * u, width: shoulderW, height: shoulderH)
         let startW: CGFloat = 18 * u, startH: CGFloat = 7 * u
         start.bounds = CGRect(x: w / 2 - startW / 2, y: top + pad + 2 * u, width: startW, height: startH)
+        // Under Start, as Android's.
+        menu.bounds = CGRect(x: w / 2 - startW / 2, y: top + 16 * u, width: startW, height: startH)
 
         let aR: CGFloat = 11 * u, small: CGFloat = 7.5 * u
         // A ring of buttons around A with a gap between each (a thumb on one never brushes the next).
@@ -365,7 +386,7 @@ private final class TouchControlsView: UIView {
     /// Only true over a control (inflated a little, same as Android's `hit`): false elsewhere lets the touch
     /// fall through to the game's own window (see TouchControlsOverlayWindow.hitTest).
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        guard selected else { return false }
+        guard selected else { return hit(point) != nil }
         // Every touch is this view's while the controls show: those off the controls go to the game from here
         // (forwardMouse), not through the game's window, which the menus' taps never reached.
         if gameWindow != nil { return true }
@@ -376,7 +397,6 @@ private final class TouchControlsView: UIView {
     }
 
     private func hit(_ p: CGPoint) -> Control? {
-        guard selected else { return nil }
         for c in controls {
             let scale: CGFloat = (c.kind == .stick || c.kind == .cstick) ? 1.3 : 1.15
             if inflated(c.bounds, scale).contains(p) { return c }
@@ -447,7 +467,7 @@ private final class TouchControlsView: UIView {
     }
 
     private func afterTouch() {
-        if selected && !menuOnly { send() }
+        if showsController { send() }
         setNeedsDisplay()
     }
 
@@ -502,7 +522,7 @@ private final class TouchControlsView: UIView {
     private func releaseAll() {
         fingers.values.forEach { $0.menuTimer?.invalidate() }
         fingers.removeAll()
-        if selected && !menuOnly { send() }
+        if showsController { send() }
     }
 
     // --- the pad -----------------------------------------------------------------------------------------
@@ -560,7 +580,7 @@ private final class TouchControlsView: UIView {
     private static let heldAlpha: CGFloat = 0x58 / 255
 
     override func draw(_ rect: CGRect) {
-        guard selected, let ctx = UIGraphicsGetCurrentContext() else { return }
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
         if let gameRect {
             // The controls' area, opaque: the launcher's window is under it.
             ctx.setFillColor(UIColor.black.cgColor)
@@ -570,7 +590,7 @@ private final class TouchControlsView: UIView {
         let held = max(lastButtons, 0)
         for c in controls {
             switch c.kind {
-            case .button: drawButton(ctx, c, (held & c.bit) != 0)
+            case .button: drawButton(ctx, c, c === menu ? fingers.values.contains { $0.control === menu } : (held & c.bit) != 0)
             case .dpad: drawDpad(ctx, c, held)
             case .cstick: drawCStick(ctx, c)
             case .stick: drawStick(ctx)
