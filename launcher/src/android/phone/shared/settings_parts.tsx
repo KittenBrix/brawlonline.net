@@ -1,7 +1,7 @@
 // settings_parts.tsx - the parts of Settings that a phone has another of, or none (README.md beside this file). The
 // phone bundles use this module wherever the app imports one of the five modules below; this file's own imports of them
 // are upstream's.
-import type React from "react";
+import React from "react";
 
 import { useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
 import { BrawlbackGroup as UpstreamBrawlbackGroup } from "@/pages/settings/addons_settings/addons_settings";
@@ -11,6 +11,9 @@ import { GameSettingsMessages } from "@/pages/settings/game_settings/game_settin
 import { InputDisplaySetting as UpstreamInputDisplaySetting } from "@/pages/settings/game_settings/input_display_setting";
 import { PlayProjectPlusWithSetting as UpstreamPlayWith } from "@/pages/settings/game_settings/play_project_plus_with_setting";
 import * as kit from "@/pages/settings/settings_kit";
+
+import { desktopBackendOn } from "../../desktop_backend";
+import { BackendSettingRow } from "./backend_setting";
 
 // Everything else those modules export, as it is (a module's own export wins over a star export).
 /* eslint-disable import/export */
@@ -38,7 +41,8 @@ export const InputDisplaySetting = () => {
   return (
     <>
       <UpstreamInputDisplaySetting />
-      {PHONE && <ForkGameSettingRows disabled={gameOpen} />}
+      {PHONE && <ForkGameSettingRows disabled={gameOpen} oneCard={desktopBackendOn()} />}
+      {PHONE && !NO_DOLPHIN && <BackendSettingRow disabled={gameOpen} />}
     </>
   );
 };

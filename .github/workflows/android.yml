@@ -241,10 +241,67 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  # The desktop's backend (launcher/src-tauri/android-backend, docs/design/android-backend.md) as the APK's
+  # libbrawlbackend.so, behind a switch in Settings that is off. Never in the way of a release: without it, no switch.
+  backend:
+    needs: check
+    if: needs.check.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    outputs:
+      built: ${{ steps.upload.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            launcher/src-tauri/android-backend/target/aarch64-linux-android
+          key: android-backend-${{ hashFiles('launcher/src-tauri/android-backend/Cargo.lock') }}
+      - name: Build
+        working-directory: launcher/src-tauri/android-backend
+        run: |
+          python3 sync.py
+          bash ../android/build.sh ../android-backend brawlbackend BackendNative start invoke gameEnded save
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        with:
+          name: backend
+          path: launcher/src-tauri/android-backend/target/aarch64-linux-android/release/libbrawlbackend.so
+          retention-days: 3
+          if-no-files-found: error
+
+  # The app's own Java (EmissaryRecomp docs/android.md, Tests on a computer) at android.lock's commit: updates, cards,
+  # game starts. An app that fails them is not released.
+  app-tests:
+    needs: check
+    if: needs.check.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ needs.check.outputs.emissary_repo }}
+          ref: ${{ needs.check.outputs.emissary_commit }}
+          persist-credentials: false
+          sparse-checkout: wiicompiled/android
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test
+        run: |
+          # (An EmissaryRecomp from before the tests has none.)
+          cd wiicompiled/android/tests 2>/dev/null || { echo "::warning::no tests of the app's Java in this EmissaryRecomp"; exit 0; }
+          gradle test --no-daemon
+
   # EmissaryRecomp at android.lock's commit in the workspace (its tools, runtime and app shell), this repository in
   # brawlonline/ (the core and Dolphin the app is built with).
   apk:
-    needs: [check, launcher, skins]
+    needs: [check, launcher, skins, backend]
     runs-on: windows-2025
     timeout-minutes: 355
     defaults:
@@ -403,6 +460,11 @@ jobs:
         with:
           name: skins
           path: ${{ runner.temp }}/skins
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          name: backend
+          path: ${{ runner.temp }}/backend
 
       # The release key. A published release must have it: every release is signed with the same key, or an update
       # does not install over the one before.
@@ -445,6 +507,10 @@ jobs:
           $skins = "$env:RUNNER_TEMP\skins\libbrawlskins.so"
           if (Test-Path $skins) { $extra += @('-SkinsLibrary', $skins) }
           else { Write-Output '::warning::no libbrawlskins.so (the skins job): the app is built without its Skins page' }
+          $backend = "$env:RUNNER_TEMP\backend\libbrawlbackend.so"
+          if (-not (Test-Path $backend)) { Write-Output '::warning::no libbrawlbackend.so (the backend job): no switch to the desktop''s backend' }
+          elseif (-not (Select-String -Quiet BackendLibrary tools/android/build.ps1)) { Write-Output '::warning::this EmissaryRecomp has no switch to the desktop''s backend' }
+          else { $extra += @('-BackendLibrary', $backend) }
           # -BrawlOnline: the core from this repository's checkout as it is (no brawl-online-core-android.patch).
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/android/build.ps1 -Abi arm64-v8a -ApkAbis arm64-v8a `
             -Release -Jobs 4 -Game $env:EMISSARY_GAME -Sdk $env:ANDROID_HOME -Jdk $env:JAVA_HOME `
@@ -528,7 +594,7 @@ jobs:
   # (lanehdh1-lab/brawlonlineapk, the smoke job of its android.yml), which caught a crash on the first start after an
   # update that a fresh install did not show.
   smoke:
-    needs: [check, skins, apk]
+    needs: [check, skins, backend, apk]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -536,6 +602,7 @@ jobs:
       PKG: net.brawlonline.emissary
       # (The skins job never fails the run: `result` is a success either way, so it says itself what it made.)
       SKINS: ${{ needs.skins.outputs.built }}
+      BACKEND: ${{ needs.backend.outputs.built }}
     steps:
       - name: Enable KVM
         run: |
@@ -658,6 +725,13 @@ jobs:
           fi
           adb exec-out screencap -p > logcat-skins.png
           if crashed skins; then echo "::error::skins: the app crashed"; fail=1; fi
+          # The desktop's backend, off by default: on, asked, and off again. A warning: nobody has it on without choosing it.
+          if [ "$BACKEND" = true ]; then
+            echo "== the desktop's backend =="
+            adb logcat -c
+            venv/bin/python src/.github/scripts/android-backend-check.py || echo "::warning::backend: it does not work in this build"
+            if crashed backend; then echo "::warning::backend: the app crashed with it on"; fi
+          fi
           exit $fail
           SH
       - name: Start it in an emulator
@@ -680,7 +754,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [check, apk, smoke]
+    needs: [check, app-tests, apk, smoke]
     if: github.ref_type == 'tag' || inputs.publish
     runs-on: ubuntu-24.04
     permissions:
@@ -751,7 +825,7 @@ jobs:
   # when it failed twice: android-desktop-watch.yml runs the failed jobs again the first time (a runner or a download
   # that failed passes then).
   notify:
-    needs: [check, launcher, apk, smoke, publish]
+    needs: [check, launcher, app-tests, apk, smoke, publish]
     if: >-
       failure() && github.event_name == 'workflow_dispatch' &&
       (github.run_attempt > 1 || vars.ANDROID_DESKTOP_WATCH == 'off') &&
@@ -769,7 +843,7 @@ jobs:
           TAG: ${{ needs.check.outputs.tag }}
           VERSION: ${{ needs.check.outputs.app_version }}
           RESULTS: >-
-            check ${{ needs.check.result }}, launcher ${{ needs.launcher.result }}, APK ${{ needs.apk.result }},
+            check ${{ needs.check.result }}, launcher ${{ needs.launcher.result }}, app tests ${{ needs.app-tests.result }}, APK ${{ needs.apk.result }},
             emulator start test ${{ needs.smoke.result }}, publish ${{ needs.publish.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}

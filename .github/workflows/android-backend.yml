@@ -1,5 +1,5 @@
 # The desktop's backend as a library for the Android app (docs/design/android-backend.md): still builds from the desktop's
-# code, still answers every call of the pages, and links for phones. Publishes nothing, and no app uses it yet.
+# code, still answers every call of the pages, and links for phones. Publishes nothing. The app has it behind a switch that is off.
 name: Android backend
 
 on:

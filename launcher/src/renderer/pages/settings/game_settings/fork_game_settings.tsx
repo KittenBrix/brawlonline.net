@@ -9,11 +9,12 @@ import { SettingToggle } from "../settings_kit";
 import { ForkGameSettingsMessages as Messages } from "./fork_game_settings.messages";
 import { ModCardStorageSetting } from "./mod_card_storage_setting";
 
-export const ForkGameSettingRows = ({ disabled }: { disabled?: boolean }) => {
+/** `oneCard`: the desktop's backend is on (android/desktop_backend.ts), which keeps one card for each game: no choice. */
+export const ForkGameSettingRows = ({ disabled, oneCard }: { disabled?: boolean; oneCard?: boolean }) => {
   const [matchMobile, setMatchMobile] = useMatchMobile();
   return (
     <>
-      {window.launcher?.bootstrap?.isAndroid && !window.launcher.bootstrap.isIos && (
+      {!oneCard && window.launcher?.bootstrap?.isAndroid && !window.launcher.bootstrap.isIos && (
         <ModCardStorageSetting disabled={disabled} />
       )}
       {/* Changes a running game's next search too (matchmaking-settings.json). */}

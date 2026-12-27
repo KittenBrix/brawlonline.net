@@ -147,6 +147,16 @@ fn the_desktops_backend_on_a_phone() {
     assert_eq!((&saved["settings"]["inputDelay"], &saved["aNewKey"]), (&json!(2), &json!(1)));
     assert_eq!(std::fs::read_to_string(dir.join("files/launcher-settings.json")).unwrap(), old_settings);
 
+    // This repository's own setting: under "settings" too, told to the pages by its name, and to a running game.
+    call("updateSettings", json!({ "updates": [{ "key": "matchMobile", "value": false }] })).unwrap();
+    app.wait_for("our setting", |channel, event| {
+        channel == "settings_settingChanged" && event["updates"] == json!([{ "key": "matchMobile", "value": false }])
+    });
+    let now = call("getAppSettingsSync", Value::Null).unwrap();
+    assert_eq!((&now["settings"]["matchMobile"], now.get("matchMobile")), (&json!(false), None));
+    let told: Value = serde_json::from_slice(&std::fs::read(data.join("User/Online/matchmaking-settings.json")).unwrap()).unwrap();
+    assert_eq!(told, json!({ "version": 1, "matchMobile": false }));
+
     // The pages' calls. A new one of the desktop's that is only for the app around the backend fails here by name.
     let calls = page_calls(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src"));
     assert!(calls.len() > 200, "only {} calls found in the pages' code", calls.len());

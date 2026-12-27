@@ -10,6 +10,7 @@
 // and calls window.__androidBridge.emit(name, payloadJson) for a main-to-renderer event (webContents.send).
 
 import { androidDefaultSettings, mergeSettings } from "./default_settings";
+import { desktopAnswers, desktopBackendOn, fromDesktop, setDesktopBackend, toDesktop } from "./desktop_backend";
 
 type Listener = (event: unknown, ...args: any[]) => void;
 
@@ -27,13 +28,15 @@ declare global {
       resolve(callId: number, resultJson: string): void;
       reject(callId: number, message: string): void;
       emit(name: string, payloadJson: string): void;
+      /** An event of the desktop's backend (desktop_backend.ts), its values as the desktop sends them. */
+      emitDesktop(name: string, payloadJson: string): void;
       /** HTTP bodies' pieces, several at once: [id, base64] for a piece, [id, null, 1] its end, [id, null, 0, error]. */
       streams(batch: [number, string | null, number?, string?][]): void;
     };
   }
 }
 
-const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+const pending = new Map<number, { desktop?: boolean; resolve: (v: any) => void; reject: (e: Error) => void }>();
 const listeners = new Map<string, Set<Listener>>();
 let nextCallId = 1;
 
@@ -65,7 +68,7 @@ window.__androidBridge = {
       return;
     }
     pending.delete(callId);
-    call.resolve(decode(resultJson));
+    call.resolve(call.desktop ? fromDesktop(resultJson) : decode(resultJson));
   },
   reject(callId, message) {
     const call = pending.get(callId);
@@ -84,18 +87,27 @@ window.__androidBridge = {
     }
   },
   emit(name, payloadJson) {
-    const set = listeners.get(name);
-    if (!set) return;
-    const payload = decode(payloadJson);
-    for (const listener of Array.from(set)) {
-      try {
-        listener({ sender: null }, payload);
-      } catch (err) {
-        console.error(`[android] listener for ${name} threw`, err);
-      }
-    }
+    if (listeners.has(name)) deliver(name, decode(payloadJson));
+  },
+  emitDesktop(name, payloadJson) {
+    if (listeners.has(name)) deliver(name, fromDesktop(payloadJson));
   },
 };
+
+function deliver(name: string, payload: unknown) {
+  for (const listener of Array.from(listeners.get(name) ?? [])) {
+    try {
+      listener({ sender: null }, payload);
+    } catch (err) {
+      console.error(`[android] listener for ${name} threw`, err);
+    }
+  }
+}
+
+// Which backend this page has: known before its first call.
+setDesktopBackend(
+  window.AndroidLauncherBridge && decode(window.AndroidLauncherBridge.sendSync("android:paths", "null"))?.desktopBackend,
+);
 
 // Main-process modules running in the page (src/android/main.ts; utils/ipc.ts registers their handlers here).
 const localHandlers = new Map<string, (event: unknown, payload: any) => Promise<any>>();
@@ -152,7 +164,9 @@ function appCall(name: string, payload: unknown): Promise<any> {
             console.warn(`[android] ${name}: no answer from the app in ${deadline / 1000} s`);
             reject(new Error(`The app did not answer ${name} in ${deadline / 1000} s`));
           }, deadline);
+    const desktop = desktopAnswers(name);
     pending.set(callId, {
+      desktop,
       resolve: (v) => {
         clearTimeout(timer);
         gameStateChanged(name);
@@ -166,7 +180,7 @@ function appCall(name: string, payload: unknown): Promise<any> {
       },
     });
     try {
-      native().invoke(callId, name, encode(payload));
+      native().invoke(callId, name, desktop ? toDesktop(payload) : encode(payload));
     } catch (err) {
       clearTimeout(timer);
       pending.delete(callId);
@@ -193,10 +207,14 @@ export const ipcRenderer = {
     return appCall(name, args.length <= 1 ? args[0] : args);
   },
   send(name: string, ...args: any[]): void {
-    native().send(name, encode(args.length <= 1 ? args[0] : args));
+    const payload = args.length <= 1 ? args[0] : args;
+    native().send(name, desktopAnswers(name) ? toDesktop(payload) : encode(payload));
   },
   sendSync(name: string, ...args: any[]): any {
-    const answer = decode(native().sendSync(name, encode(args.length <= 1 ? args[0] : args)));
+    const json = native().sendSync(name, encode(args.length <= 1 ? args[0] : args));
+    // (All of them, defaults too: the desktop's backend knows the phone's.)
+    if (name === "getAppSettingsSync" && desktopBackendOn()) return fromDesktop(json);
+    const answer = decode(json);
     if (name === "getAppSettingsSync") {
       // The app keeps the changed settings; the defaults are the desktop's, with the phone's folders.
       const paths = decode(native().sendSync("android:paths", "null")) || {};

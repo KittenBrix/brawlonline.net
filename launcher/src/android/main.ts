@@ -34,6 +34,7 @@ import {
 } from "../spectate/ipc";
 import { gameOpenNow } from "@/lib/dolphin/use_dolphin_store";
 
+import { NO_BRAWLBACK } from "./brawlback_state";
 import { setupControllerMode } from "./controller_mode";
 import { callApp, unhandledEndpoints } from "./electron_shim";
 import { setupGamesTable } from "./games_table";
@@ -176,25 +177,7 @@ ipc_prepareSearchGames.main!.handle(async () => {
   return { names: [] };
 });
 
-// Brawlback is a desktop Dolphin: not on a phone (Settings hides it; Home asks for its state).
-ipc_brawlbackGetState.main!.handle(async () => ({
-  status: "unsupported",
-  folder: "",
-  account: null,
-  dolphin: { installed: null, latest: null },
-  cardReady: false,
-  cardBytes: 0,
-  disc: { status: "none", md5: null },
-  job: null,
-  enabled: false,
-  connection: "off",
-  online: null,
-  queue: "idle",
-  match: null,
-  rooms: null,
-  room: null,
-  error: null,
-}));
+ipc_brawlbackGetState.main!.handle(async () => NO_BRAWLBACK);
 
 // Closes the game for that switch.
 ipc_closeNetplayForSwitch.main!.handle(async () => {

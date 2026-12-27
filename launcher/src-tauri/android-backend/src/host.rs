@@ -49,6 +49,6 @@ pub struct Host {
 
 impl Host {
     pub fn deliver(&self, channel: &str, args: &[Value]) {
-        self.phone.event(channel, args.first().cloned().unwrap_or(Value::Null));
+        self.phone.event(channel, crate::own_settings::told(channel, args.first().cloned().unwrap_or(Value::Null)));
     }
 }

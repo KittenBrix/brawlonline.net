@@ -1,6 +1,7 @@
 # The desktop's backend on Android
 
-Status: approved in outline (2026-12-26). Part 1 is on the working branch; no app uses it yet.
+Status: approved in outline (2026-12-26). Parts 1 to 3 are on the working branches, behind a switch that is off
+(Settings > Game > Desktop's Backend). No phone has run it yet, so part 4 waits.
 
 ## Why
 
@@ -52,7 +53,14 @@ for `aarch64-linux-android`. The other 8 calls are the window's on the desktop t
 **The app** (EmissaryRecomp's `wiicompiled/android`, part 2): `BackendNative.java` sends every call the app does not
 answer itself to the library, and turns a game start into today's intents (`DolphinEngine`, `GameActivity`).
 
-**The page** (part 2): with the new backend on, `src/android/main.ts` registers no handlers of its own.
+**The page** (part 2): `src/android/entry.ts` takes `desktop_backend_main.ts` in the place of `main.ts` when the app says
+that the backend is on (`android:paths`). `desktop_backend.ts` has which calls stay the app's (`DesktopBackend.java` lists
+them) and passes the others in the desktop's own form (`tauri/codec.ts`).
+
+**Our own settings** (`own_settings.rs`): the desktop's code files a setting it does not know beside "settings", where no
+page looks. "Match with mobile players" is one: it is put in its place, and the game has it from the app at each start.
+"Game SD Cards" is not shown with the backend on: the desktop keeps one card for each game too, with the same notes beside
+it (`<card>.online`).
 
 ## Folders
 
@@ -63,8 +71,8 @@ answer itself to the library, and turns a game start into today's intents (`Dolp
 | `<netplay>/User` (`Config`, `Online`, `Launcher`) | `<data>/User` | the same |
 | `<userData>/sessions.json`, `skins/`, `stages/`, `music/` | `files/launcher/...` | the same |
 | `<userData>/Settings` | `files/launcher-settings.json` | copied once |
-| `<netplay>/User/Wii/sd.raw` | `<data>/sd.raw` | part 3: renamed (same storage, no copy) |
-| `<netplay>/pplus/NetplaySave`, `pplus.json` | `<data>/NetplaySave`, none | part 3: moved, and the release written down, or Project+ (1.8 GB) is downloaded again |
+| `<netplay>/User/Wii/sd.raw` | `<data>/sd.raw` | renamed at the switch, and back (same storage, no copy) |
+| `<netplay>/pplus/NetplaySave`, `pplus.json` | `<data>/NetplaySave`, none | the save copied and the release written down, or Project+ (1.8 GB) is downloaded again |
 | the replay list (a database) | none | made from the replay files at the first start |
 
 ## Order of work
@@ -84,7 +92,13 @@ Each part is tried on a phone before the next. Nothing is released without the o
 - There is no DolphinTool on a phone. What needs it (reading a disc image, a game's pictures) stays with the app.
 - A start of the backend writes the desktop's settings into `User/Config/Dolphin.ini` (`[Online]`), as the old one does.
 - The backend takes a phone for Linux, so what it says about the system (`getAppBootstrapSync`) stays the page's own.
-- EmissaryRecomp is the app's own download, so its calls stay with the app until part 3.
+- EmissaryRecomp does not play with it yet: the backend gives the player's settings to its Dolphin alone. Play says so.
+- Saving a video (`--render`) is refused, and a bug report has no log of the phone's own.
+- Normal input delay plays as Smooth, as before. Changed to Normal from the launcher during a game, it is Normal until the
+  game ends.
+- What the player changes in Settings with it on is not carried back when it is turned off.
+- A mod's card copies (Game SD Cards: "Keep a separate copy") are put in their card's place or deleted at the first start,
+  as on the desktop. The old backend makes them again.
 - A feature that needs the phone itself (a new kind of game start, touch, video) still needs a small addition here.
 - C++ changes in Dolphin or EmissaryRecomp can still break a build. This does not help there.
-- Lucas is refactoring the same code: agree with them before part 2 touches the pages.
+- Lucas is refactoring the same code: agree with them before this goes to `main`.

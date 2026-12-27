@@ -11,8 +11,8 @@ include!("desktop.rs");
 pub mod engine;
 pub mod host;
 mod jni_api;
+pub mod own_settings;
 pub mod profile;
-
 
 use host::services::{Device, HostServices};
 use host::{Host, Phone};
@@ -45,6 +45,8 @@ pub struct Backend {
     host: Arc<Host>,
     modules: Arc<install_modules::Modules>,
     runtime: tokio::runtime::Runtime,
+    /// Dolphin's `User/Online`.
+    online: PathBuf,
 }
 
 impl Backend {
@@ -129,7 +131,7 @@ impl Backend {
             LOG.error(format!("{}: {}", e.name, e.message));
         }
         drop(_in);
-        Ok(Backend { registry, engine, host, modules, runtime })
+        Ok(Backend { registry, engine, host, modules, runtime, online: start.folders.data.join("User/Online") })
     }
 
     /// Whether it answers the call.
@@ -144,6 +146,14 @@ impl Backend {
         if let Some(answer) = self.registry.invoke_sync(name) {
             return Some(answer.map_err(|e| e.message));
         }
+        let payload = if name == "updateSettings" {
+            if let Err(e) = own_settings::tell_game(&payload, &self.online) {
+                LOG.warn(format!("the running game was not told of a setting: {e}"));
+            }
+            own_settings::placed(payload)
+        } else {
+            payload
+        };
         let answer = self.registry.invoke(name, payload)?;
         Some(self.runtime.block_on(answer).map_err(|e| e.message))
     }

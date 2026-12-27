@@ -3,10 +3,17 @@
 // that run in the page register their handlers (main.ts), then the renderer starts.
 import "./process_polyfill";
 import "../main/preload";
-import "./main";
 
+import { desktopBackendOn } from "./desktop_backend";
 import { ipcRenderer } from "./electron_shim";
 import { setupViewport } from "./viewport";
+
+// One backend at a time: the desktop's own in the app, or its old copy here, whose modules start with their import.
+if (desktopBackendOn()) {
+  require("./desktop_backend_main");
+} else {
+  require("./main");
+}
 
 setupViewport(ipcRenderer.sendSync("getAppSettingsSync")?.settings?.interfaceZoom);
 
