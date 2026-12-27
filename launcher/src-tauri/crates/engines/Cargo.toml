@@ -1,0 +1,18 @@
+[package]
+name = "ppo-engines"
+description = "The game clients the launcher can start (Emissary, Dragoon, Dolphin...): what each needs of a system, and which installed versions may run (docs/mobile-backends.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Neither Tauri nor another of the launcher's crates: its tests run on any machine, without a game client.
+[dependencies]
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,11 @@
+[package]
+name = "ppo-engine-abi"
+description = "The Rust side of engine-abi/ppo_engine.h, the C interface to a game client in this process (docs/mobile-backends.md, section 3.5)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+tempfile = "3"
