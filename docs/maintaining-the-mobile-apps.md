@@ -98,7 +98,7 @@ Workflow `tauri-android.yml` (task D1). Everything is new files; no `android*.ym
    and every 15 minutes and asks once a run, while the launcher is on screen and no game runs. Debug builds only read a list given by hand.
    Keep few Tauri prereleases: the old readers only list the newest 20 to 100 releases of the repository.
 7. **Promotion (D3).** `tauri-android-promote.yml` clears the prerelease flag, by itself when the repository variable
-   `TAURI_ANDROID_AUTO_PROMOTE` is `on` (unset means off), after a soak time (`TAURI_ANDROID_PROMOTE_SOAK_HOURS`, default 24) and after
+   `TAURI_ANDROID_AUTO_PROMOTE` is `on` (unset means off), after a soak time (`TAURI_ANDROID_PROMOTE_SOAK_HOURS`, default 3) and after
    re-checking the assets, `sha256sum -c`, `apksigner verify` and the package and versionCode. A person can run it by hand with a tag
    (no soak). It only ever touches `tauri-android-v*` tags, never edits or deletes an asset, and leaves `/releases/latest` to the desktop
    unless `TAURI_ANDROID_MARK_LATEST` is `on` and the version is the highest. To stop a bad release: run `gh release delete` yourself
@@ -187,3 +187,9 @@ From the design, parity and status documents:
 - **iOS job waits for hours**: the self-hosted Mac is off, asleep or logged out (section 5).
 - **Auto-release says "needs a person"**: read the issue; a conflict left patches in `.github/android-left-out/<version>/`.
 - **Seam report grew**: look at "Largest edits"; move the new code to a new file or widen an existing line instead of adding one.
+
+## Release policy decisions (owner, 2026-12-27)
+
+- **Soak time:** a Tauri Android prerelease is promoted after **3 hours** (`TAURI_ANDROID_PROMOTE_SOAK_HOURS`, default 3), so the app follows the Android core version quickly for matchmaking.
+- **Mobile engine CI as a required check:** `mobile-engines-ci.yml` becomes a **required check on pull requests once it has passed once in practice** (a green run on the three systems). Repository admins must be able to override it (do not enable "include administrators" in the branch protection rule). Turning it on is a GitHub repository setting: do it as a separate, explicitly approved step after the first green run; until then it is advisory.
+- **"latest" flag:** unchanged, a Tauri release does not take GitHub's latest flag (`TAURI_ANDROID_MARK_LATEST` stays off) unless the owner decides otherwise.

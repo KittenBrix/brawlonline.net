@@ -11,7 +11,7 @@
 #
 # WHAT IT PROMOTES
 #   The newest tauri-android-v* prerelease (by version, then build number -<n>; drafts are ignored), when
-#     1. it has been published for the soak time: variable TAURI_ANDROID_PROMOTE_SOAK_HOURS (default 24; "0" is none);
+#     1. it has been published for the soak time: variable TAURI_ANDROID_PROMOTE_SOAK_HOURS (default 3; "0" is none);
 #     2. its assets are exactly BrawlOnline-<tag>-arm64.apk and SHA256SUMS (nothing ending -Android-arm64.zip: the old
 #        app's pack reader would take it), downloaded again here, and `sha256sum -c` passes;
 #     3. apksigner (Android build-tools, on the ubuntu runner's SDK when it has one) verifies the APK's signature,
@@ -104,7 +104,7 @@ jobs:
           tag = rel['tag_name']
           assert pat.match(tag) and tag.startswith('tauri-android-v')
           # Soak: a scheduled run waits for it; a manual run does not.
-          soak = float(os.environ.get('SOAK_HOURS') or 24)
+          soak = float(os.environ.get("SOAK_HOURS") or 3)
           pub = datetime.datetime.fromisoformat(rel['published_at'].replace('Z', '+00:00'))
           age = (datetime.datetime.now(datetime.timezone.utc) - pub).total_seconds() / 3600
           if os.environ['GITHUB_EVENT_NAME'] == 'schedule' and age < soak:
