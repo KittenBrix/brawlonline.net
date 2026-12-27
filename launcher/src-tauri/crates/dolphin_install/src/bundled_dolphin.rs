@@ -143,8 +143,8 @@ pub struct BundledDolphinSourceCtx<'a> {
 /// The bundled Dolphin to install: `PPO_BUNDLED_DOLPHIN` if set, else `<resources>/dolphin` in a
 /// packaged launcher, else none (development uses the build next to the repository).
 pub fn bundled_dolphin_source(ctx: &BundledDolphinSourceCtx<'_>) -> Option<String> {
-    // iOS has no Dolphin (an app can't start one): EmissaryRecomp is built into the app instead.
-    if cfg!(target_os = "ios") {
+    // The mobile apps have no Dolphin: EmissaryRecomp plays there instead.
+    if ppo_common::constants::dolphin_absent::dolphin_absent() {
         return None;
     }
     if let Some(from_env) = (ctx.env)("PPO_BUNDLED_DOLPHIN") {

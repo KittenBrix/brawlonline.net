@@ -657,6 +657,7 @@ struct Inner {
     arch: String,
     fetch: Mutex<Arc<dyn Fetch>>,
     probe: Mutex<Option<ProbeFn>>,
+    managed_outside: std::sync::atomic::AtomicBool,
     fields: Mutex<Fields>,
     /// `this.lock` (async-mutex): first come, first served.
     lock: tokio::sync::Mutex<()>,
@@ -784,6 +785,7 @@ impl EmissaryRecomp {
             arch,
             fetch: Mutex::new(fetch),
             probe: Mutex::new(probe),
+            managed_outside: Default::default(),
             fields: Mutex::new(Fields::default()),
             lock: tokio::sync::Mutex::new(()),
         }))
@@ -929,8 +931,8 @@ impl EmissaryRecomp {
 
     /// The latest release for this computer (asked again after 10 minutes, or with `refresh`); None when unknown.
     pub async fn latest(&self, refresh: bool) -> Option<EmissaryRelease> {
-        // iOS: the engine is built into the app (its version is the app's), never downloaded.
-        if !self.supported() || cfg!(target_os = "ios") {
+        // Releases managed outside (iOS: the engine is built into the app; mobile: a pinned version): never downloaded.
+        if !self.supported() || self.0.managed_outside.load(std::sync::atomic::Ordering::SeqCst) {
             return None;
         }
         {
@@ -2353,6 +2355,9 @@ impl EmissaryRecomp {
     pub fn set_probe(&self, probe: ProbeFn) {
         *self.0.probe.lock().unwrap() = Some(probe);
     }
+
+    /// The program's releases are managed outside (iOS's built-in engine, a pinned version): `latest()` returns nothing, whenever it is set.
+    pub fn set_releases_managed_outside(&self, on: bool) { self.0.managed_outside.store(on, std::sync::atomic::Ordering::SeqCst); (self.f().release, self.f().release_at, self.f().release_error) = (None, 0.0, None); }
 
     #[doc(hidden)]
     pub fn test_set_probe(&self, probe: ProbeFn) {

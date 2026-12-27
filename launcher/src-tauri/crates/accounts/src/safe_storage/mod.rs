@@ -11,6 +11,7 @@
 //!
 //! It is made when the accounts are set up, and usable at once.
 
+pub mod given;
 pub mod os_crypt;
 
 pub mod linux;
@@ -77,7 +78,7 @@ impl SafeStorage {
         #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = user_data;
-            Self::new(Arc::new(linux::LinuxOsCrypt::for_app(app_name)))
+            Self::new(given::given().unwrap_or_else(|| Arc::new(linux::LinuxOsCrypt::for_app(app_name))))
         }
     }
 }

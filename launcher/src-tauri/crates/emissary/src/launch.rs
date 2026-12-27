@@ -381,7 +381,12 @@ async fn link_or_replace(target: &str, link: &str) -> EmissaryResult<()> {
             return Err(EmissaryError::plain("Emissary is already open. Close it first."));
         }
     }
-    if let Err(err) = tokio::fs::hard_link(target, link).await {
+    // (Android lets no app make a hard link.)
+    #[cfg(not(target_os = "android"))]
+    use tokio::fs::hard_link;
+    #[cfg(target_os = "android")]
+    use tokio::fs::symlink as hard_link;
+    if let Err(err) = hard_link(target, link).await {
         let node = ppo_common::node_error::NodeError::from_io_dest(&err, "link", target, link);
         return Err(EmissaryError::plain(format!(
             "Could not link the SD card into EmissaryRecomp's folder ({}). It must be on the same drive as the game files.",

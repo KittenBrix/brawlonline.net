@@ -294,9 +294,9 @@ pub fn setup(registry: &mut Registry, events: Events, deps: GameAssetsSetup) -> 
             move || {
                 let inner = inner.clone();
                 async move {
-                    // iOS runs no programs, so there is no DolphinTool to read the disc with; the
+                    // The mobile apps run no programs, so there is no DolphinTool to read the disc with; the
                     // launcher keeps its own look there, as Android's does (ANDROID.md).
-                    if cfg!(target_os = "ios") {
+                    if ppo_common::constants::dolphin_absent::dolphin_absent() {
                         return Ok(None);
                     }
                     inner.sources().await

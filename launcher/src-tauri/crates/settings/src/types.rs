@@ -486,8 +486,8 @@ impl SettingsSchema {
             use_monthly_subfolders: f(s, "useMonthlySubfolders", &d.use_monthly_subfolders),
             extra_slp_paths: f(s, "extraSlpPaths", &d.extra_slp_paths),
             launch_game_on_play: f(s, "launchGameOnPlay", &d.launch_game_on_play),
-            // iOS runs no Dolphin: the app's own EmissaryRecomp plays, whatever the file says.
-            play_project_plus_with: if cfg!(target_os = "ios") {
+            // The mobile apps run no Dolphin: the app's own EmissaryRecomp plays, whatever the file says.
+            play_project_plus_with: if ppo_common::constants::dolphin_absent::dolphin_absent() {
                 PlayProjectPlusWith::Emissary
             } else {
                 f(s, "playProjectPlusWith", &d.play_project_plus_with)

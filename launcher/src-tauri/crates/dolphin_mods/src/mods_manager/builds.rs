@@ -230,9 +230,9 @@ impl ModsManager {
         let this = self.clone();
         let next = spawn_done(async move {
             previous.await;
-            // iOS: Other Games rooms play in Dolphin, which the app has not, and their cards are
+            // The mobile apps: Other Games rooms play in Dolphin, which the app has not, and their cards are
             // read by DolphinTool, which it cannot run.
-            if cfg!(target_os = "ios") {
+            if ppo_common::constants::dolphin_absent::dolphin_absent() {
                 return;
             }
             if let Err(err) = this.do_refresh_built_in(BuiltInKind::PPlus).await {
