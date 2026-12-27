@@ -99,7 +99,6 @@ Each part is tried on a phone before the next. Nothing is released without the o
 - A phone has one `User` folder for games and replays, so a replay's settings are put in it for that start and the next
   start writes the player's again.
 - A video is made with Dolphin in front (there is no hidden one that has the phone's encoder), then moved to Movies.
-- A bug report has no log of the phone's own.
 - Normal input delay plays as Smooth, as before. Changed to Normal from the launcher during a game, it is Normal until the
   game ends.
 - What the player changes in Settings with it on is not carried back when it is turned off.
