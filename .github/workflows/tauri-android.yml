@@ -1,0 +1,382 @@
+# The Tauri Android app (docs/mobile-backends.md 5.5; plan task D1): this repository's launcher (launcher/src-tauri/app,
+# its Gradle project in app/gen/android) with its page and game plugin, as one signed arm64 release APK (R8 minified).
+# EmissaryRecomp's engine is not in it: the app downloads the pack from the android-v* releases. Published as the GitHub
+# release tauri-android-v<appVersion>[-<n>] with BrawlOnline-<tag>-arm64.apk and SHA256SUMS: the names the app's updater
+# (mobile/android/app_update.rs) reads.
+#
+# Rules that protect the current app (android.yml): the tag starts tauri-android-v, which its robots, its updater and
+# matchmaking ignore; and no file ending -Android-arm64.zip is ever attached (its EmissaryPack.java takes the newest
+# release with one). Neither this file nor its release touches android*.yml or ios*.yml.
+#
+# Started by hand (Actions > Tauri Android > Run workflow: a build number and "Publish") or by a pushed tag
+# tauri-android-v<appVersion>[-<n>]. Not on push or pull_request: it signs. The release is a PRERELEASE unless "prerelease"
+# is turned off; the updater passes prereleases over. Promoting one is task D3's (tauri-android-promote.yml, not here).
+# Without "Publish" the signed APK is kept as the run's artifact for 7 days.
+#
+# The version is android.lock's appVersion; a rebuild -<n> of it is built with -PappBuild=<n>, so the APK's versionCode
+# (major * 1000000 + minor * 10000 + patch * 100 + n) is its tag's, as the updater requires.
+#
+# Needs (Settings > Secrets and variables > Actions), the same NAMES as android.yml:
+#   secret EMISSARY_KEYSTORE_BASE64    the release keystore (.jks), base64: the CURRENT app's key; the updater accepts only
+#                                      the installed app's certificate
+#   secret EMISSARY_KEYSTORE_PASSWORD  its password
+#   secret EMISSARY_KEY_ALIAS          the key's alias
+#   secret EMISSARY_KEY_PASSWORD       the key's password (empty: the keystore's)
+# Without the keystore a run that does not publish is signed with a throwaway key (a warning; its APK cannot update
+# anything); publishing fails.
+# Optional: secret RANK_BADGES_TOKEN (as android.yml; without it the plugin has blank rank badges);
+#   variable TAURI_ANDROID_CERT_SHA256  the SHA-256 of the release certificate: a signed APK with another one fails;
+#   variable TAURI_ANDROID_RUNNER       a JSON runs-on (default "ubuntu-latest"; a self-hosted Linux runner needs
+#                                       ANDROID_HOME with cmdline-tools, JDK 17, Rust, git, python3, jq and gh).
+name: Tauri Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build number of this appVersion (0-99): tauri-android-v<appVersion>-<n>; 0 makes tauri-android-v<appVersion>'
+        required: false
+        default: '0'
+      publish:
+        description: 'Publish the GitHub release (off: keep the signed APK as a workflow artifact for 7 days)'
+        type: boolean
+        default: false
+      prerelease:
+        description: 'Publish it as a prerelease, which the app''s updater skips (promotion is a separate step)'
+        type: boolean
+        default: true
+  push:
+    tags: ['tauri-android-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-android-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: '1'
+  APP_ID: net.brawlonline.tauri
+  # Rust target for the one ABI that is released.
+  RUST_TARGET: aarch64-linux-android
+
+jobs:
+  # The tag, the app's version and versionCode (a rebuild's -<n> is the number), and whether the tag is already published.
+  check:
+    runs-on: ${{ fromJSON(vars.TAURI_ANDROID_RUNNER || '"ubuntu-latest"') }}
+    outputs:
+      sha: ${{ github.sha }}
+      tag: ${{ steps.version.outputs.tag }}
+      app_version: ${{ steps.version.outputs.app_version }}
+      build: ${{ steps.version.outputs.build }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      published: ${{ steps.version.outputs.published }}
+      publish: ${{ steps.version.outputs.publish }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+          PUBLISH_INPUT: ${{ inputs.publish }}
+          PRERELEASE_INPUT: ${{ inputs.prerelease }}
+        run: |
+          version="$(jq -er .appVersion android.lock)"
+          [[ $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::android.lock appVersion $version is not major.minor.patch"; exit 1; }
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+            [[ $tag =~ ^tauri-android-v([0-9]+\.[0-9]+\.[0-9]+)(-([0-9]{1,2}))?$ ]] ||
+              { echo "::error::tag $tag is not tauri-android-v<major.minor.patch>[-<n>]"; exit 1; }
+            [[ ${BASH_REMATCH[1]} == "$version" ]] ||
+              { echo "::error::tag $tag is not this commit's android.lock appVersion $version"; exit 1; }
+            n="${BASH_REMATCH[3]:-0}"
+            publish=true prerelease=true   # a tag cannot be told otherwise: promotion is separate
+          else
+            n="${BUILD:-0}"
+            [[ $n =~ ^[0-9]{1,2}$ ]] || { echo "::error::build number $n is not 0-99"; exit 1; }
+            publish="${PUBLISH_INPUT:-false}" prerelease="${PRERELEASE_INPUT:-true}"
+          fi
+          n=$((10#$n))
+          tag="tauri-android-v$version"; [[ $n == 0 ]] || tag="$tag-$n"
+          # The updater works the same number out of a release's tag (docs/mobile-backends.md 5.5).
+          IFS=. read -r major minor patch <<< "$version"
+          code=$(( major * 1000000 + minor * 10000 + patch * 100 + n ))
+          published=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && published=true
+          {
+            echo "tag=$tag"
+            echo "app_version=$version"
+            echo "build=$n"
+            echo "version_code=$code"
+            echo "published=$published"
+            echo "publish=$publish"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+          echo "$tag: versionCode $code, -PappBuild=$n, publish $publish, prerelease $prerelease, already published $published"
+          [[ $published == false ]] || echo "::notice::$tag is already published: nothing to build"
+
+  # The game plugin (PPOnline.rel, as ios.yml and android.yml build it) and the launcher's page (release/app/dist), named
+  # as appVersion (app/gen/android/scripts/build-page.sh, which is the iOS page build).
+  page:
+    needs: check
+    if: needs.check.outputs.published != 'true'
+    runs-on: ${{ fromJSON(vars.TAURI_ANDROID_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/ci-cache/toolchains
+          key: gamecode-toolchain-${{ hashFiles('client/tools/gamecode/setup_toolchain.py') }}
+      - name: Game plugin
+        working-directory: client
+        # The plugin's build fetches the rank badges, and in CI refuses to make blank ones without RANK_BADGES_TOKEN:
+        # the empty CI lets a repository without the token build with blank badges (android.yml's step).
+        env:
+          CI: ''
+          RANK_BADGES_TOKEN: ${{ secrets.RANK_BADGES_TOKEN }}
+        run: |
+          git submodule update --init --recursive --depth 1 -- game-code
+          mkdir -p ~/ci-cache/toolchains
+          ln -sfn ~/ci-cache/toolchains toolchains
+          python3 tools/gamecode/setup_toolchain.py
+          sh game-code/build.sh
+          ls -l game-code/PPOnline/PPOnline.rel
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: client/launcher/package-lock.json
+      - name: Rank badges
+        working-directory: client
+        env:
+          CI: ''
+          RANK_BADGES_TOKEN: ${{ secrets.RANK_BADGES_TOKEN }}
+        run: bash tools/rank-badges/fetch_badges.sh
+      - name: Launcher page
+        working-directory: client/launcher
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PPO_PLUGIN_PATH: ${{ github.workspace }}/client/game-code/PPOnline/PPOnline.rel
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run stage:plugin
+          bash src-tauri/app/gen/android/scripts/build-page.sh
+          test -f release/app/dist/renderer/index.html
+          test -f release/app/dist/tauri/bridge.js
+          test -f release/plugins/PPOnline.rel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page-tauri-android
+          path: client/launcher/release/app/dist/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugins-tauri-android
+          path: client/launcher/release/plugins/
+          retention-days: 3
+          if-no-files-found: error
+
+  # Rust (arm64), the staged SDL and TouchControls Java (scripts/stage-sdl.sh, run by Gradle) and Gradle's release build
+  # (R8), then zipalign, signing, checks and SHA256SUMS.
+  apk:
+    needs: [check, page]
+    if: needs.check.outputs.published != 'true'
+    runs-on: ${{ fromJSON(vars.TAURI_ANDROID_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 75
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      VERSION_CODE: ${{ needs.check.outputs.version_code }}
+      APP_BUILD: ${{ needs.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add "$RUST_TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/launcher/src-tauri -> target
+          key: tauri-android
+      # The SDK parts app/build.gradle.kts names (compileSdk, buildToolsVersion, ndkVersion), read from it, not repeated.
+      - name: Android SDK and NDK
+        working-directory: client/launcher/src-tauri/app/gen/android
+        run: |
+          : "${ANDROID_HOME:=${ANDROID_SDK_ROOT:-}}"
+          [[ -n $ANDROID_HOME ]] || { echo "::error::ANDROID_HOME is not set: this runner has no Android SDK"; exit 1; }
+          gradle_kts=app/build.gradle.kts
+          compile_sdk=$(sed -n 's/.*compileSdk = \([0-9]*\).*/\1/p' "$gradle_kts")
+          build_tools=$(sed -n 's/.*buildToolsVersion = "\(.*\)".*/\1/p' "$gradle_kts")
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' "$gradle_kts")
+          [[ -n $compile_sdk && -n $build_tools && -n $ndk ]] || { echo "::error::cannot read the SDK versions from $gradle_kts"; exit 1; }
+          sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "platforms;android-$compile_sdk" "build-tools;$build_tools" "ndk;$ndk" >/dev/null
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/$build_tools"
+            # build-app.sh uses ANDROID_NDK_LATEST_HOME, then ANDROID_NDK_HOME: the NDK Gradle strips with.
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk"
+            echo "ANDROID_NDK_LATEST_HOME=$ANDROID_HOME/ndk/$ndk"
+          } >> "$GITHUB_ENV"
+          echo "SDK platform $compile_sdk, build-tools $build_tools, NDK $ndk"
+      - uses: actions/download-artifact@v4
+        with:
+          name: page-tauri-android
+          path: client/launcher/release/app/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugins-tauri-android
+          path: client/launcher/release/plugins
+      # scripts/build-apk.sh release arm64-v8a, with -PappBuild and without its page build (the page job made it): the Rust
+      # build first (Gradle cannot load the project before it has written tauri.settings.gradle), then Gradle, which
+      # builds it again (a no-op), stages SDL's Java (scripts/stage-sdl.sh) and shrinks with R8.
+      - name: Build the release APK
+        working-directory: client/launcher/src-tauri/app/gen/android
+        run: |
+          bash scripts/build-rust.sh release "$PWD/build/rust" arm64-v8a
+          rm -r build/rust
+          ./gradlew --console=plain :app:assembleRelease -Pabi=arm64-v8a "-PappBuild=$APP_BUILD"
+          ls -l app/build/outputs/apk/release
+      # The release key: the same one as the installed app, or the updater refuses the APK. Written for this step only.
+      - name: Align and sign
+        working-directory: client/launcher/src-tauri/app/gen/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.EMISSARY_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.EMISSARY_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.EMISSARY_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.EMISSARY_KEY_PASSWORD }}
+          PUBLISH: ${{ needs.check.outputs.publish }}
+        run: |
+          set -euo pipefail
+          unsigned=$(ls app/build/outputs/apk/release/*.apk)
+          [[ $(wc -w <<<"$unsigned") == 1 ]] || { echo "::error::expected one release APK, found: $unsigned"; exit 1; }
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          aligned="$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/zipalign" -f -P 16 -v 4 "$unsigned" "$aligned" >/dev/null
+          "$BUILD_TOOLS/zipalign" -c -P 16 4 "$aligned"
+          umask 077
+          ks="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$ks"' EXIT
+          if [[ -n $KEYSTORE_BASE64 ]]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
+            sign=(--ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS)
+            [[ -z $KEY_PASS ]] || sign+=(--key-pass env:KEY_PASS)
+          else
+            [[ $PUBLISH != true ]] || { echo "::error::no EMISSARY_KEYSTORE_BASE64: a release must be signed with the release key"; exit 1; }
+            echo "::warning::no EMISSARY_KEYSTORE_BASE64: the APK is signed with a throwaway key; it cannot update an installed app"
+            KS_PASS=throwaway-$RANDOM$RANDOM KEY_ALIAS=throwaway
+            keytool -genkeypair -keystore "$ks" -storepass:env KS_PASS -keypass:env KS_PASS -alias throwaway -keyalg RSA -keysize 2048 \
+              -validity 2 -dname "CN=throwaway" >/dev/null 2>&1
+            sign=(--ks "$ks" --ks-key-alias throwaway --ks-pass env:KS_PASS)
+          fi
+          apk="$out/BrawlOnline-$TAG-arm64.apk"
+          # --min-sdk-version is the APK's own; v1 signing is not needed from minSdk 30.
+          "$BUILD_TOOLS/apksigner" sign "${sign[@]}" --out "$apk" "$aligned"
+          rm -f "$ks"
+          echo "APK=$apk" >> "$GITHUB_ENV"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          # R8's mapping, for reading a crash report of this build.
+          cp app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/mapping.txt"
+      - name: Verify
+        env:
+          CERT_PIN: ${{ vars.TAURI_ANDROID_CERT_SHA256 }}
+          THROWAWAY: ${{ secrets.EMISSARY_KEYSTORE_BASE64 == '' }}
+        run: |
+          set -euo pipefail
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true\|Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/certs.txt" ||
+            { echo "::error::the APK is not v2 or v3 signed"; exit 1; }
+          cert=$(sed -n 's/.*certificate SHA-256 digest: \([0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/certs.txt" | head -1)
+          echo "signing certificate SHA-256: $cert"
+          if [[ -n $CERT_PIN && $THROWAWAY != true ]]; then
+            [[ ${CERT_PIN,,} == "$cert" ]] || { echo "::error::signed with $cert, not the release certificate $CERT_PIN"; exit 1; }
+          fi
+          badging=$("$BUILD_TOOLS/aapt2" dump badging "$APK")
+          grep -q "^package: name='$APP_ID' versionCode='$VERSION_CODE' " <<<"$badging" ||
+            { echo "::error::the APK's package/versionCode is not $APP_ID / $VERSION_CODE (its tag's)"; head -1 <<<"$badging"; exit 1; }
+          ! grep -q '^application-debuggable' <<<"$badging" || { echo "::error::the APK is debuggable"; exit 1; }
+          grep -q "native-code: 'arm64-v8a'$" <<<"$badging" || { echo "::error::the APK is not arm64-v8a only: $(grep native-code <<<"$badging")"; exit 1; }
+          # R8 ran (a minified build has its mapping), and the fake test engine is not in a release.
+          [[ -s $RUNNER_TEMP/mapping.txt ]] || { echo "::error::no R8 mapping: the release was not minified"; exit 1; }
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libbrawl_online_launcher_lib.so' || { echo "::error::the Rust library is not in the APK"; exit 1; }
+          ! unzip -l "$APK" | grep -q 'libfake_engine' || { echo "::error::the test engine is in the release APK"; exit 1; }
+          ! unzip -l "$APK" | grep -qE 'lib/(x86|x86_64|armeabi-v7a)/' || { echo "::error::the APK has libraries of another ABI"; exit 1; }
+          echo "ok: $(head -1 <<<"$badging")"
+      - name: SHA256SUMS
+        run: |
+          cd "$OUT"
+          ls
+          # Only the APK: the current app's pack reader takes a release by a file ending -Android-arm64.zip, never attached here.
+          ! ls | grep -q -- '-Android-arm64\.zip$'
+          sha256sum "BrawlOnline-$TAG-arm64.apk" > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tauri-android-apk
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tauri-android-r8-mapping
+          path: ${{ runner.temp }}/mapping.txt
+          retention-days: 90
+          if-no-files-found: error
+
+  # The release: a prerelease unless turned off. The files the updater reads, and nothing the current app reads.
+  publish:
+    needs: [check, apk]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ${{ fromJSON(vars.TAURI_ANDROID_RUNNER || '"ubuntu-latest"') }}
+    permissions:
+      contents: write  # gh release create
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tauri-android-apk
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.app_version }}
+          SHA: ${{ needs.check.outputs.sha }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cd out
+          [[ $TAG == tauri-android-v* ]] || { echo "::error::tag $TAG does not start tauri-android-v"; exit 1; }
+          ! ls | grep -q -- '-Android-arm64\.zip$' || { echo "::error::a file ending -Android-arm64.zip would be taken by the current app"; exit 1; }
+          [[ $(ls | sort | tr '\n' ' ') == "BrawlOnline-$TAG-arm64.apk SHA256SUMS " ]] || { echo "::error::unexpected files: $(ls)"; exit 1; }
+          sha256sum -c SHA256SUMS
+          cat > notes.md <<EOF
+          Brawl Online $VERSION for Android (Tauri app, arm64 phones, Android 11 or newer), built from \`${SHA::9}\`. App id
+          \`net.brawlonline.tauri\`: it installs beside the current Brawl Online Android app, and is not an update of it.
+          EOF
+          pre=()
+          if [[ $PRERELEASE == true ]]; then
+            pre=(--prerelease)
+            printf '\n**Prerelease:** the app does not update to it yet. Install the APK to try it.\n' >> notes.md
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Brawl Online $VERSION (Tauri Android)" \
+            "${pre[@]}" --notes-file notes.md "BrawlOnline-$TAG-arm64.apk" SHA256SUMS
