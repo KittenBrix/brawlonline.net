@@ -101,7 +101,8 @@ pub fn default_app_settings_at(root_slp_path: String) -> AppSettings {
             enable_rank_display: true,
             notification_sounds: true,
             notification_volume: 15.0,
-            interface_zoom: 100.0,
+            // (The Tauri Android app: a phone held upright gets the phone layout from here on, viewport.rs.)
+            interface_zoom: if cfg!(target_os = "android") && ppo_common::constants::dolphin_absent::dolphin_programs_absent() { 175.0 } else { 100.0 },
             theme_color: None,
             launcher_font: "game".into(),
             disable_animations: false,
