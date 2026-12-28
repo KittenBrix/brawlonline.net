@@ -221,7 +221,7 @@ object EngineHost {
     val names = listOf(EngineActivity::class.java, SdlEngineActivity::class.java, DolphinEngineActivity::class.java).map { it.name }
     try {
       context.getSystemService(ActivityManager::class.java).appTasks
-        .filter { it.taskInfo.baseIntent.component?.className in names }
+        .filter { it.taskInfo?.baseIntent?.component?.className in names }
         .forEach { it.finishAndRemoveTask() }
     } catch (e: RuntimeException) {
       Log.i(TAG, "EngineHost: the game's task is gone already ($e)")

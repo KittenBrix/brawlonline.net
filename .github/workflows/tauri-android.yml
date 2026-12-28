@@ -272,11 +272,12 @@ jobs:
             echo "CCACHE_MAXSIZE=2G"
           } >> "$GITHUB_ENV"
           df -h "$GITHUB_WORKSPACE" | tail -1
-      - uses: actions/cache@v4
+      # Saved below as soon as Dolphin is compiled, also when something after it fails.
+      - uses: actions/cache/restore@v4
         if: inputs.dolphin
         with:
           path: ${{ runner.temp }}/ccache
-          key: tauri-dolphin-ccache-${{ github.run_id }}
+          key: tauri-dolphin-ccache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: tauri-dolphin-ccache-
       # scripts/build-apk.sh release arm64-v8a, with -PappBuild and without its page build (the page job made it): the Rust
       # build first (Gradle cannot load the project before it has written tauri.settings.gradle), then Gradle, which
@@ -294,6 +295,12 @@ jobs:
             ./gradlew --console=plain :app:assembleRelease -Pabi=arm64-v8a "-PappBuild=$APP_BUILD"
           fi
           ls -l app/build/outputs/apk/release
+      - uses: actions/cache/save@v4
+        if: always() && inputs.dolphin
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: tauri-dolphin-ccache-${{ github.run_id }}-${{ github.run_attempt }}
       # The release key: the same one as the installed app, or the updater refuses the APK. Written for this step only.
       - name: Align and sign
         working-directory: client/launcher/src-tauri/app/gen/android
