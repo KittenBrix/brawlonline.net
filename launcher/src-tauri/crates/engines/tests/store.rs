@@ -150,6 +150,8 @@ fn installs_and_selects() {
     let folder = store.folder(&native_id("1.4.2"));
     assert_eq!(folder, bench.engines().join("native/1.4.2"));
     assert_eq!(fs::read_to_string(folder.join("lib/libgame.so")).unwrap(), "native 1.4.2");
+    // The store marks files read-only with a unix mode (Android may refuse to load code that is still writable).
+    #[cfg(unix)]
     assert!(fs::metadata(folder.join("lib/libgame.so")).unwrap().permissions().readonly());
     assert!(!folder.join("lib/extra.so").exists(), "a file its manifest doesn't name");
 
