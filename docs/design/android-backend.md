@@ -90,7 +90,12 @@ Each part is tried on a phone before the next. Nothing is released without the o
 
 ## Known gaps
 
-- There is no DolphinTool on a phone. What needs it (reading a disc image, a game's pictures) stays with the app.
+- There is no DolphinTool on a phone. What needs it (reading a disc image, a game's pictures) stays with the app, and the
+  backend's own events about that are not passed on to the pages (`electron_shim.ts` `emitDesktop`).
+- The games the player added on the phone are the page's (`desktop_other_games.ts`): the backend doesn't know them.
+- **Other Games rooms don't work yet.** `dolphin_mods` reads each game's disc and card with DolphinTool before it is in the
+  list, so Brawl, Project+ and the downloaded mods fail there ("spawn .../engine/dolphin-tool ENOENT"). `ModsSetup.base`
+  can take a phone's own reader, but `install_modules.rs` passes none.
 - A start of the backend writes the desktop's settings into `User/Config/Dolphin.ini` (`[Online]`), as the old one does.
 - The backend takes a phone for Linux, so what it says about the system (`getAppBootstrapSync`) stays the page's own.
 - Android's EmissaryRecomp is an add-on of the app's that the desktop's code can't see. That code starts "Dolphin" with

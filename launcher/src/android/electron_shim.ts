@@ -90,9 +90,19 @@ window.__androidBridge = {
     if (listeners.has(name)) deliver(name, decode(payloadJson));
   },
   emitDesktop(name, payloadJson) {
-    if (listeners.has(name)) deliver(name, fromDesktop(payloadJson));
+    // What the app keeps for itself (the characters' icons) is the app's to tell: the desktop's code can't read the
+    // phone's disc, and its "no icons" would take away the app's.
+    if (!listeners.has(name) || !desktopAnswers(name)) return;
+    const payload = fromDesktop(payloadJson);
+    deliver(name, desktopEventChanges.get(name)?.(payload) ?? payload);
   },
 };
+
+const desktopEventChanges = new Map<string, (payload: any) => unknown>();
+/** What the phone adds to an event of the desktop's backend before the pages hear it. */
+export function changeDesktopEvent(name: string, change: (payload: any) => unknown): void {
+  desktopEventChanges.set(name, change);
+}
 
 function deliver(name: string, payload: unknown) {
   for (const listener of Array.from(listeners.get(name) ?? [])) {

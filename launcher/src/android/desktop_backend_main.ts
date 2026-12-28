@@ -4,6 +4,7 @@ import { gameOpenNow } from "@/lib/dolphin/use_dolphin_store";
 
 import { ipc_brawlbackGetState } from "../dolphin/brawlback/ipc";
 import { ipc_netplayFocused } from "../dolphin/ipc";
+import { ipc_getGameStageIcons } from "../game_assets/ipc";
 import { ipc_listSystemFonts } from "../main/ipc";
 import {
   ipc_multiviewDragEnd,
@@ -11,6 +12,8 @@ import {
   ipc_multiviewGetState,
   ipc_multiviewOpen,
 } from "../spectate/ipc";
+// The games the player added on the phone.
+import "./desktop_other_games";
 import { NO_BRAWLBACK } from "./brawlback_state";
 import { setupControllerMode } from "./controller_mode";
 
@@ -27,3 +30,5 @@ ipc_multiviewDragEnd.main!.handle(async () => ({ cell: null }));
 ipc_brawlbackGetState.main!.handle(async () => NO_BRAWLBACK);
 // A web view can't use the phone's fonts by name.
 ipc_listSystemFonts.main!.handle(async () => ({ families: [] }));
+// A mod's stage icons: none, so the stage pickers show the names (as main.ts).
+ipc_getGameStageIcons.main!.handle(async () => ({ stages: null }));
