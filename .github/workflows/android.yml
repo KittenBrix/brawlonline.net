@@ -629,7 +629,9 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
-          "$sdkmanager" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;30.0.15729638' 'cmake;3.31.6' > /dev/null
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;30.0.15729638' 'cmake;3.31.6' > "$RUNNER_TEMP/sdk.txt" ||
+            { tail -c 3000 "$RUNNER_TEMP/sdk.txt"; echo "::error::sdkmanager could not install the SDK parts"; exit 1; }
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/gradle.zip" "$GRADLE_URL"
           echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
