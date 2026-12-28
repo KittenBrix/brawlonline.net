@@ -443,10 +443,10 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
-          key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
+          key: emissary-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
           restore-keys: |
-            build-android-arm64-${{ steps.image.outputs.id }}-
-            build-android-arm64-
+            emissary-android-arm64-${{ steps.image.outputs.id }}-
+            emissary-android-arm64-
       - name: Unpack the build cache
         if: steps.cache.outputs.cache-matched-key != ''
         env:
@@ -514,7 +514,9 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          log=build/logs/android-build.log
+          # (Windows PowerShell writes it in UTF-16.)
+          log=$RUNNER_TEMP/android-build.txt
+          tr -d '\000\r' < build/logs/android-build.log > "$log"
           {
             echo "### EmissaryRecomp: $(grep -c 'Building ' "$log" || true) of $(ls -R build/android-arm64 | grep -cE '\.(o|obj)$') objects compiled"
             echo '```'
@@ -571,7 +573,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
-          key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
+          key: emissary-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
       # The pack itself, for a later build of the same (a release's is found without it).
       - name: Has it an id?
         id: stamped
