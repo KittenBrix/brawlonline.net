@@ -35,6 +35,14 @@ pub struct AppBootstrap {
     /// iOS (left out elsewhere): the page's switch for what only iOS does differently.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub is_ios: bool,
+    /// The Tauri mobile apps (iOS, and the Tauri Android app): the page's switch for what differs from the
+    /// older Electron-shim Android app, which has `is_android` but not this. Left out elsewhere.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_tauri_mobile: bool,
+    /// A Tauri mobile app that has a Dolphin of its own (Android's, when it was built in): the page then has what
+    /// `is_tauri_mobile` leaves out for want of one. Left out elsewhere, the desktop included.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_dolphin: bool,
 }
 
 /// macos-release 3.4.0's names by Darwin major version (what os-name 5.1.0 asks).
@@ -187,27 +195,32 @@ pub fn get_app_bootstrap(app: &AppInfo, env: BootstrapEnv, update_state: Option<
             // iOS reports the Linux platform to the launcher's code; its system is iOS on Darwin.
             if cfg!(target_os = "ios") {
                 format!("iOS (Darwin {})", os_release())
+            } else if cfg!(target_os = "android") {
+                format!("Android (Linux {})", os_release())
             } else {
                 operating_system_name(app.platform.node_name(), &os_release())
             }
         })
         .clone();
     let ios = cfg!(target_os = "ios");
+    let mobile = ios || cfg!(target_os = "android");
 
     AppBootstrap {
         operating_system,
         flags: *env.flags,
         is_development: env.is_development,
         is_mac: app.platform == Platform::Mac,
-        is_linux: app.platform == Platform::Linux && !ios,
+        is_linux: app.platform == Platform::Linux && !mobile,
         is_windows: app.platform == Platform::Windows,
         arch: ppo_core::node_arch().to_string(),
         locale: app.locale.clone(),
         update_state,
         launcher_update_mode: get_launcher_update_mode(app.platform.node_name()),
         test_mode: env.test_mode,
-        is_android: ios,
+        is_android: mobile,
         is_ios: ios,
+        is_tauri_mobile: mobile,
+        has_dolphin: mobile && !ppo_common::constants::dolphin_absent::dolphin_absent(),
     }
 }
 

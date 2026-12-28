@@ -1,8 +1,11 @@
-//! iOS: Multiview's window of four games is not on a phone (one game at a time). The same API as
+//! iOS and Android: Multiview's window of four games is not on a phone (one game at a time). The same API as
 //! ../multiview_window.rs, doing nothing.
 
 use ppo_spectate::multiview::{Multiview, MultiviewWindow};
+use ppo_core::Scope;
 use serde_json::Value;
+
+const LOG: Scope = Scope::new("multiview");
 
 pub fn set_multiview(_multiview: Multiview) {}
 
@@ -12,7 +15,7 @@ pub struct AppMultiviewWindow;
 
 impl MultiviewWindow for AppMultiviewWindow {
     fn open(&self) {
-        log::info!("Multiview is not available on iOS");
+        LOG.info(format!("Multiview is not available on {}", crate::mobile::OS_NAME));
     }
     fn cell_at_pointer(&self) -> Option<usize> {
         None

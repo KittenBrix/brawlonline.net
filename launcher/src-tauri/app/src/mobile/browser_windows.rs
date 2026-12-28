@@ -1,4 +1,4 @@
-//! iOS: web pages are not opened in windows of their own (a phone has one window): the address
+//! iOS and Android: web pages are not opened in windows of their own (a phone has one window): the address
 //! opens in the system's browser instead. The same API as ../browser_windows.rs.
 
 use crate::host::Host;

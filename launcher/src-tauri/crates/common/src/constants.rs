@@ -30,3 +30,7 @@ mod tests {
         assert!(!super::app_version().is_empty());
     }
 }
+
+/// Whether this build has a Dolphin (the fork's; here because upstream's lib.rs then needs no edit).
+#[path = "dolphin_absent.rs"]
+pub mod dolphin_absent;

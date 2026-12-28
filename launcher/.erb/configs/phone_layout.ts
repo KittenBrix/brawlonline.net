@@ -41,6 +41,14 @@ export const SHARED_SWAPS: PhoneSwap[] = [
     file: /\/renderer\/pages\/settings\/(addons_settings\/addons_settings|dolphin_settings\/dolphin_settings|game_settings\/input_display_setting|game_settings\/play_project_plus_with_setting|settings_kit)\.tsx$/,
     by: phone("shared/settings_parts.tsx"),
   },
+  {
+    file: /\/renderer\/(initialize_app|lib\/dolphin\/dolphin|lib\/dolphin\/handle_dolphin_exit_code)\.messages\.ts$/,
+    by: phone("shared/dolphin_words.ts"),
+  },
+  {
+    file: /\/renderer\/pages\/settings\/help_page\/support_box\/support_box\.messages\.ts$/,
+    by: phone("shared/support_box_messages.ts"),
+  },
 ];
 
 /** The Android app alone. */
@@ -52,6 +60,21 @@ export const ANDROID_SWAPS: PhoneSwap[] = [
   {
     file: /\/renderer\/pages\/skins\/(costume_picker|generate_art|import_button|marks|picture_menu|place_button|use_auto_art|viewer)\.tsx?$/,
     by: phone("skins_parts.tsx"),
+  },
+];
+
+/**
+ * The Tauri apps alone (src/android/phone/tauri/): what the Tauri Android app has beyond SHARED_SWAPS; on iOS, which has
+ * the same bundle, each is upstream's own.
+ */
+export const TAURI_SWAPS: PhoneSwap[] = [
+  { file: /\/renderer\/lib\/emissary\/use_emissary\.ts$/, by: phone("tauri/use_emissary.ts") },
+  { file: /\/renderer\/pages\/play\/play_page\.tsx$/, by: phone("tauri/play_page.tsx") },
+  { file: /\/renderer\/pages\/leaderboard\/leaderboard_page\.tsx$/, by: phone("tauri/leaderboard_page.tsx") },
+  { file: /\/renderer\/pages\/skins\/skins_page\.tsx$/, by: phone("tauri/skins_page.tsx") },
+  {
+    file: /\/renderer\/pages\/skins\/(generate_art|picture_menu|use_auto_art|viewer)\.tsx?$/,
+    by: phone("tauri/skins_parts.tsx"),
   },
 ];
 
@@ -145,11 +168,10 @@ export function withPhoneLayout(
   app: "android" | "ios",
   entry: string[],
 ): webpack.Configuration {
-  const android = app === "android";
-  configuration.entry = [...entry, phone("shared/shared.css"), ...(android ? [phone("phone.css")] : [])];
+  configuration.entry = [...entry, phone("shared/back.ts"), phone("shared/shared.css"), phone("phone.css")];
   configuration.plugins = [
     ...(configuration.plugins ?? []),
-    new PhoneSwaps(android ? [...SHARED_SWAPS, ...ANDROID_SWAPS] : SHARED_SWAPS),
+    new PhoneSwaps([...SHARED_SWAPS, ...(app === "android" ? ANDROID_SWAPS : TAURI_SWAPS)]),
   ];
   nameClasses(configuration);
   return configuration;

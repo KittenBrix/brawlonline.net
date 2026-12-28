@@ -170,8 +170,8 @@ impl DolphinManager {
                 }
             }
         }
-        // iOS has no Dolphin to fall back to: the reason EmissaryRecomp did not start is the answer.
-        if cfg!(target_os = "ios") {
+        // The mobile apps have no Dolphin to fall back to: the reason EmissaryRecomp did not start is the answer.
+        if ppo_common::constants::dolphin_absent::dolphin_absent() {
             let why = emissary_fallback.as_ref().map_or_else(|| "nothing to play: no SD card".to_owned(), |f| f.to_string());
             LOG.error(format!("EmissaryRecomp did not start: {why}"));
             return Err(InstallError::new(format!("The game could not start ({why}).")));

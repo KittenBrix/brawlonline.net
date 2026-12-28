@@ -264,9 +264,9 @@ impl AppForMain for MainApp {
     fn operating_system(&self) -> String {
         // iOS: "iPadOS 17.6.1 (iPad12,1)". The platform there is "linux" (ppo_core::Platform has no iOS), which
         // named it "Linux 23.6 (23.6.0)" after the Darwin kernel (bug reports #911, #926).
-        #[cfg(target_os = "ios")]
+        #[cfg(mobile)]
         return crate::host::system::operating_system();
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(desktop)]
         ppo_platform::bootstrap::operating_system_name(process::platform(), &ppo_platform::bootstrap::os_release())
     }
     fn date_string(&self) -> String {
@@ -300,9 +300,9 @@ impl AppForMain for MainApp {
         crate::host::system::displays(window.as_ref().and_then(native_handle))
     }
     fn power_state(&self) -> Option<String> {
-        #[cfg(target_os = "ios")]
+        #[cfg(mobile)]
         return crate::host::system::power_state();
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(desktop)]
         #[cfg(windows)]
         return Some(ppo_main::power_info::windows_power_line());
         #[cfg(not(windows))]

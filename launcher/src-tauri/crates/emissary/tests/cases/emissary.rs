@@ -623,6 +623,35 @@ mod emissary_recomp {
         assert!(exists(&join(&[&em.game_folder(), "sys", "main.dol"])));
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn releases_managed_outside_keep_the_installed_program_though_a_newer_release_exists() {
+        for outside in [true, false] {
+            let e = env();
+            let em = make(&e);
+            em.install().await.unwrap();
+            e.set_latest(published("v0.6.1", release_zip("0.6.1", true)));
+            em.set_releases_managed_outside(outside);
+            assert_eq!(em.state(true).await.status == EmissaryStatus::UpdateAvailable, !outside);
+            let played = em.prepare_for_play(None, false).await.unwrap();
+            assert_eq!(version_of(&played), if outside { "v0.6.0" } else { "v0.6.1" }, "outside={outside}");
+            assert_eq!(em.latest(true).await.is_none(), outside);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn releases_managed_outside_set_after_a_fetch_drops_the_cached_release_and_back() {
+        let e = env();
+        let em = make(&e);
+        em.install().await.unwrap();
+        e.set_latest(published("v0.6.1", release_zip("0.6.1", true)));
+        assert_eq!(em.state(true).await.status, EmissaryStatus::UpdateAvailable);
+        em.set_releases_managed_outside(true);
+        assert!(em.latest(false).await.is_none());
+        assert_ne!(em.state(false).await.status, EmissaryStatus::UpdateAvailable);
+        em.set_releases_managed_outside(false);
+        assert_eq!(em.state(true).await.status, EmissaryStatus::UpdateAvailable);
+    }
+
     async fn wait_for_switch(em: &EmissaryRecomp, old: &str) {
         until(|| async { em.staged_version().await.is_none() && !exists(old) }).await;
     }

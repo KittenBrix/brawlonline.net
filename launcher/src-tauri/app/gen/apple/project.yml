@@ -172,7 +172,7 @@ targets:
           mkdir -p "$OUT/bundled/plugins"
           rsync -a --delete "$LAUNCHER/release/plugins/" "$OUT/bundled/plugins/"
           # Dolphin's Sys folder, which the engine's online core reads (BRAWL_ONLINE_SYS_DIR,
-          # app/src/mobile/emissary.rs): the rollback data and the online menus' fonts and art.
+          # app/src/mobile/ios/engine_host.rs): the rollback data and the online menus' fonts and art.
           rsync -a --delete "$LAUNCHER/../dolphin/Data/Sys/" "$OUT/bundled/Sys/"
           # What the engine reads beside the running program, as its desktop builds have it there
           # (EmissaryRecomp cmake/PublicProducts.cmake): the audio's DSP ROM, a new NAND's first-run

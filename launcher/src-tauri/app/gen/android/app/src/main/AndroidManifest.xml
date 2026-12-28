@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The app's own updates (AppUpdate.kt). The player allows it in the system's settings, and each install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- A game (SdlEngineActivity.kt): a controller's rumble, and Wi-Fi that does not nap between packets. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- What the manifest of a built-in Dolphin (dolphin.gradle.kts) would add: the app asks for none of it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" tools:node="remove" />
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" tools:node="remove" />
+
+    <!-- The old app, which data is brought over from (OldAppImport.kt): whether it is installed. -->
+    <queries>
+        <package android:name="net.brawlonline.emissary" />
+    </queries>
+
+    <!-- No backup: the profile holds sign-ins, whose keys do not leave the phone. -->
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/Theme.BrawlOnline"
+        tools:replace="android:allowBackup,android:icon,android:label">
+        <!-- (tools:replace: a built-in Dolphin has its own of each.) -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:enableOnBackInvokedCallback="true"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- A game: a process and a task of its own (EngineActivity.kt). -->
+        <activity
+            android:name=".EngineActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection|touchscreen"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":game"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity="net.brawlonline.tauri.game"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+        <!-- The same for a client whose library is SDL's (SdlEngineActivity.kt). -->
+        <activity
+            android:name=".SdlEngineActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection|touchscreen"
+            android:enableOnBackInvokedCallback="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:preferMinimalPostProcessing="true"
+            android:process=":game"
+            android:screenOrientation="fullUser"
+            android:taskAffinity="net.brawlonline.tauri.game"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+        <!-- The app's own Dolphin, when it was built in (DolphinEngineActivity.kt): its screens open over this one. -->
+        <activity
+            android:name=".DolphinEngineActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection|touchscreen"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":dolphin"
+            android:taskAffinity="net.brawlonline.tauri.game"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+        <!-- Not of Dolphin's: its files for other apps, which start its process as a file picker opens. -->
+        <provider
+            android:name="org.dolphinemu.dolphinemu.features.DocumentProvider"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+        <service
+            android:name=".EngineService"
+            android:exported="false" />
+        <!-- Asks a client's library whether it reads a disc image (EngineProbe.kt): never in the launcher's process. -->
+        <service
+            android:name=".EngineProbeService"
+            android:exported="false"
+            android:process=":probe" />
+
+        <!-- The file that a share sheet gives to another app (Links.kt). The authority is what wry's file input asks for too.
+             (A class of the app's: a built-in Dolphin has a provider of androidx's own.) -->
+        <provider
+            android:name=".SharedFiles"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+    </application>
+</manifest>

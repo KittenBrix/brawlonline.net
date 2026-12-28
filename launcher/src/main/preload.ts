@@ -18,6 +18,7 @@ import socialApi from "@social/api";
 import discordApi from "@social/discord/api";
 import spectateApi from "@spectate/api";
 import stagesApi from "@stages/api";
+import enginesApi from "engines/api";
 import { exposeOnWindow } from "tauri/bridge/expose";
 import { getPathForFile, isSubdirectory, path, pathExists } from "tauri/bridge/files";
 import { sendSync } from "tauri/bridge/host";
@@ -50,6 +51,7 @@ const api = {
   projectPunch: projectPunchApi,
   games: gamesApi,
   emissary: emissaryApi,
+  engines: enginesApi,
   brawlback: brawlbackApi,
   replays: replaysApi,
   social: socialApi,

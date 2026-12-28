@@ -1,0 +1,207 @@
+# Checks of the mobile game-client layer (docs/mobile-backends.md, docs/maintaining-the-mobile-apps.md): the pure crates
+# ppo-engines (registry, system check, version store) and ppo-engine-abi (the C ABI), the adapter ppo-engine-seam, and the
+# seam report. Needs no secrets and signs and publishes nothing, so it may run on pull requests.
+#
+# Starts on pushes and pull requests that touch those crates, engine-abi/ or this file, and by hand.
+#
+#   tests    cargo test of ppo-engines and ppo-engine-abi on Linux, Windows and macOS (they use no Tauri and no C toolchain).
+#   seam     cargo test of ppo-engine-seam. It depends on ppo-emissary (the real crate, to test the marker contract with
+#            upstream), which needs a C toolchain (ring): the Linux and Windows runners have one. macOS is tried too but
+#            allowed to fail until it has been seen to pass.
+#   report   .github/scripts/mobile-layer-report.sh against upstream (sarahkittyy/brawlonline.net main): the numbers go to the job
+#            summary. The seam budget (docs/mobile-backends.md section 9) is a GUIDELINE, not a gate: this job never fails
+#            on it. A person reads it when a pull request edits upstream files.
+#   ios      cargo check -p brawl-online-launcher --lib for aarch64-apple-ios (macos-latest). Steps copied from ios.yml. Allowed to fail:
+#            it was written without a run (the page bundle and generated files the tauri build script wants may be missing).
+#   android  the same for aarch64-linux-android with the NDK (ubuntu-latest). Steps copied from tauri-android.yml and
+#            build-rust.sh. Allowed to fail for the same reason.
+name: Mobile engines CI
+
+on:
+  pull_request:
+    paths:
+      - 'launcher/src-tauri/crates/engines/**'
+      - 'launcher/src-tauri/crates/engine_seam/**'
+      - 'launcher/src-tauri/crates/engine_abi/**'
+      - 'launcher/src-tauri/engine-abi/**'
+      - '.github/workflows/mobile-engines-ci.yml'
+  push:
+    paths:
+      - 'launcher/src-tauri/crates/engines/**'
+      - 'launcher/src-tauri/crates/engine_seam/**'
+      - 'launcher/src-tauri/crates/engine_abi/**'
+      - 'launcher/src-tauri/engine-abi/**'
+      - '.github/workflows/mobile-engines-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-engines-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: launcher/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri -> target
+          key: engines-${{ matrix.os }}
+      - name: ppo-engines
+        run: cargo test --locked -p ppo-engines
+      - name: ppo-engine-abi
+        run: cargo test --locked -p ppo-engine-abi
+
+  seam:
+    name: seam adapter (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, allow_fail: false }
+          - { os: windows-latest, allow_fail: false }
+          - { os: macos-latest, allow_fail: true }
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.allow_fail }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: launcher/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri -> target
+          key: engine-seam-${{ matrix.os }}
+      - name: ppo-engine-seam
+        run: cargo test --locked -p ppo-engine-seam
+
+  report:
+    name: seam report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Upstream
+        run: |
+          git remote add upstream https://github.com/sarahkittyy/brawlonline.net.git
+          git fetch --quiet upstream main
+      # The budget (3 more upstream files and 60 more lines than the baseline: docs/mobile-backends.md section 9) is a
+      # guideline for a reviewer: this step reports and never fails.
+      - name: Report
+        run: |
+          set +e
+          {
+            echo '### Seam report against upstream/main'
+            echo
+            echo 'Guideline, not a gate: see docs/mobile-backends.md section 9 (the budget) and docs/maintaining-the-mobile-apps.md.'
+            echo
+            echo '```'
+            bash .github/scripts/mobile-layer-report.sh upstream/main HEAD
+            echo '```'
+          } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+  ios:
+    name: check aarch64-apple-ios (allowed to fail)
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: launcher/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri -> target
+          key: engines-ios
+      - run: cargo check --locked -p brawl-online-launcher --lib --target aarch64-apple-ios
+
+  android:
+    name: check aarch64-linux-android (allowed to fail)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: launcher/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri -> target
+          key: engines-android
+      # The NDK version app/build.gradle.kts names, as tauri-android.yml reads it; the variables are the ones
+      # gen/android/scripts/build-rust.sh sets for tauri and wry, and the clang is the NDK's, as the cc crate wants.
+      - name: Android NDK
+        run: |
+          : "${ANDROID_HOME:=${ANDROID_SDK_ROOT:-}}"
+          [[ -n $ANDROID_HOME ]] || { echo "::error::ANDROID_HOME is not set"; exit 1; }
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' app/gen/android/app/build.gradle.kts)
+          [[ -n $ndk ]] || { echo "::error::cannot read ndkVersion"; exit 1; }
+          sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "ndk;$ndk" >/dev/null
+          bin=$(echo "$ANDROID_HOME/ndk/$ndk"/toolchains/llvm/prebuilt/*/bin)
+          project="$PWD/app/gen/android"
+          {
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk"
+            echo "PATH=$bin:$PATH"
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android30-clang"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android30-clang"
+            echo "TAURI_ANDROID_PROJECT_PATH=$project"
+            echo "TAURI_ANDROID_PACKAGE_UNESCAPED=net.brawlonline.tauri"
+            echo "WRY_ANDROID_PACKAGE=net.brawlonline.tauri"
+            echo "WRY_ANDROID_LIBRARY=brawl_online_launcher_lib"
+            echo "WRY_ANDROID_KOTLIN_FILES_OUT_DIR=$RUNNER_TEMP/kotlin"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/kotlin"
+      - run: cargo check --locked -p brawl-online-launcher --lib --target aarch64-linux-android

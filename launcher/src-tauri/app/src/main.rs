@@ -4,7 +4,7 @@
 //! modules, the app, the window.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// iOS leaves the desktop's windows, menus and dialogs unused.
+// iOS and Android leave the desktop's windows, menus and dialogs unused.
 #![cfg_attr(mobile, allow(dead_code, unused_imports, unused_mut))]
 
 mod adapters;
@@ -17,7 +17,7 @@ mod env;
 mod file_drag;
 #[cfg(desktop)]
 mod gamecube_adapter;
-/// iOS: the controllers through EmissaryRecomp's own input (the adapter included), not USB.
+/// iOS and Android: the controllers through the game client's own input (the adapter included), not USB.
 #[cfg(mobile)]
 #[path = "mobile/menu_input.rs"]
 mod gamecube_adapter;
@@ -33,9 +33,8 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 mod menu;
-#[cfg(target_os = "ios")]
-#[path = "mobile/emissary.rs"]
-mod ios_emissary;
+#[cfg(mobile)]
+mod mobile;
 #[cfg_attr(mobile, path = "mobile/multiview_window.rs")]
 mod multiview_window;
 mod music_tab;
@@ -87,11 +86,7 @@ pub fn quit(app: &AppHandle, host: &Arc<host::Host>) {
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
 pub fn mobile_run() {
-    #[cfg(target_os = "ios")]
-    {
-        ios_emissary::set_up_process();
-        ios_emissary::register();
-    }
+    mobile::set_up_process();
     main();
 }
 
@@ -112,7 +107,14 @@ pub fn main() {
     let (node_env_development, debug_prod) = env::development_settings(packaged);
     let argv: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     let input = ppo_platform::startup::StartInput {
-        identity: ppo_platform::AppIdentity { packaged, version: context.package_info().version.to_string(), resources: None },
+        identity: ppo_platform::AppIdentity {
+            packaged,
+            version: context.package_info().version.to_string(),
+            #[cfg(desktop)]
+            resources: None,
+            #[cfg(mobile)]
+            resources: mobile::given_resources(),
+        },
         argv: argv.clone(),
         node_env_development,
         debug_prod,

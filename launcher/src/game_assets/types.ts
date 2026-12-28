@@ -10,9 +10,14 @@ export const GAME_ASSET_SCHEME = "game-asset";
 /**
  * Where the renderer loads the cache from. The Android app (ANDROID.md) has no such scheme: its WebView serves the
  * stock icons it takes off the player's disc at the launcher's own origin (EmissaryRecomp LauncherActivity, StockIcons).
+ * The Tauri Android app serves the scheme as a host (src-tauri/app/src/window.rs `scheme_url`), in the page iOS has too.
  */
 export const GAME_ASSET_BASE_URL =
-  process.env.ANDROID_LAUNCHER === "1" ? "https://launcher.emissary.android/game-asset/" : `${GAME_ASSET_SCHEME}://cache/`;
+  process.env.ANDROID_LAUNCHER === "1"
+    ? "https://launcher.emissary.android/game-asset/"
+    : globalThis.location?.origin === "https://app.launcher"
+    ? `https://${GAME_ASSET_SCHEME}.cache/`
+    : `${GAME_ASSET_SCHEME}://cache/`;
 
 export type NineSlice = { top: number; right: number; bottom: number; left: number };
 

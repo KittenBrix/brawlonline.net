@@ -115,7 +115,7 @@ windows = { version = "0.62", features = [
 nusb = "0.1"
 
 # The system's file dialog (src/dialog.rs), where Windows' own is not used.
-[target.'cfg(not(any(windows, target_os = "ios")))'.dependencies]
+[target.'cfg(not(any(windows, target_os = "ios", target_os = "android")))'.dependencies]
 rfd = "0.15"
 
 # The shell's calls on macOS (src/host/shell_ops.rs): NSWorkspace and NSFileManager; and what
@@ -159,6 +159,19 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSGeometry", "NSString", "NSURL", "objc2-core-foundation"] }
 # system.txt's OS, device, CPUs and memory (src/host/system.rs): sysctl.
 libc = "0.2"
+
+# iOS and Android: the game clients the app hosts itself (src/mobile/engines.rs).
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+ppo-engines = { path = "../crates/engines" }
+ppo-engine-seam = { path = "../crates/engine_seam" }
+# An engine behind engine-abi/ppo_engine.h: linked into the app (iOS), or in the game's process (Android).
+ppo-engine-abi = { path = "../crates/engine_abi" }
+
+# Android's Java side (src/mobile/android/java.rs), in the versions ppo-http's certificate check uses.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.22", default-features = false }
+libc = "0.2"
+rustls-platform-verifier = "0.7"
 
 # The window's icon is read from a .png there.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

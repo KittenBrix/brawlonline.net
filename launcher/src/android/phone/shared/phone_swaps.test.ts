@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { expect, it } from "vitest";
 
-import { ANDROID_SWAPS, SHARED_SWAPS } from "../../../../.erb/configs/phone_layout";
+import { ANDROID_SWAPS, SHARED_SWAPS, TAURI_SWAPS } from "../../../../.erb/configs/phone_layout";
 
 const src = path.resolve(__dirname, "../../..");
 const files = (fs.readdirSync(path.join(src, "renderer"), { recursive: true }) as string[]).map(
@@ -18,7 +18,7 @@ const named = (pattern: RegExp) => {
 };
 
 // A wrapper the robot took out (.github/auto-update/repair-launcher.sh) replaces nothing.
-const swaps = [...SHARED_SWAPS, ...ANDROID_SWAPS].filter(({ by }) => fs.existsSync(by));
+const swaps = [...SHARED_SWAPS, ...ANDROID_SWAPS, ...TAURI_SWAPS].filter(({ by }) => fs.existsSync(by));
 
 it.each(swaps)("$file is there, for $by", ({ file, within }) => {
   for (const one of [...named(file), ...(within ? [within] : [])]) {

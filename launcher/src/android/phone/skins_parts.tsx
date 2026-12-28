@@ -42,7 +42,7 @@ export * from "@/pages/skins/use_auto_art";
 export * from "@/pages/skins/viewer";
 
 /** (iOS has this bundle too, and its page is upstream's.) */
-const IOS = window.launcher?.bootstrap?.isIos === true;
+const IOS = window.launcher?.bootstrap?.isTauriMobile === true; // the Tauri apps (iOS, Tauri Android)
 
 const OFFLINE = "Shows in offline games. Online, you play the stock costume.";
 

@@ -1,0 +1,34 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+// Written by the Rust build with the path of the `tauri` crate's own Android library.
+if (!file('tauri.settings.gradle').exists()) {
+    throw new GradleException('Run scripts/build-apk.sh once: the Rust build writes files this project needs.')
+}
+include ':app'
+apply from: 'tauri.settings.gradle'
+
+// -Pdolphin (scripts/gradle-dolphin.sh): Dolphin in the app too. Its Android code is this repository's, as a library, which
+// needs newer build tools than the rest: dolphin.gradle.kts is then the project's build file. dolphin-host is what
+// goes around it (scripts/stage-dolphin.sh).
+if (providers.gradleProperty('dolphin').isPresent()) {
+    def dolphinAndroid = file('../../../../../dolphin/Source/Android')
+    rootProject.buildFileName = 'dolphin.gradle.kts'
+    dependencyResolutionManagement {
+        versionCatalogs {
+            libs {
+                from(files("$dolphinAndroid/gradle/libs.versions.toml"))
+            }
+        }
+    }
+    include ':dolphin'
+    project(':dolphin').projectDir = file("$dolphinAndroid/app")
+    project(':dolphin').buildFileName = 'library.gradle.kts'
+    include ':dolphin-host'
+    project(':dolphin-host').projectDir = file('build/dolphin-host')
+}

@@ -352,7 +352,7 @@ pub fn setup(registry: &mut Registry, events: Events, deps: MainSetup) -> Update
                 launcher_version: format!(
                     "{}{}{}",
                     d.app.version(),
-                    if cfg!(target_os = "ios") { " (iOS)" } else { "" },
+                    if cfg!(target_os = "ios") { " (iOS)" } else if cfg!(target_os = "android") { " (Tauri Android)" } else { "" },
                     if d.app.is_packaged() { "" } else { " (development)" }
                 ),
                 platform: format!("{} {}", d.app.operating_system(), d.app.arch()),
@@ -522,8 +522,8 @@ pub async fn log_files(deps: &MainSetup) -> Vec<ArchiveFile> {
         });
     }
     // And on Linux, which program's GPU work hung the GPU (bug report #412: Mesa closed Dolphin, "context is lost").
-    // Not on iOS, whose platform reads "linux" too but has no journalctl or dmesg to run.
-    if platform == "linux" && !cfg!(target_os = "ios") {
+    // Not on iOS or Android, whose platform reads "linux" too but has no journalctl or dmesg to run.
+    if platform == "linux" && !cfg!(any(target_os = "ios", target_os = "android")) {
         files.push(text("gpu-driver-events.txt", kernel_gpu_events_text().await));
         // NVIDIA's X11 driver logs to the X server's log (bug report #960).
         let paths = xorg_log_paths(&app.home_dir(), &app.env("DISPLAY").unwrap_or_default());
@@ -601,8 +601,8 @@ pub async fn system_info(deps: &MainSetup) -> String {
         ("Hardware acceleration", if settings.hardware_acceleration() { "on" } else { "off (Settings > Advanced)" }.to_string()),
         ("Chromium GPU status", describe_gpu_status(app.gpu_feature_status().as_ref())),
     ];
-    // On Linux, Wayland or X11 (bug report #626). Not on iOS (its platform reads "linux" too).
-    if app.platform() == "linux" && !cfg!(target_os = "ios") {
+    // On Linux, Wayland or X11 (bug report #626). Not on iOS or Android (their platform reads "linux" too).
+    if app.platform() == "linux" && !cfg!(any(target_os = "ios", target_os = "android")) {
         lines.push(("Display session", describe_display_session(&|name| app.env(name), &|name| app.switch_value(name))));
     }
     lines.push((

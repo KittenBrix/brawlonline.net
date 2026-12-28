@@ -155,10 +155,10 @@ fn is_main_thread() -> bool {
     MAIN_THREAD.get() == Some(&std::thread::current().id())
 }
 
-/// iOS: there is no hand-over window (Brawlback's Dolphin is not on a phone).
+/// iOS and Android: there is no hand-over window (Brawlback's Dolphin is not on a phone).
 #[cfg(mobile)]
 fn build(_app: &AppHandle, _host: &Arc<Host>, _place: WindowPlace) -> Result<AppHandOverWindow, String> {
-    Err("the hand-over window is not available on iOS".into())
+    Err(format!("the hand-over window is not available on {}", crate::mobile::OS_NAME))
 }
 
 /// Makes the window, on the main thread.
@@ -389,7 +389,7 @@ mod platform {
     use tauri::{AppHandle, WebviewWindow};
 
     pub fn work_area_near(_app: &AppHandle, _point: Option<(f64, f64)>) -> Result<WorkArea, String> {
-        Err("no screens to place a window on iOS".into())
+        Err(format!("no screens to place a window on {}", crate::mobile::OS_NAME))
     }
 
     pub fn show_inactive(_window: &WebviewWindow) {}

@@ -1,0 +1,221 @@
+[
+ {
+  "tag_name": "android-v0.2.77",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-26T14:49:27Z",
+  "assets": [
+   {
+    "name": "BrawlOnline-android-v0.2.77-Android-arm64-native-symbols.zip",
+    "size": 88429254,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.77/BrawlOnline-android-v0.2.77-Android-arm64-native-symbols.zip"
+   },
+   {
+    "name": "BrawlOnline-android-v0.2.77-Android-arm64.apk",
+    "size": 49265283,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.77/BrawlOnline-android-v0.2.77-Android-arm64.apk"
+   },
+   {
+    "name": "EmissaryRecomp-v0.7.40-Android-arm64.zip",
+    "size": 85405652,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.77/EmissaryRecomp-v0.7.40-Android-arm64.zip"
+   },
+   {
+    "name": "manifest-android.json",
+    "size": 226,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.77/manifest-android.json"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 346,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.77/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "android-v0.2.76",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-26T06:16:03Z",
+  "assets": [
+   {
+    "name": "BrawlOnline-android-v0.2.76-Android-arm64-native-symbols.zip",
+    "size": 88393361,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.76/BrawlOnline-android-v0.2.76-Android-arm64-native-symbols.zip"
+   },
+   {
+    "name": "BrawlOnline-android-v0.2.76-Android-arm64.apk",
+    "size": 49182615,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.76/BrawlOnline-android-v0.2.76-Android-arm64.apk"
+   },
+   {
+    "name": "EmissaryRecomp-v0.7.39-Android-arm64.zip",
+    "size": 85399852,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.76/EmissaryRecomp-v0.7.39-Android-arm64.zip"
+   },
+   {
+    "name": "manifest-android.json",
+    "size": 226,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.76/manifest-android.json"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 346,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.76/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "android-v0.2.69-3",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-25T04:37:04Z",
+  "assets": [
+   {
+    "name": "BrawlOnline-android-v0.2.69-3-Android-arm64-native-symbols.zip",
+    "size": 87754649,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-3/BrawlOnline-android-v0.2.69-3-Android-arm64-native-symbols.zip"
+   },
+   {
+    "name": "BrawlOnline-android-v0.2.69-3-Android-arm64.apk",
+    "size": 48195179,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-3/BrawlOnline-android-v0.2.69-3-Android-arm64.apk"
+   },
+   {
+    "name": "EmissaryRecomp-v0.7.36-Android-arm64.zip",
+    "size": 85478710,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-3/EmissaryRecomp-v0.7.36-Android-arm64.zip"
+   },
+   {
+    "name": "manifest-android.json",
+    "size": 226,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-3/manifest-android.json"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 350,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-3/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "android-v0.2.69-4",
+  "draft": false,
+  "prerelease": true,
+  "published_at": "2026-12-25T06:17:53Z",
+  "assets": [
+   {
+    "name": "BrawlOnline-android-v0.2.69-4-Android-arm64-native-symbols.zip",
+    "size": 87794367,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-4/BrawlOnline-android-v0.2.69-4-Android-arm64-native-symbols.zip"
+   },
+   {
+    "name": "BrawlOnline-android-v0.2.69-4-Android-arm64.apk",
+    "size": 48326383,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-4/BrawlOnline-android-v0.2.69-4-Android-arm64.apk"
+   },
+   {
+    "name": "EmissaryRecomp-v0.7.36-Android-arm64.zip",
+    "size": 85478709,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-4/EmissaryRecomp-v0.7.36-Android-arm64.zip"
+   },
+   {
+    "name": "manifest-android.json",
+    "size": 226,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-4/manifest-android.json"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 350,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-4/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "android-v0.2.69-2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-24T21:12:10Z",
+  "assets": [
+   {
+    "name": "BrawlOnline-android-v0.2.69-2-Android-arm64-native-symbols.zip",
+    "size": 86655581,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-2/BrawlOnline-android-v0.2.69-2-Android-arm64-native-symbols.zip"
+   },
+   {
+    "name": "BrawlOnline-android-v0.2.69-2-Android-arm64.apk",
+    "size": 45262307,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-2/BrawlOnline-android-v0.2.69-2-Android-arm64.apk"
+   },
+   {
+    "name": "EmissaryRecomp-v0.7.36-Android-arm64.zip",
+    "size": 85457913,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-2/EmissaryRecomp-v0.7.36-Android-arm64.zip"
+   },
+   {
+    "name": "manifest-android.json",
+    "size": 226,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-2/manifest-android.json"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 350,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/android-v0.2.69-2/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "ios-v0.2.64-12",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-22T09:20:51Z",
+  "assets": [
+   {
+    "name": "BrawlOnline-ios-v0.2.64-12-iOS.ipa",
+    "size": 110508357,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/ios-v0.2.64-12/BrawlOnline-ios-v0.2.64-12-iOS.ipa"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 101,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/ios-v0.2.64-12/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "ios-v0.2.64-9",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-21T17:37:04Z",
+  "assets": [
+   {
+    "name": "BrawlOnline-ios-v0.2.64-9-iOS.ipa",
+    "size": 110728064,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/ios-v0.2.64-9/BrawlOnline-ios-v0.2.64-9-iOS.ipa"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 100,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/ios-v0.2.64-9/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "ios-v0.2.64-8",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-21T15:56:59Z",
+  "assets": [
+   {
+    "name": "BrawlOnline-ios-v0.2.64-8-iOS.ipa",
+    "size": 110728532,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/ios-v0.2.64-8/BrawlOnline-ios-v0.2.64-8-iOS.ipa"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 100,
+    "browser_download_url": "https://github.com/KittenBrix/brawlonline.net/releases/download/ios-v0.2.64-8/SHA256SUMS"
+   }
+  ]
+ }
+]

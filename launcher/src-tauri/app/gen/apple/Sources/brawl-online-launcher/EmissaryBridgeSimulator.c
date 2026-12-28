@@ -35,6 +35,11 @@ void EmissaryBridge_MenuInputEnd(void) {}
 bool SDL_PushEvent(void* event) { (void)event; return false; }
 void** SDL_GetWindows(int* count) { if (count) *count = 0; return 0; }
 unsigned int SDL_GetWindowID(void* window) { (void)window; return 0; }
+unsigned int SDL_GetWindowProperties(void* window) { (void)window; return 0; }
+void* SDL_GetPointerProperty(unsigned int props, const char* name, void* default_value) {
+    (void)props; (void)name;
+    return default_value;
+}
 void SDL_free(void* memory) { (void)memory; }
 
 // A plain image is taken as readable (the launcher's own check has already accepted it).

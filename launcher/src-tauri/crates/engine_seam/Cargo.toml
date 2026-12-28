@@ -1,0 +1,31 @@
+[package]
+name = "ppo-engine-seam"
+description = "ppo-engines' dispatcher as the one engine of upstream's in_app seam (docs/mobile-backends.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Apart from ppo-engines, which knows none of the launcher's crates.
+[dependencies]
+ppo-dolphin = { path = "../dolphin" }
+ppo-engines = { path = "../engines" }
+# dolphin.rs: Dolphin.ini's reader, and the input delay's values.
+ppo-dolphin-base = { path = "../dolphin_base" }
+ppo-common = { path = "../common" }
+# pack.rs: the zip's reader, and the marks a client's features are found by.
+ppo-dolphin-install = { path = "../dolphin_install" }
+ppo-emissary = { path = "../emissary" }
+# download.rs: the releases and their packs.
+ppo-http = { path = "../http" }
+tokio.workspace = true
+memchr = "2"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+
+[dev-dependencies]
+futures.workspace = true
+serde_json.workspace = true
+crc32fast = "1"
+tempfile = "3"

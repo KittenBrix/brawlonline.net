@@ -6,6 +6,7 @@
 // versions. Its gradle properties:
 //   abis                  the ABIs to build (arm64-v8a,x86_64 by default)
 //   brawlOnlineVersion    Brawl Online's release (the appVersion mm holds builds to), as for build.gradle.kts
+//   dolphinTool           set: DolphinTool too, as libdolphintool.so (jni/CMakeLists.txt)
 //   dolphinVersionName    what Dolphin's about screen shows (default: git describe of this repository)
 plugins {
     alias(libs.plugins.android.library)
@@ -58,6 +59,7 @@ android {
                     "-DDOLPHIN_ANDROID_LIBRARY_NAME=dolphin",
                     "-DBRAWL_ONLINE_APP_VERSION=" + ((project.findProperty("brawlOnlineVersion") as String?) ?: "")
                 )
+                if (project.hasProperty("dolphinTool")) arguments("-DENABLE_CLI_TOOL=ON")
                 // A compiler cache for Dolphin's native code when the build gives one (android.yml: ccache.exe in
                 // DOLPHIN_CCACHE): its objects come back from the last run's instead of compiling again.
                 System.getenv("DOLPHIN_CCACHE")?.takeIf { file(it).isFile }?.let { ccache ->

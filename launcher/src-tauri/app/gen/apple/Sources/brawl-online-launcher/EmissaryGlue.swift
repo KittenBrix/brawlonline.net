@@ -1,6 +1,6 @@
 import UIKit
 
-/// The Rust launcher's calls into EmissaryRecomp, built into this app (app/src/mobile/emissary.rs):
+/// The Rust launcher's calls into EmissaryRecomp, built into this app (EmissaryEngineAbi.c, for app/src/mobile/ios/engine_host.rs):
 /// the iOS twin of starting the game's program. The engine runs on a thread of its own and draws in
 /// a window of its own in the launcher's scene; when it ends, that window is hidden and the
 /// launcher's page shows again.
@@ -73,14 +73,14 @@ private func ppoIosEngineExited(_ code: Int32) {
 // MARK: - The launcher's controller mode
 
 /// The controllers for the launcher's menus while no game runs, read by EmissaryRecomp itself (aurora's PADRead:
-/// the GameCube adapter, every pad SDL knows, the player's mappings) and handed to Rust (app/src/mobile/menu_input.rs)
+/// the GameCube adapter, every pad SDL knows, the player's mappings) and handed to Rust (app/src/mobile/ios/menu_input.rs)
 /// whenever they change, as the page's `ppo-gamecube-adapter` event's JSON.
 private var menuInputChanged: (@convention(c) (UnsafePointer<CChar>) -> Void)?
 private var menuInputTimer: Timer?
 private var menuInputLast = ""
 private var menuInputSentAt = Date.distantPast
 
-/// The engine's user folder (point_engine_data's link, app/src/mobile/emissary.rs): the mappings the player saved.
+/// The engine's user folder (point_engine_data's link, app/src/mobile/ios/engine_host.rs): the mappings the player saved.
 private let engineUserFolder = NSHomeDirectory() + "/Library/Application Support/WiiCompiled"
 
 @_cdecl("ppo_ios_menu_input_start")

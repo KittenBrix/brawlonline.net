@@ -35,7 +35,7 @@ function useAddGame(props: ModsViewProps): () => void {
       mounted.current = false;
     };
   }, []);
-  if (window.launcher?.bootstrap?.isIos) {
+  if (window.launcher?.bootstrap?.isTauriMobile) {
     return props.onAddBuild;
   }
   return () => {

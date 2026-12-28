@@ -1,0 +1,6 @@
+/* The Skins page in the Tauri Android app (skins_page.tsx beside this file). */
+
+/* The Preview buttons in a mod's list of costumes or stages: the preview is a Dolphin's, and this app has none. */
+.no-dolphin-skins .skins_page__costume button:has([data-testid="PlayArrowIcon"]) {
+  display: none;
+}
