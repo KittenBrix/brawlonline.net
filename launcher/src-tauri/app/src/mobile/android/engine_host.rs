@@ -7,7 +7,7 @@ use jni::objects::{JClass, JObject, JString, JValue};
 use jni::{jni_sig, jni_str, EnvUnowned};
 use ppo_core::Scope;
 use ppo_engine_seam::pack::SDL_HOST;
-use ppo_engines::{EngineHost, EngineManifest, Launch, OnExit};
+use ppo_engines::{EngineHost, EngineManifest, Launch, OnExit, NO_ONLINE_NOTE};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
@@ -37,9 +37,12 @@ impl EngineHost for ProcessHost {
         super::try_engine::before_start(&launch)?;
         // (The dispatcher has one game at a time, so what may still lie here is of a start that failed.)
         *on_exit_slot() = Some(on_exit);
+        let no_online = launch.manifest.no_online();
         let started = off_the_runtime(|| start_process(&launch));
-        if started.is_err() {
-            *on_exit_slot() = None;
+        match &started {
+            Ok(()) if no_online => tell(NO_ONLINE_NOTE),
+            Ok(()) => {}
+            Err(_) => *on_exit_slot() = None,
         }
         started
     }
@@ -113,6 +116,15 @@ fn start_process(launch: &Launch) -> Result<(), String> {
         Some(Some(why)) => Err(why),
         None => Err("The game could not be started.".into()),
     }
+}
+
+/// A line over the game for a few seconds.
+fn tell(note: &str) {
+    LOG.info(note);
+    with_engine_host(|env, class| {
+        let note = env.new_string(note)?;
+        env.call_static_method(class, jni_str!("tell"), jni_sig!((java.lang.String) -> void), &[JValue::from(&note)])?.v()
+    });
 }
 
 fn text(path: &Path) -> String {

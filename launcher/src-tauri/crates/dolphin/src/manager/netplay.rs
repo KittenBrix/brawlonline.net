@@ -172,9 +172,8 @@ impl DolphinManager {
         }
         // The mobile apps have no Dolphin to fall back to: the reason EmissaryRecomp did not start is the answer.
         if ppo_common::constants::dolphin_absent::dolphin_absent() {
-            let why = emissary_fallback.as_ref().map_or_else(|| "nothing to play: no SD card".to_owned(), |f| f.to_string());
-            LOG.error(format!("EmissaryRecomp did not start: {why}"));
-            return Err(InstallError::new(format!("The game could not start ({why}).")));
+            LOG.error(format!("EmissaryRecomp did not start: {emissary_fallback:?}"));
+            return Err(InstallError::new(ppo_common::constants::dolphin_absent::could_not_start(emissary_fallback.as_ref())));
         }
         let mut params = build_netplay_dolphin_args(&NetplayArgsInput {
             user_args: netplay_installation.user_args(),

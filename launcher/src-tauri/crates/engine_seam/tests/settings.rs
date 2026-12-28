@@ -146,6 +146,20 @@ fn lists_clients_with_their_reasons_and_the_installed_versions() {
 }
 
 #[test]
+fn a_client_built_without_online_play_is_listed_so() {
+    let (dir, engines, fake) = android();
+    with_release(&engines, &fake);
+    let source = dir.path().join("dragoon");
+    fs::create_dir_all(&source).unwrap();
+    let dragoon = EngineManifest { features: BTreeMap::new(), ..manifest("dragoon", "0.7.40-dev.1", "0.2.77", "android-sdl") };
+    fs::write(source.join(MANIFEST_FILE), dragoon.to_json()).unwrap();
+    engines.store().unwrap().install(&source).unwrap();
+    let state = settings::list(&engines, &fake);
+    let marks: Vec<_> = state.versions.iter().map(|v| (v.backend.as_str(), v.no_online, v.offline_only)).collect();
+    assert_eq!(marks, [("emissary", false, false), ("dragoon", true, false)]);
+}
+
+#[test]
 fn preview_and_leaving_it() {
     let (_dir, engines, fake) = android();
     with_release(&engines, &fake);

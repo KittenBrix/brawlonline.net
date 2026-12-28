@@ -26,6 +26,7 @@ const version = (v: string, extra: Partial<EngineVersion> = {}): EngineVersion =
   pinned: false,
   preview: false,
   offlineOnly: false,
+  noOnline: false,
   usable: true,
   reason: null,
   sideloaded: false,
@@ -99,6 +100,14 @@ describe("GameClientView", () => {
     expect(beta).toContain("Preview");
     expect(beta).toContain("Not downloaded");
     expect(beta).not.toContain("Newest");
+  });
+
+  it("says that a client has no online play, whatever its version", () => {
+    view({ ...android, versions: [version("1.0.0", { selected: true, offlineOnly: true, noOnline: true })] });
+    const text = screen.getByTestId("game-client-version-emissary-1.0.0").textContent;
+    expect(text).toContain("No online play yet: plays offline");
+    expect(text).not.toContain("Offline only");
+    expect(text).not.toContain("ⓘ");
   });
 
   it("goes back to an older version, tries a preview and pins the one in use", () => {

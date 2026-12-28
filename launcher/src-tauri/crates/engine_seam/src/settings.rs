@@ -163,6 +163,8 @@ pub struct VersionRow {
     pub preview: bool,
     /// Matchmaking takes no game of this version.
     pub offline_only: bool,
+    /// It was built without online play.
+    pub no_online: bool,
     pub usable: bool,
     pub reason: Option<String>,
     /// The user added it from a file or folder.
@@ -268,6 +270,7 @@ fn version_row(v: &Installed) -> VersionRow {
         pinned: v.pinned,
         preview: v.preview,
         offline_only: v.offline_only,
+        no_online: v.manifest.no_online(),
         usable: v.usable.is_yes(),
         reason: v.usable.reason().map(str::to_owned),
         sideloaded: v.sideloaded,

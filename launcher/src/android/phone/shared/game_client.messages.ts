@@ -17,6 +17,7 @@ export const GameClientMessages = {
   offlineOnly: () => "Offline only",
   offlineOnlyHint: () =>
     "Online matches need the newest version. This one plays offline and against players on the same version.",
+  noOnline: () => "No online play yet: plays offline",
   pinned: () => "Kept: updates are offered, not installed",
   notDownloaded: () => "Not downloaded",
   unusable: (reason: string) => reason,

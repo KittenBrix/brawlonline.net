@@ -8,6 +8,7 @@
 use futures::future::BoxFuture;
 use ppo_common::fetch_error::JsError;
 use ppo_emissary::emissary::{EmissaryOptions, EmissaryRecomp, PlayPrepared, Prepared, Probed};
+use ppo_emissary::types::EmissaryFallback;
 use ppo_emissary::fetch::{Fetch, FetchInit, Response};
 use ppo_engine_seam::{Engines, EnginesOptions};
 use ppo_engines::backends::default_registry;
@@ -284,6 +285,57 @@ async fn a_version_chosen_in_the_store_is_the_one_upstream_starts() {
         assert_eq!((told, bench.play(&app, &program).1), (format!("v{version}"), wanted.clone()));
         assert_eq!(bench.play(&app, &playback_program(&em).await.0).1, wanted);
     }
+}
+
+/// A client built without Brawl Online's core plays offline: Play starts it, and says to the page that it isn't online.
+/// Emissary's own versions without the core are refused as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_client_without_online_play_starts_offline() {
+    let bench = Bench::new();
+    let without_core = |backend: &str, version: &str| EngineManifest {
+        backend: backend.into(),
+        features: [("discImages".to_owned(), true)].into(),
+        ..manifest(version)
+    };
+    // (iOS takes Dragoon only when it is built in.)
+    let app = Engines::new(EnginesOptions {
+        engines: bench.dir.path().join("engines"),
+        registry: default_registry(),
+        system: SystemInfo { os: Os::Android, os_version: Version::new(16, 0, 0), arch: Arch::Arm64, cpu_missing: Vec::new(), jit: false },
+        hosts: vec![("linked".into(), 1)],
+        host: bench.host.clone(),
+        linked: Vec::new(),
+    });
+    app.prepare(&bench.root()).unwrap().unwrap();
+    let store = app.store().unwrap();
+    let em = bench.emissary();
+    let select = |manifest: &EngineManifest| {
+        let source = tempfile::tempdir().unwrap();
+        fs::write(source.path().join(MANIFEST_FILE), manifest.to_json()).unwrap();
+        store.select(&store.install(source.path()).unwrap()).unwrap();
+    };
+
+    let dragoon = without_core("dragoon", "0.7.40-dev.1");
+    select(&dragoon);
+    let played = em.prepare_for_play(None, false).await.unwrap();
+    let PlayPrepared::Exe { exe, .. } = played else { panic!("{played:?}") };
+    assert_eq!(bench.play(&app, &exe).0.manifest, dragoon);
+    assert!(!em.state(false).await.installed.unwrap().plays_online);
+    assert!(matches!(em.prepare_for_playback(false).await.unwrap(), Prepared::Why { .. }));
+
+    // Chosen under an app that did not write it down: the next start does, and Play links it again.
+    let mut old = bench.json("current.json");
+    old.as_object_mut().unwrap().remove("playsOffline").unwrap();
+    fs::write(bench.root().join("current.json"), old.to_string()).unwrap();
+    assert_eq!(em.prepare_for_play(None, false).await.unwrap(), PlayPrepared::Fallback { fallback: EmissaryFallback::NoOnline });
+    store.start_up().unwrap();
+    assert!(matches!(em.prepare_for_play(None, false).await.unwrap(), PlayPrepared::Exe { .. }));
+
+    select(&without_core("emissary", "0.7.1"));
+    assert_eq!(em.prepare_for_play(None, false).await.unwrap(), PlayPrepared::Fallback { fallback: EmissaryFallback::NoOnline });
+    select(&manifest("0.7.2"));
+    assert!(bench.json("current.json").get("playsOffline").is_none());
+    assert!(matches!(em.prepare_for_play(None, false).await.unwrap(), PlayPrepared::Exe { .. }));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -607,7 +607,7 @@ impl Store {
         replace_file(&program, &root.join("marker.tmp"), b"")?;
         replace_file(&folder.join(MANIFEST_FILE), &root.join("ppo-engine.json.tmp"), &read.json)?;
         let bytes: u64 = manifest.sha256.keys().filter_map(|f| fs::metadata(self.folder(&manifest.into()).join(f)).ok()).map(|m| m.len()).sum();
-        let current = json!({
+        let mut current = json!({
             "v": 1,
             "version": tag(&manifest.version),
             "program": MARKER_PROGRAM,
@@ -617,6 +617,10 @@ impl Store {
             // Ours: which manifest was in the folder when this was written (marker_is).
             "engineManifest": sha256_of(&read.json),
         });
+        if manifest.no_online() {
+            // Ours too: Play starts it for all that (emissary.rs `plays_offline`).
+            current["playsOffline"] = true.into();
+        }
         replace_file(&root.join(CURRENT), &root.join("current.json.tmp"), &pretty(&current))
     }
 
@@ -640,6 +644,7 @@ impl Store {
             c["version"] == tag(&read.manifest.version)
                 && c["program"] == MARKER_PROGRAM
                 && c["engineManifest"] == sha256_of(&read.json)
+                && (c["playsOffline"] == true) == read.manifest.no_online()
                 && c["installedAt"].as_str().is_some_and(|at| !at.is_empty())
         });
         current

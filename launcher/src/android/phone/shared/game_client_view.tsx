@@ -288,12 +288,14 @@ const Versions = ({
           v?.selected && Messages.inUse(),
           entry.version === newest && Messages.newest(),
           entry.preview && Messages.preview(),
-          entry.offlineOnly && Messages.offlineOnly(),
+          v?.noOnline ? Messages.noOnline() : entry.offlineOnly && Messages.offlineOnly(),
           v?.sideloaded && Messages.addedByYou(),
           v?.pinned && Messages.pinned(),
           !v && Messages.notDownloaded(),
           v && !v.sideloaded && entry.offer && Messages.newerBuild(),
         ].filter((mark): mark is string => typeof mark === "string");
+        // (One without online play is no matter of its version.)
+        const oldCore = entry.offlineOnly && !v?.noOnline;
         const older = selected !== undefined && compareVersions(entry.version, selected.version) < 0;
         return (
           <SettingRow
@@ -303,7 +305,7 @@ const Versions = ({
             description={
               <>
                 {marks.join(" · ")}
-                {entry.offlineOnly && <span title={Messages.offlineOnlyHint()}> ⓘ</span>}
+                {oldCore && <span title={Messages.offlineOnlyHint()}> ⓘ</span>}
                 {v && !v.usable && v.reason && <div>{Messages.unusable(v.reason)}</div>}
               </>
             }

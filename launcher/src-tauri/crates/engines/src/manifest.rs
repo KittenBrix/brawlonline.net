@@ -9,6 +9,9 @@ use std::fmt;
 /// The manifest's name in a version's folder, and in the marker folder upstream's launcher starts.
 pub const MANIFEST_FILE: &str = "ppo-engine.json";
 
+/// What the player is told as a version with [`EngineManifest::no_online`] starts.
+pub const NO_ONLINE_NOTE: &str = "This client has no online play yet; playing offline.";
+
 /// The file's format this launcher reads and writes (`v`).
 const FORMAT: u32 = 1;
 
@@ -120,6 +123,12 @@ impl EngineManifest {
         serde_json::to_string_pretty(&file).expect("strings and numbers are JSON") + "\n"
     }
 
+    /// Built without Brawl Online's core, which `features` says (`core`): it plays, but no one online. Never
+    /// Emissary, whose versions without it are its own old ones, which upstream's launcher refuses.
+    pub fn no_online(&self) -> bool {
+        self.backend != "emissary" && self.features.get("core") != Some(&true)
+    }
+
     /// A version before its release: a preview.
     pub fn is_preview(&self) -> bool {
         !self.version.pre.is_empty()
@@ -170,6 +179,18 @@ mod tests {
         let manifest = parse(&value).unwrap();
         assert_eq!((&manifest.version, &manifest.core), (&Version::new(1, 4, 2), &Version::new(0, 2, 77)));
         assert!(!manifest.is_preview());
+    }
+
+    #[test]
+    fn a_client_without_the_core_has_no_online_play() {
+        let mut value = example();
+        assert!(!parse(&value).unwrap().no_online(), "Emissary's versions are upstream's to judge");
+        value["backend"] = json!("dragoon");
+        assert!(parse(&value).unwrap().no_online());
+        value["features"] = json!({ "core": false });
+        assert!(parse(&value).unwrap().no_online());
+        value["features"] = json!({ "core": true });
+        assert!(!parse(&value).unwrap().no_online());
     }
 
     #[test]

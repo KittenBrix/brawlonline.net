@@ -92,6 +92,10 @@ played on either yet.**
 - **iOS:** linked into the app, from `ios.lock`'s `dragoon` pin, and only while `dragoon.tested` names the same commit. Until then the
   registry refuses it with the reason.
 
+**Without the online core** (no `core` in its manifest's `features`; the pack needs no other flag) a client other than Emissary plays offline:
+the store writes `playsOffline` into the marker's current.json, `prepare_for_play()` then starts it where it would answer `noOnline`, Android
+says so over the game, and Settings > Game client marks the version. Emissary's versions without the core are refused as before.
+
 [maintaining-the-mobile-apps.md](maintaining-the-mobile-apps.md) has both ("Dragoon's own track", "Dragoon on iOS").
 
 ## 3. Architecture
