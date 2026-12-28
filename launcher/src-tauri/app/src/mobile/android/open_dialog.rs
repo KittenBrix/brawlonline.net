@@ -34,7 +34,8 @@ pub fn show(options: &OpenDialogOptions) -> OpenDialogReturn {
     OpenDialogReturn::chosen(paths)
 }
 
-fn pick(folders: bool, multiple: bool) -> Vec<Document> {
+/// The picker alone: what was chosen stays where it is.
+pub(super) fn pick(folders: bool, multiple: bool) -> Vec<Document> {
     let answer = with_file_picker(|env, class| {
         let signature = jni_sig!((boolean, boolean) -> java.lang.String);
         let answer = env.call_static_method(class, jni_str!("pick"), signature, &[JValue::from(folders), JValue::from(multiple)])?.l()?;

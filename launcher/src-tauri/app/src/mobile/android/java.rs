@@ -25,6 +25,8 @@ struct Java {
     links: Global<JClass<'static>>,
     /// AppUpdate.kt.
     app_update: Global<JClass<'static>>,
+    /// OldAppImport.kt.
+    old_app_import: Global<JClass<'static>>,
 }
 
 static JAVA: OnceLock<Java> = OnceLock::new();
@@ -42,6 +44,7 @@ pub extern "system" fn Java_net_brawlonline_tauri_Native_start<'l>(
     file_picker: JClass<'l>,
     links: JClass<'l>,
     app_update: JClass<'l>,
+    old_app_import: JClass<'l>,
 ) {
     env.with_env(|env| -> jni::errors::Result<()> {
         // The system's certificate check panics in the first HTTPS request without this.
@@ -54,6 +57,7 @@ pub extern "system" fn Java_net_brawlonline_tauri_Native_start<'l>(
             file_picker: env.new_global_ref(file_picker)?,
             links: env.new_global_ref(links)?,
             app_update: env.new_global_ref(app_update)?,
+            old_app_import: env.new_global_ref(old_app_import)?,
         };
         if JAVA.set(java).is_ok() {
             ppo_accounts::safe_storage::given::give(Arc::new(super::key_storage::Keystore));
@@ -91,6 +95,11 @@ pub fn with_links<T>(call: impl FnOnce(&mut Env, &JClass<'static>) -> jni::error
 /// A call into AppUpdate.kt, some of which wait for the player.
 pub fn with_app_update<T>(call: impl FnOnce(&mut Env, &JClass<'static>) -> jni::errors::Result<T>) -> Option<T> {
     with_class("AppUpdate", |java| &java.app_update, call)
+}
+
+/// A call into OldAppImport.kt, not from the main thread: the old app answers some of them.
+pub fn with_old_app_import<T>(call: impl FnOnce(&mut Env, &JClass<'static>) -> jni::errors::Result<T>) -> Option<T> {
+    with_class("OldAppImport", |java| &java.old_app_import, call)
 }
 
 /// A String of Java's, None for null.

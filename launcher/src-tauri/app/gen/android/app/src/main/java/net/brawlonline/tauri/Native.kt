@@ -11,7 +11,7 @@ object Native {
   /** Before the launcher starts, so before its first request: the certificate check and the classes that the Rust side calls are Java's. */
   @JvmStatic external fun start(
     context: Context, keyStorage: Class<KeyStorage>, engineHost: Class<EngineHost>, alert: Class<Alert>, filePicker: Class<FilePicker>, links: Class<Links>,
-    appUpdate: Class<AppUpdate>
+    appUpdate: Class<AppUpdate>, oldAppImport: Class<OldAppImport>
   )
 
   /** The window's insets in the page's points (app/src/mobile/android/screen.rs): the page keeps its controls out of them. */

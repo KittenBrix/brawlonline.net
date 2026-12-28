@@ -1,6 +1,16 @@
 // api.ts - `window.launcher.engines`: the calls of ipc.ts for the page, which must not import the endpoints itself
 // (renderer/lib/games_table.ts says why: the page would stay black).
-import type { EngineDownload, EngineInstall, EnginePick, EnginesOutcome, EnginesState } from "./ipc";
+import type {
+  EngineDownload,
+  EngineInstall,
+  EnginePick,
+  EnginesOutcome,
+  EnginesState,
+  OldAppFolder,
+  OldAppPart,
+  OldAppResult,
+  OldAppState,
+} from "./ipc";
 import {
   ipc_checkAppUpdate,
   ipc_enginesCancel,
@@ -15,6 +25,9 @@ import {
   ipc_enginesSelect,
   ipc_enginesSideload,
   ipc_enginesUnpin,
+  ipc_oldApp,
+  ipc_oldAppPick,
+  ipc_oldAppRun,
 } from "./ipc";
 
 /** The answer of an endpoint. */
@@ -37,4 +50,7 @@ export default {
   checkAppUpdate: (): Promise<{ found: boolean; message: string | null }> => call(ipc_checkAppUpdate, {}),
   cancel: async (): Promise<void> => void (await call(ipc_enginesCancel, {})),
   sideload: (folder: boolean): Promise<EnginesOutcome> => call(ipc_enginesSideload, { folder }),
+  oldApp: (): Promise<OldAppState> => call(ipc_oldApp, {}),
+  oldAppPick: (): Promise<OldAppFolder> => call(ipc_oldAppPick, {}),
+  oldAppRun: (parts: OldAppPart[]): Promise<OldAppResult> => call(ipc_oldAppRun, { parts }),
 };

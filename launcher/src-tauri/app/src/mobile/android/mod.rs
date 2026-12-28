@@ -7,6 +7,8 @@ mod engine_host;
 mod engine_process;
 #[cfg(debug_assertions)]
 mod fake_engine;
+mod import_ipc;
+mod import_old;
 mod java;
 mod key_storage;
 pub mod menu_input;
@@ -26,6 +28,7 @@ mod try_engine;
 
 pub use app_update::register as register_app_update;
 pub use emissary::{prepare, set_up_process};
+pub use import_ipc::register as register_old_app_import;
 use std::path::PathBuf;
 
 /// The system's name in messages.

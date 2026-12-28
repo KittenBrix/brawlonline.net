@@ -42,6 +42,7 @@ import { useToasts } from "@/lib/hooks/use_toasts";
 import { openLatestIosRelease } from "@/lib/ios_release";
 import { useServices } from "@/services";
 
+import { OldAppFirstRun } from "./old_app_import";
 import { PhoneMessages } from "./phone.messages";
 
 // Everything else the module exports, as it is (a module's own export wins over a star export).
@@ -58,6 +59,8 @@ const SIDEBAR_KEY = "SIDEBAR";
 const NARROW = "(max-width: 759px)";
 /** Its width open: upstream's least (there is no edge to drag, which a finger scrolling beside it would catch). */
 const OPEN_WIDTH = 216;
+/** The app that the old Android app's players move to. */
+const TAURI_ANDROID = window.launcher?.bootstrap?.isTauriMobile === true && window.launcher.bootstrap.isIos !== true;
 
 const PhoneSidebar = ({ items }: { items: readonly NavItem[] }) => {
   const openLogin = useLoginModal((store) => store.openModal);
@@ -155,6 +158,7 @@ const PhoneSidebar = ({ items }: { items: readonly NavItem[] }) => {
           </div>
         </div>
         <PlayDialogs />
+        {TAURI_ANDROID && <OldAppFirstRun />}
       </aside>
     </>
   );

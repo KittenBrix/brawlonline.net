@@ -13,6 +13,7 @@ import { PlayProjectPlusWithSetting as UpstreamPlayWith } from "@/pages/settings
 import * as kit from "@/pages/settings/settings_kit";
 
 import { GameClientSetting } from "./game_client_setting";
+import { OldAppSetting } from "./old_app_import";
 
 // Everything else those modules export, as it is (a module's own export wins over a star export).
 /* eslint-disable import/export */
@@ -43,6 +44,8 @@ export const InputDisplaySetting = () => {
       {PHONE && <ForkGameSettingRows disabled={gameOpen} />}
       {/* The Tauri apps' game clients and their versions (game_client_setting.tsx); the old Android app has Dolphin only. */}
       {NO_DOLPHIN && <GameClientSetting />}
+      {/* Android's (old_app_import.tsx): iOS has no old app. */}
+      {NO_DOLPHIN && window.launcher.bootstrap.isIos !== true && <OldAppSetting />}
     </>
   );
 };

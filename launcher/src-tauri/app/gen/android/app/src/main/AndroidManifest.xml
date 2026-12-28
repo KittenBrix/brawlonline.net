@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- The old app, which data is brought over from (OldAppImport.kt): whether it is installed. -->
+    <queries>
+        <package android:name="net.brawlonline.emissary" />
+    </queries>
+
     <!-- No backup: the profile holds sign-ins, whose keys do not leave the phone. -->
     <application
         android:allowBackup="false"
