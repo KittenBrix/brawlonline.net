@@ -371,6 +371,14 @@ jobs:
           echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
           [ "$reuse" = true ] && word="taken as it is" || word="built"
           echo "- EmissaryRecomp: $word ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Is the taken pack the right one?
+        if: steps.found.outputs.reuse == 'true'
+        env:
+          EMISSARY_COMMIT: ${{ needs.check.outputs.emissary_commit }}
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+        run: |
+          python3 .github/scripts/emissary_pack.py verify --pack pack --emissary "$RUNNER_TEMP/emissary" \
+            --commit "$EMISSARY_COMMIT" --app-version "$APP_VERSION"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.found.outputs.reuse == 'true'
         with:
@@ -529,8 +537,10 @@ jobs:
         env:
           ID: ${{ needs.emissary-plan.outputs.id }}
           EMISSARY_COMMIT: ${{ needs.check.outputs.emissary_commit }}
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
         run: |
           top=$PWD
+          python brawlonline/.github/scripts/emissary_pack.py verify --pack pack --emissary . --commit "$EMISSARY_COMMIT" --app-version "$APP_VERSION"
           if (cd brawlonline && python .github/scripts/emissary_pack.py check --emissary "$top" --commit "$EMISSARY_COMMIT" \
               --build "$top/build/android-arm64" --ninja "$top/toolchain/Ninja/ninja.exe" --source "$top/build/source"); then
             python brawlonline/.github/scripts/emissary_pack.py stamp --id "$ID" --manifest pack/manifest-android.json

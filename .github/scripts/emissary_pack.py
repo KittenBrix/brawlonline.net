@@ -9,10 +9,12 @@ again: the same bytes, which phones that have it don't download a second time.
     emissary_pack.py find --id <id> --out <folder>      # needs gh; exit 0 and the pack in the folder, or exit 3: none
     emissary_pack.py check --emissary <clone> --commit <sha> --build <ninja's folder> --ninja <ninja> --source <build/source>
     emissary_pack.py stamp --id <id> --manifest manifest-android.json
+    emissary_pack.py verify --pack <folder> --emissary <clone> --commit <sha> --app-version 0.2.77
 
 Run in a checkout of this repository (its HEAD is what the pack is built with). The id covers what part_of_it() says;
 `check`, after a build, holds that against every file Ninja read, so a file the id misses fails there and the pack is
-published without an id: never taken again.
+published without an id: never taken again. `verify` looks at a pack, built or taken: matchmaking and the app read its
+versions, and phones with a wrong one could not play online.
 """
 import argparse
 import hashlib
@@ -21,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 # EmissaryRecomp's files that are not in the pack: the app around it (in the APK), docs, workflows, their helpers.
@@ -140,6 +143,38 @@ def stamp(args):
     args.manifest.write_text(json.dumps(manifest, indent=2) + '\n')
 
 
+def verify(args):
+    wrong = []
+    manifest = json.loads((args.pack / 'manifest-android.json').read_text(encoding='utf-8-sig'))
+    version = 'v' + git(args.emissary, 'show', f'{args.commit}:VERSION').strip()
+    for name, want in (('brawlOnline', args.app_version), ('version', version), ('abi', 'arm64-v8a')):
+        if manifest.get(name) != want:
+            wrong.append(f'manifest-android.json: {name} is {manifest.get(name)}, not {want}')
+    packs = sorted(args.pack.glob('*.zip'))
+    if [p.name for p in packs] != [f'EmissaryRecomp-{version}-Android-arm64.zip']:
+        wrong.append(f'the packs are {[p.name for p in packs]}, not {version}')
+    for pack in packs:
+        with zipfile.ZipFile(pack) as zipped:
+            bad = zipped.testzip()
+            if bad:
+                wrong.append(f'{pack.name}: {bad} is damaged')
+            names = zipped.namelist()
+            inner = json.loads(zipped.read('manifest.json').decode('utf-8-sig')) if 'manifest.json' in names else {}
+            for name in ('brawlOnline', 'version', 'commit'):
+                if inner.get(name) != manifest.get(name):
+                    wrong.append(f'{pack.name}: its {name} is {inner.get(name)}, the manifest says {manifest.get(name)}')
+            head = zipped.open('lib/libmain.so').read(20) if 'lib/libmain.so' in names else b''
+            if head[:4] != b'\x7fELF' or int.from_bytes(head[18:20], 'little') != 183:
+                wrong.append(f'{pack.name}: lib/libmain.so is not an arm64 library')
+            files = sum(1 for name in names if name.startswith('runtime/') and not name.endswith('/'))
+            if not files:
+                wrong.append(f'{pack.name}: no runtime files')
+            print(f'{pack.name}: Brawl Online {manifest.get("brawlOnline")}, {files} runtime files')
+    for line in wrong:
+        print(f'::error::{line}')
+    return 1 if wrong else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -164,6 +199,12 @@ def main():
     p.add_argument('--id', required=True)
     p.add_argument('--manifest', type=Path, required=True)
     p.set_defaults(run=stamp)
+    p = sub.add_parser('verify')
+    p.add_argument('--pack', type=Path, required=True)
+    p.add_argument('--emissary', required=True)
+    p.add_argument('--commit', required=True)
+    p.add_argument('--app-version', required=True)
+    p.set_defaults(run=verify)
     args = parser.parse_args()
     return args.run(args)
 
