@@ -1,0 +1,226 @@
+# The Tauri Android app's releases follow the existing Android robot by themselves (docs/mobile-backends-plan.md, "Owner
+# decisions" item 8: releases are promoted automatically). Modelled on ios-auto-release.yml, which follows Android the same
+# way. This workflow only DECIDES and STARTS a build; it builds nothing, signs nothing and has no secrets:
+#   - tauri-android.yml (D1) builds, signs and publishes the prerelease tauri-android-v<appVersion>[-<n>];
+#   - tauri-android-promote.yml (D3) releases it after the soak time (TAURI_ANDROID_AUTO_PROMOTE, 3 hours).
+#
+# THE SWITCH: the repository variable TAURI_ANDROID_AUTO_RELEASE must be "on". Unset, empty or anything else: the schedule
+# does nothing at all (the default; the job is skipped). A person's "Run workflow" is a deliberate request and works
+# whatever the variable says (as tauri-android-promote.yml's does), so it can be tried before the switch is turned on.
+#
+# WHAT IT DOES, twice an hour (offset from the other robots' minutes) and on Run workflow:
+#   1. Takes the newest android-v* RELEASE (not a prerelease, not a draft: what the Android robot has promoted; input
+#      `version` names one instead) and its version <v> (android-v<v>[-<n>] -> <v>).
+#   2. Reads android.lock on the default branch: its appVersion must be <v>. When main is not on <v> yet (Android promote
+#      moves main after it releases) the run waits for the next one; it is not a failure. A manual run says so and fails.
+#   3. Does nothing when a tauri-android-v<v>[-<n>] release (prerelease or not; drafts aside) exists, when a Tauri Android
+#      build is running, or (without `force`) when the last Tauri Android run on this code failed.
+#   4. Checks the engine pin, as the Android robots do: android.lock's EmissaryRecomp repository must be the Android
+#      release's, and its commit the release's or a descendant of it (identical or ahead). Behind or diverged: it STOPS
+#      for a person (the app's pack comes from that release, and the pin is what the Tauri build records).
+#   5. Starts tauri-android.yml on the default branch with build=<n> (0 for the first build of <v>; the next number past
+#      every tauri-android-v<v>[-n] when `force` makes a rebuild), publish=true and prerelease=true.
+#
+# NEVER LOOPS: the same code is not built twice. A running build, a release of <v>, or a failed last run holds the robot
+# back; only a person's fix (a new commit on main) or Run workflow with `force` starts another build. A failure, or an
+# engine pin that stops it, opens (or comments on, once) the issue "Tauri Android <v> needs a person", like the other
+# robots (issue #41's pattern); with issues off the run fails with its summary instead. The issue is closed when a build
+# starts or the release exists.
+#
+# GITHUB'S RULE: a workflow_dispatch event can only start a workflow file that is on the REPOSITORY'S DEFAULT BRANCH.
+# tauri-android.yml (and this file, for its schedule: schedules also run only from the default branch) must be merged to
+# the default branch first; until then `gh workflow run` fails with "workflow ... not found on the default branch" and
+# this robot reports that. The build runs on the default branch (android.lock's appVersion there is what it releases).
+#
+# PERMISSIONS (least): contents: read (releases, android.lock, engine comparison), actions: write (start tauri-android.yml,
+# read its runs), issues: write (the tracking issue only). The built-in GITHUB_TOKEN; no secrets, no pushes, no tags.
+# Variables used (names only): TAURI_ANDROID_AUTO_RELEASE, EMISSARY_GAME_REPO (the release repository, as the other robots).
+name: Tauri Android auto-release
+
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Android release version to build for (empty: the newest android-v* release)'
+        required: false
+        default: ''
+      force:
+        description: 'Build even if a release, a running build or a failed last run exists (a rebuild: the next build number)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read    # releases, android.lock, the engine comparison
+  actions: write    # start tauri-android.yml, list its runs
+  issues: write     # "needs a person"
+
+concurrency:
+  group: tauri-android-auto-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The schedule needs the switch; a manual run does not. And the release repository only (the one with the game code
+    # and the release key), as the other robots.
+    if: vars.EMISSARY_GAME_REPO != '' && (github.event_name != 'schedule' || vars.TAURI_ANDROID_AUTO_RELEASE == 'on')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: What Android released, and what Tauri Android has
+        id: plan
+        env:
+          WANT: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          stop() { echo "- **stopped: $*" >> "$REPORT"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 1; }
+          echo "go=false" >> "$GITHUB_OUTPUT"
+          : > "$REPORT"
+          WANT=${WANT#android-v}
+          [[ -z "$WANT" || "$WANT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version $WANT is not major.minor.patch"; exit 1; }
+          rels=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          # The newest Android RELEASE (of WANT's version when given): a rebuild android-v<version>-<n> included.
+          android=$(jq -r --arg w "${WANT:+android-v$WANT}" '[.[] | select(.draft or .prerelease | not) | .tag_name
+            | select(startswith("android-v")) | select($w == "" or . == $w or startswith($w + "-"))][0] // ""' <<<"$rels")
+          [ -n "$android" ] || { echo "::error::no Android release${WANT:+ of $WANT}"; exit 1; }
+          version=${android#android-v}; version=${version%%-*}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$android names no version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          published=$(jq -r --arg t "$android" '[.[] | select(.tag_name == $t) | .published_at][0]' <<<"$rels")
+          target=$(jq -r --arg t "$android" '[.[] | select(.tag_name == $t) | .target_commitish][0]' <<<"$rels")
+
+          # android.lock on the default branch: the version tauri-android.yml would build.
+          branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          lock=$(gh api "repos/$GITHUB_REPOSITORY/contents/android.lock?ref=$branch" --jq .content | base64 -d)
+          lockver=$(jq -er .appVersion <<<"$lock")
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "newest Android release $android (version $version, from $target); $branch's android.lock is on $lockver"
+
+          # Every tauri-android-v<version>[-n] (drafts aside); the next build number is past them all.
+          tauri=$(jq -r --arg v "tauri-android-v$version" '[.[] | select(.draft | not) | .tag_name | select(. == $v or startswith($v + "-"))] | join(" ")' <<<"$rels")
+          n=0
+          for tag in $tauri; do
+            m=${tag#tauri-android-v$version}; m=${m#-}; m=$((10#${m:-0}))
+            [ "$m" -lt "$n" ] || n=$((m + 1))
+          done
+          [ "$n" -le 99 ] || stop "tauri-android-v$version has used all 100 build numbers (tauri-android.yml takes 0-99)"
+          echo "build=$n" >> "$GITHUB_OUTPUT"
+
+          if [ "$FORCE" != true ]; then
+            if [ -n "$tauri" ]; then echo "Tauri Android has ${tauri}: nothing to do."; echo "released=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          fi
+          if [ "$lockver" != "$version" ]; then
+            # Android promote moves main after it releases: not a failure for the schedule.
+            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+              echo "::notice::$branch is on $lockver, the Android release is $version: waiting for main to follow"
+              exit 0
+            fi
+            echo "::error::$branch's android.lock is on $lockver, not $version: tauri-android.yml would build $lockver"
+            exit 1
+          fi
+
+          # A Tauri Android build running (any start: Run workflow or a pushed tag): its release is not listed yet, so
+          # this run waits for the next one rather than build the same version beside it.
+          building=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow tauri-android.yml --limit 20 --json status \
+            --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$FORCE" != true ] && [ "${building:-0}" != 0 ]; then
+            echo "::notice::a Tauri Android build is running: the next run looks again."; exit 0
+          fi
+
+          # The same code's last build failed (a run after the Android release, on the branch's present commit): not built
+          # again every half hour. A person's fix moves the branch; or Run workflow with force.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha)
+          last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow tauri-android.yml --limit 20 \
+            --json status,conclusion,headSha,url,createdAt \
+            | jq -c --arg s "$head" --arg p "$published" '[.[] | select(.headSha == $s and .createdAt >= $p)][0] // {}')
+          if [ "$FORCE" != true ] && [ "$(jq -r '.status // ""' <<<"$last")" = completed ] && [ "$(jq -r .conclusion <<<"$last")" != success ]; then
+            {
+              echo "- **stopped: the last Tauri Android build of this code failed** ($(jq -r .url <<<"$last"))"
+              echo "  A passing fault (a network error, a flaky step): run **Tauri Android auto-release** with force."
+              echo "  A real fault: fix it on $branch (the next run builds), or build by hand (Actions > Tauri Android)."
+            } >> "$REPORT"
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 1
+          fi
+
+          # The engine pin, as the Android robots keep it: same repository as the Android release's android.lock, and the
+          # release's commit or a descendant of it. Behind or diverged stops (a person looks).
+          rlock=$(gh api "repos/$GITHUB_REPOSITORY/contents/android.lock?ref=$target" --jq .content 2>/dev/null | base64 -d 2>/dev/null || true)
+          if [ -z "$rlock" ]; then
+            stop "$android's commit ${target::9} has no readable android.lock to compare the engine pin with"
+          fi
+          rrepo=$(jq -r '.emissary.repo // ""' <<<"$rlock"); rcommit=$(jq -r '.emissary.commit // ""' <<<"$rlock")
+          mrepo=$(jq -r '.emissary.repo // ""' <<<"$lock");  mcommit=$(jq -r '.emissary.commit // ""' <<<"$lock")
+          { [ -n "$rrepo" ] && [ -n "$rcommit" ] && [ -n "$mrepo" ] && [ -n "$mcommit" ]; } || stop "android.lock has no engine pin (emissary.repo and emissary.commit), on $branch or in $android"
+          [ "$rrepo" = "$mrepo" ] || stop "$branch's android.lock pins $mrepo, but $android was built with $rrepo"
+          if [ "$rcommit" != "$mcommit" ]; then
+            status=$(gh api "repos/$mrepo/compare/$rcommit...$mcommit" --jq .status 2>/dev/null || echo unknown)
+            case "$status" in
+              ahead) echo "- EmissaryRecomp: $branch's pin ${mcommit::9} is past $android's ${rcommit::9}: fine" >> "$REPORT" ;;
+              identical) ;;
+              *) stop "$branch's engine pin ${mcommit::9} and $android's ${rcommit::9} differ ($status): the pin must be the release's or a descendant of it"$'\n'"  (merge or re-pin so android.lock matches what the Android robot released, or build by hand)" ;;
+            esac
+          fi
+          echo "- engine pin: ${mrepo} ${mcommit::9} (Android release: ${rcommit::9})" >> "$REPORT"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - name: Start tauri-android.yml
+        id: start
+        if: steps.plan.outputs.go == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          ANDROID: ${{ steps.plan.outputs.android }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          BUILD: ${{ steps.plan.outputs.build }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          # workflow_dispatch needs tauri-android.yml on the default branch (see the top of this file).
+          if ! gh workflow run tauri-android.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" \
+              -f build="$BUILD" -f publish=true -f prerelease=true 2>"$RUNNER_TEMP/dispatch.err"; then
+            {
+              echo "- **stopped: tauri-android.yml could not be started on $BRANCH**"
+              echo '  ```'; cat "$RUNNER_TEMP/dispatch.err"; echo '  ```'
+              echo "  (the workflow must be on the default branch, and the token needs \`actions: write\`)"
+            } >> "$REPORT"
+            exit 1
+          fi
+          tag="tauri-android-v$VERSION"; [ "$BUILD" = 0 ] || tag="$tag-$BUILD"
+          {
+            echo "- started tauri-android.yml on $BRANCH: the prerelease $tag (follows $ANDROID; build $BUILD, publish, prerelease)"
+            echo "- then **Tauri Android promote** releases it after the soak time (when TAURI_ANDROID_AUTO_PROMOTE is on)"
+          } >> "$REPORT"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report
+        # Quiet runs (nothing to do, waiting) say nothing: only a stop or a started build is reported.
+        if: always() && (steps.plan.outputs.go == 'true' || steps.plan.outputs.ok == 'false' || steps.plan.outcome == 'failure')
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          OK: ${{ steps.start.outputs.ok == 'true' }}
+          REPORT: ${{ runner.temp }}/report.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TRIGGERED_BY: ${{ github.triggering_actor }}
+        run: |
+          [ -f "$REPORT" ] || echo "- the run stopped before its report: see $RUN" > "$REPORT"
+          echo "- run: $RUN" >> "$REPORT"
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          title="Tauri Android ${VERSION:-release} needs a person"
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != true ]; then
+            [ "$OK" = true ]; exit
+          fi
+          issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number -q '.[0].number // ""')
+          if [ "$OK" = true ]; then
+            [ -z "$issue" ] || gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Building: $RUN"
+          elif [ -n "$issue" ]; then
+            # The scheduled runs find the same stop again: said once (the issue), again only on a run a person started.
+            if [ "$GITHUB_EVENT_NAME" != schedule ] && [ "$TRIGGERED_BY" != "github-actions[bot]" ]; then
+              gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$REPORT"
+            fi
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$REPORT"
+          fi
+          [ "$OK" = true ]
