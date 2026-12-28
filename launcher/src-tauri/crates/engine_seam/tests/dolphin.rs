@@ -79,7 +79,9 @@ fn play_is_the_card_the_boot_file_and_the_disc_of_the_settings() {
     assert_eq!(start.user, input.user_args[1]);
     assert_eq!(start.boot.as_deref(), Some("/files/launcher.dol"));
     assert_eq!(start.disc.as_deref(), Some("/files/Imported/Brawl Disc.iso"));
-    assert_eq!((start.card.as_deref(), start.card_list.as_deref()), (Some("/files/sd.raw"), Some("/files/cards.json")));
+    // (Upstream makes the card's path a full one: on Windows, where this test runs too, with its drive.)
+    let card = std::path::absolute("/files/sd.raw").unwrap();
+    assert_eq!((start.card.as_deref(), start.card_list.as_deref()), (card.to_str(), Some("/files/cards.json")));
     assert_eq!(start.env["NAME"], "value");
     // What every player's game must share goes along.
     assert_eq!(start.config["SYSCONF.IPL.AR"], "True");
