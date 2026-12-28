@@ -307,7 +307,7 @@ pub fn install(engines: &Engines, packs: &dyn Packs, pick: &Pick) -> Outcome {
 /// processor. It plays from then on only when nothing was selected.
 pub fn sideload(engines: &Engines, packs: &dyn Packs, path: &Path, abi: &str) -> Outcome {
     let result = change(engines, |store| {
-        if engines.is_linked() {
+        if engines.takes_no_packs() {
             return Err(StoreError::Refused("This app has its game client built in.".into()).into());
         }
         let refused = |why: String| Refusal::Refused(StoreError::Refused(why));

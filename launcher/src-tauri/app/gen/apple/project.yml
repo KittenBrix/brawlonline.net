@@ -41,7 +41,7 @@ targets:
       # build-rust.sh and engine-assets copied by "Copy Launcher Page"; as resources, its files
       # landed flat at the bundle's top and collided (two Readme.txt).
       - path: Externals
-        excludes: ["**/*.a", "emissary/**"]
+        excludes: ["**/*.a", "emissary/**", "dragoon/**"]
       - path: brawl-online-launcher_iOS
       - path: assets
         buildPhase: resources
@@ -108,6 +108,12 @@ targets:
         # reached by their static initializers. -U: symbols the recompiled code names but never
         # calls on iOS.
         EMISSARY_LIB: $(SRCROOT)/Externals/emissary/libEmissaryRecomp.a
+        # Dragoon beside it, only with `xcodebuild ... PPO_IOS_DRAGOON=YES` and the engine folder that Emissary-Dragoon's
+        # tools/ios/build-dragoon-engine.sh makes copied to Externals/dragoon (Sources' DragoonEngine.c). ios.yml does
+        # both when ios.lock says that the pinned Dragoon is tested. (MetalFX is iOS 16's.)
+        PPO_IOS_DRAGOON: ""
+        GCC_PREPROCESSOR_DEFINITIONS: $(inherited) PPO_IOS_DRAGOON_$(PPO_IOS_DRAGOON)=1
+        DRAGOON_LDFLAGS_YES: $(SRCROOT)/Externals/dragoon/libppo_engine_dragoon.a @$(SRCROOT)/Externals/dragoon/link-flags.txt -weak_framework MetalFX -framework OpenGLES -framework CoreAudio -framework IOKit -framework UniformTypeIdentifiers
         OTHER_LDFLAGS[sdk=iphoneos*]:
           - $(inherited)
           - -Wl,-U,___executable_start
@@ -121,6 +127,7 @@ targets:
           - -Wl,-U,_func_80285A6C_eabi
           - -Wl,-U,_func_803F6150_eabi
           - -Wl,-force_load,$(EMISSARY_LIB)
+          - $(DRAGOON_LDFLAGS_$(PPO_IOS_DRAGOON))
       groups: [app]
     dependencies:
       - framework: libapp.a
@@ -183,6 +190,12 @@ targets:
           cp "$ASSETS/dsp_coef.bin" "$OUT/dsp_coef.bin"
           rsync -a --delete "$ASSETS/wii_bootstrap/" "$OUT/wii_bootstrap/"
           rsync -a "$ASSETS/Sys/" "$OUT/bundled/Sys/"
+          # Dragoon's own files, its runtime_dir (app/src/mobile/ios/engine_host.rs).
+          rm -rf "$OUT/bundled/engines"
+          if [ "${PPO_IOS_DRAGOON:-}" = YES ]; then
+            mkdir -p "$OUT/bundled/engines/dragoon"
+            rsync -a "$SRCROOT/Externals/dragoon/engine-assets/" "$OUT/bundled/engines/dragoon/"
+          fi
         name: Copy Launcher Page
         basedOnDependencyAnalysis: false
   # Not product tests: a harness that taps the app on a device and records screenshots

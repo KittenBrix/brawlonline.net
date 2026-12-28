@@ -54,7 +54,7 @@ fn engines(dir: &Path) -> Engines {
         system: SystemInfo { os: Os::Android, os_version: Version::new(16, 0, 0), arch: Arch::Arm64, cpu_missing: Vec::new(), jit: true },
         hosts: vec![("android-sdl".into(), 1), ("abi".into(), 1)],
         host: Arc::new(Host),
-        linked: None,
+        linked: Vec::new(),
     });
     engines.prepare(&dir.join("emissary-recomp")).unwrap().unwrap();
     engines

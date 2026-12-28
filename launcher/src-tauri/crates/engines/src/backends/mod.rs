@@ -9,7 +9,7 @@ mod dragoon;
 mod emissary;
 
 pub use dolphin::{dolphin, dolphin_variant};
-pub use dragoon::dragoon;
+pub use dragoon::{dragoon, Dragoon};
 pub use emissary::emissary;
 
 use crate::{EngineManifest, GameBackend, Registry, SystemCheck, SystemInfo, Usable, Version};
@@ -45,9 +45,19 @@ impl GameBackend for DataBackend {
 
 /// A registry of the clients the launcher ships with: Emissary, Dragoon, Dolphin, in that order.
 pub fn default_registry() -> Registry {
+    registry(false)
+}
+
+/// The same for the iOS app, which may have Dragoon linked into it.
+pub fn ios_registry(dragoon_linked: bool) -> Registry {
+    registry(dragoon_linked)
+}
+
+fn registry(dragoon_in_ios_app: bool) -> Registry {
     let mut registry = Registry::new();
-    for backend in [emissary(), dragoon(), dolphin()] {
-        registry.register(Arc::new(backend)).expect("the built-in clients have different ids");
+    let all: [Arc<dyn GameBackend>; 3] = [Arc::new(emissary()), Arc::new(dragoon(dragoon_in_ios_app)), Arc::new(dolphin())];
+    for backend in all {
+        registry.register(backend).expect("the built-in clients have different ids");
     }
     registry
 }

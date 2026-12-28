@@ -25,7 +25,7 @@ pub fn register(user_data: &str) {
         system: system(),
         hosts: HOSTS.map(|(kind, abi)| (kind.to_owned(), abi)).into(),
         host: Arc::new(ProcessHost),
-        linked: None,
+        linked: Vec::new(),
     };
     #[cfg(debug_assertions)]
     super::fake_engine::add(&mut options);

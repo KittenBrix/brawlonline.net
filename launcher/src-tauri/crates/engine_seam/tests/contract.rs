@@ -104,7 +104,7 @@ impl Bench {
             system: SystemInfo { os: Os::Ios, os_version: Version::new(18, 1, 0), arch: Arch::Arm64, cpu_missing: Vec::new(), jit: false },
             hosts: vec![("linked".into(), 1)],
             host: self.host.clone(),
-            linked,
+            linked: linked.into_iter().collect(),
         })
     }
 

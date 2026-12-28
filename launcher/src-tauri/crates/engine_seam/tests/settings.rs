@@ -6,7 +6,7 @@
 
 use ppo_engine_seam::settings::{self, Download, FetchError, NoPacks, Offer, Outcome, PackFolder, Packs, Pick};
 use ppo_engine_seam::{Engines, EnginesOptions};
-use ppo_engines::backends::default_registry;
+use ppo_engines::backends::{default_registry, ios_registry};
 use ppo_engines::{parse_version, Arch, EngineHost, EngineManifest, Launch, OnExit, Os, SystemInfo, Version, MANIFEST_FILE};
 use std::collections::BTreeMap;
 use std::fs;
@@ -79,12 +79,12 @@ fn pick(version: &str) -> Pick {
     Pick { backend: "emissary".into(), version: Some(version.into()), replace: false }
 }
 
-fn engines(dir: &Path, os: Os, arch: Arch, linked: Option<EngineManifest>) -> Engines {
+fn engines(dir: &Path, os: Os, arch: Arch, linked: Vec<EngineManifest>) -> Engines {
     let hosts = vec![("android-sdl".to_owned(), 1), ("linked".to_owned(), 1)];
     let system = SystemInfo { os, os_version: Version::new(if os == Os::Ios { 18 } else { 14 }, 0, 0), arch, cpu_missing: Vec::new(), jit: false };
     let engines = Engines::new(EnginesOptions {
         engines: dir.join("engines"),
-        registry: default_registry(),
+        registry: ios_registry(linked.iter().any(|m| m.backend == "dragoon")),
         system,
         hosts,
         host: Arc::new(Host),
@@ -96,7 +96,7 @@ fn engines(dir: &Path, os: Os, arch: Arch, linked: Option<EngineManifest>) -> En
 
 fn android() -> (tempfile::TempDir, Engines, Fake) {
     let dir = tempfile::tempdir().unwrap();
-    let engines = engines(dir.path(), Os::Android, Arch::Arm64, None);
+    let engines = engines(dir.path(), Os::Android, Arch::Arm64, Vec::new());
     let fake = Fake {
         dir: dir.path().join("packs"),
         offers: vec![
@@ -205,7 +205,7 @@ fn select_a_client_or_a_version_and_a_refused_choice() {
 #[test]
 fn a_download_that_fails_says_why() {
     let dir = tempfile::tempdir().unwrap();
-    let engines = engines(dir.path(), Os::Android, Arch::Arm64, None);
+    let engines = engines(dir.path(), Os::Android, Arch::Arm64, Vec::new());
     let outcome = settings::revert(&engines, &NoPacks, &pick("1.0.0"));
     assert_eq!(refused(&outcome), "Game clients can't be downloaded in this version of the app.");
     assert!(outcome.state.versions.is_empty() && outcome.state.offers.is_empty());
@@ -215,13 +215,37 @@ fn a_download_that_fails_says_why() {
 fn the_ios_app_has_one_version() {
     let dir = tempfile::tempdir().unwrap();
     let linked = manifest("emissary", "1.1.0", "0.2.77", "linked");
-    let engines = engines(dir.path(), Os::Ios, Arch::Arm64, Some(linked));
+    let engines = engines(dir.path(), Os::Ios, Arch::Arm64, vec![linked]);
     let state = settings::list(&engines, &NoPacks);
     assert!(state.linked && state.ready);
     assert_eq!(state.versions.len(), 1);
     assert!(state.versions[0].selected && state.versions[0].usable);
     assert!(state.offers.is_empty());
     assert!(state.clients.iter().filter(|c| c.usable).map(|c| c.id.as_str()).eq(["emissary"]));
+}
+
+#[test]
+fn an_ios_app_with_dragoon_linked_too_starts_with_emissary_and_goes_back_to_it_without_dragoon() {
+    let dir = tempfile::tempdir().unwrap();
+    let emissary = manifest("emissary", "1.1.0", "0.2.77", "linked");
+    let both = vec![emissary.clone(), manifest("dragoon", "0.7.40", "0.2.77", "linked")];
+    let app = |linked: Vec<EngineManifest>| engines(dir.path(), Os::Ios, Arch::Arm64, linked);
+    let chosen = |state: &settings::State| state.versions.iter().find(|v| v.selected).unwrap().backend.clone();
+    let first = app(both.clone());
+    let state = settings::list(&first, &NoPacks);
+    assert!(!state.linked && state.versions.len() == 2);
+    assert_eq!(chosen(&state), "emissary");
+    let dragoon = Pick { backend: "dragoon".into(), version: None, replace: false };
+    let outcome = settings::select(&first, &NoPacks, &dragoon);
+    assert!(outcome.ok, "{outcome:?}");
+    // It takes no packs for all that.
+    assert_eq!(refused(&settings::sideload(&first, &NoPacks, dir.path(), "arm64-v8a")), "This app has its game client built in.");
+    // The next run of the app keeps the choice.
+    assert_eq!(chosen(&settings::list(&app(both), &NoPacks)), "dragoon");
+    // A later build without it (its new pin isn't tested yet) plays Emissary, and says why Dragoon can't be used.
+    let later = app(vec![emissary]);
+    assert_eq!(chosen(&settings::list(&later, &NoPacks)), "emissary");
+    assert!(refused(&settings::select(&later, &NoPacks, &dragoon)).contains("hasn't passed its test"));
 }
 
 #[test]
@@ -233,7 +257,7 @@ fn before_the_app_is_ready() {
         system: SystemInfo { os: Os::Android, os_version: Version::new(14, 0, 0), arch: Arch::Arm64, cpu_missing: Vec::new(), jit: false },
         hosts: Vec::new(),
         host: Arc::new(Host),
-        linked: None,
+        linked: Vec::new(),
     });
     let state = settings::list(&engines, &NoPacks);
     assert!(!state.ready && state.versions.is_empty() && state.clients.len() == 3);
