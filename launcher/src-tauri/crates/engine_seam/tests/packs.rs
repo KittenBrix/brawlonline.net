@@ -6,8 +6,8 @@
 
 mod support;
 
-use ppo_engine_seam::download::{ReleasePacks, ReleasePacksOptions};
-use ppo_engine_seam::releases::{self, listed_sha256};
+use ppo_engine_seam::download::{ClientReleases, ReleasePacks, ReleasePacksOptions};
+use ppo_engine_seam::releases::{self, listed_sha256, Track};
 use ppo_engine_seam::settings::{self, NoPacks, Outcome, Packs, Phase, Pick};
 use ppo_engine_seam::{Engines, EnginesOptions};
 use ppo_engines::backends::{default_registry, DataBackend};
@@ -145,6 +145,7 @@ impl Site {
         ReleasePacks::new(ReleasePacksOptions {
             releases: format!("{}releases", self.url),
             downloads: self.url.clone(),
+            clients: vec![ClientReleases { backend: "dragoon", releases: format!("{}dragoon", self.url), downloads: self.url.clone() }],
             folder: dir.join("engines/.download"),
             abi: ABI.into(),
             trust: Default::default(),
@@ -233,7 +234,7 @@ fn with_one() -> (tempfile::TempDir, Engines, Site, ReleasePacks) {
 #[test]
 fn githubs_list_is_read() {
     let list = include_str!("fixtures/releases.json");
-    let found = releases::read(list, ABI, "https://github.com/").unwrap();
+    let found = releases::read(list, Track::App, ABI, "https://github.com/").unwrap();
     let offers: Vec<_> =
         found.packs.iter().map(|p| (p.offer.backend.as_str(), p.offer.version.to_string(), p.offer.core.to_string(), p.offer.bytes)).collect();
     // 0.7.36 was built several times: the last one that is no prerelease (-4 is one).
@@ -249,9 +250,9 @@ fn githubs_list_is_read() {
     assert_eq!(found.newest_core, Some(Version::new(0, 2, 77)));
     assert!(found.newest_manifest.unwrap().ends_with("/android-v0.2.77/manifest-android.json"));
     // Another processor has none, nor do files from elsewhere.
-    assert!(releases::read(list, "x86_64", "https://github.com/").unwrap().packs.is_empty());
-    assert!(releases::read(list, ABI, "https://example.com/").unwrap().packs.is_empty());
-    assert!(releases::read(r#"{"message":"API rate limit exceeded"}"#, ABI, "").is_err());
+    assert!(releases::read(list, Track::App, "x86_64", "https://github.com/").unwrap().packs.is_empty());
+    assert!(releases::read(list, Track::App, ABI, "https://example.com/").unwrap().packs.is_empty());
+    assert!(releases::read(r#"{"message":"API rate limit exceeded"}"#, Track::App, ABI, "").is_err());
 }
 
 #[test]
@@ -266,7 +267,7 @@ fn any_clients_pack_is_read_from_a_release_and_only_the_newest_ones_are_offered(
     let mut uploading = one("android-v0.2.17", 4, "EmissaryRecomp-v0.9.0-Android-arm64.zip");
     uploading["assets"].as_array_mut().unwrap().retain(|asset| asset["name"] != "SHA256SUMS");
     list.push(uploading);
-    let found = releases::read(&json!(list).to_string(), ABI, &site.url).unwrap();
+    let found = releases::read(&json!(list).to_string(), Track::App, ABI, &site.url).unwrap();
     let of = |backend: &str| found.packs.iter().filter(|p| p.offer.backend == backend).map(|p| p.offer.version.to_string()).collect::<Vec<_>>();
     assert_eq!(of("extra"), ["1.2.0-beta.1"]);
     assert_eq!((of("emissary").len(), of("emissary")[0].as_str(), of("emissary")[9].as_str()), (10, "0.7.14", "0.7.5"));
@@ -497,4 +498,176 @@ fn a_client_the_user_added_is_only_replaced_when_they_agree() {
     assert!(replaced.ok && replaced.state.offers.is_empty(), "{replaced:?}");
     let now = &replaced.state.versions[0];
     assert_eq!((now.sideloaded, now.core.as_str(), now.selected), (false, "0.2.78", true));
+}
+
+fn dragoon_file(version: &str) -> String {
+    format!("ppo-engine-dragoon-v{version}-android-arm64.zip")
+}
+
+fn dragoon_pack(version: &str, core: &str) -> Vec<u8> {
+    let core = parse_version(core).unwrap();
+    zip_of(&own_pack("dragoon", version, |m| (m.core, m.host) = (core, "android-sdl".into())), "")
+}
+
+/// A release of Dragoon's own repository, as its workflow makes it.
+fn dragoon_release(site: &Site, tag: &str, core: &str, files: &[(&str, Vec<u8>)]) -> Value {
+    let mut release = site.release(tag, "2026-12-29T00:00:00Z", files);
+    release["body"] = json!(format!("Dragoon for Android.\r\n\r\nCore: {core}\r\n"));
+    release
+}
+
+fn offered(packs: &ReleasePacks) -> Vec<String> {
+    packs.offered().iter().map(|o| format!("{} {} {}", o.backend, o.version, o.core)).collect()
+}
+
+#[test]
+fn emissarys_pack_is_never_taken_for_dragoons_nor_dragoons_for_emissarys() {
+    let site = Site::new();
+    let (emissary, dragoon) = ("EmissaryRecomp-v0.7.41-Android-arm64.zip", dragoon_file("0.7.41"));
+    // Names that are neither's: another case, another ending, no version, another processor.
+    let others = [
+        "ppo-engine-dragoon-v0.7.41-Android-arm64.zip",
+        "ppo-engine-dragoon-v0.7.41-arm64.zip",
+        "ppo-engine-dragoon-android-arm64.zip",
+        "ppo-engine-dragoon-v0.7.41-android-x86_64.zip",
+        "Dragoon-v0.7.41-Android-arm64.zip",
+        "EmissaryRecomp-v0.7.41-android-arm64.zip",
+    ];
+    let mut files = vec![(emissary, vec![0]), (dragoon.as_str(), vec![0])];
+    files.extend(others.map(|name| (name, vec![0])));
+    let read = |tag: &str, track| {
+        let list = json!([dragoon_release(&site, tag, "0.2.78", &files)]).to_string();
+        let found = releases::read(&list, track, ABI, &site.url).unwrap();
+        let mut named: Vec<_> = found.packs.iter().map(|p| (p.offer.backend.clone(), p.file.clone())).collect();
+        named.sort();
+        (named, found.newest_core)
+    };
+    let of = |backend: &str, file: &str| (backend.to_owned(), file.to_owned());
+    // Each file is one client's, by its name; the tag says whose releases are read.
+    let both = vec![of("dragoon", &dragoon), of("emissary", emissary)];
+    assert_eq!(read("android-v0.2.78", Track::App), (both, Some(Version::new(0, 2, 78))));
+    let own = Track::Client("dragoon");
+    // Dragoon's releases say nothing of matchmaking's core.
+    assert_eq!(read("dragoon-android-v0.7.41", own), (vec![of("dragoon", &dragoon)], None));
+    for tag in ["android-v0.7.41", "dragoon-ios-v0.7.41", "dragoon-android-v0.7.42", "tauri-android-v0.7.41"] {
+        assert_eq!(read(tag, own), (vec![], None), "{tag}");
+    }
+    assert_eq!(read("dragoon-android-v0.7.41", Track::App), (vec![], None));
+    // The older Android app takes any file with this ending for Emissary's.
+    assert!(!dragoon.ends_with("-Android-arm64.zip"));
+}
+
+#[test]
+fn a_clients_own_releases_need_their_core_and_checksums_and_the_last_rebuild_counts() {
+    let site = Site::new();
+    let release = |tag: &str, version: &str, core: &str| dragoon_release(&site, tag, core, &[(&dragoon_file(version), vec![0])]);
+    let mut no_core = release("dragoon-android-v0.7.44", "0.7.44", "");
+    no_core["body"] = json!(null);
+    let mut no_sums = release("dragoon-android-v0.7.45", "0.7.45", "0.2.79");
+    no_sums["assets"].as_array_mut().unwrap().retain(|asset| asset["name"] != "SHA256SUMS");
+    let mut soaking = release("dragoon-android-v0.7.46", "0.7.46", "0.2.79");
+    soaking["prerelease"] = json!(true);
+    let list = json!([
+        release("dragoon-android-v0.7.41", "0.7.41", "0.2.77"),
+        release("dragoon-android-v0.7.41-10", "0.7.41", "0.2.79"),
+        release("dragoon-android-v0.7.41-9", "0.7.41", "0.2.78"),
+        release("dragoon-android-v0.7.42-dev.1", "0.7.42-dev.1", "0.2.79"),
+        no_core,
+        no_sums,
+        soaking,
+    ]);
+    let found = releases::read(&list.to_string(), Track::Client("dragoon"), ABI, &site.url).unwrap();
+    let offers: Vec<_> = found.packs.iter().map(|p| (p.offer.version.to_string(), p.offer.core.to_string())).collect();
+    assert_eq!(offers, [("0.7.42-dev.1".to_owned(), "0.2.79".to_owned()), ("0.7.41".to_owned(), "0.2.79".to_owned())]);
+    assert!(found.packs[1].url.contains("/dragoon-android-v0.7.41-10/") && found.packs[1].sums_url.contains("/dragoon-android-v0.7.41-10/"));
+}
+
+#[test]
+fn dragoon_comes_from_its_own_releases_and_can_be_previewed_and_reverted() {
+    let (_dir, engines, site, packs) = with_one();
+    // Dragoon's pack in an Android release doesn't count, and Emissary's in Dragoon's doesn't either.
+    let stray = dragoon_file("9.0.0");
+    let list = json!([site.release(
+        "android-v0.2.78",
+        "2026-12-28T00:00:00Z",
+        &[(PACK, emissary_pack("0.7.41", "0.2.78")), (&stray, dragoon_pack("9.0.0", "0.2.78"))]
+    )]);
+    site.put("releases", list.to_string());
+    let release = |version: &str| {
+        let files = [(dragoon_file(version), dragoon_pack(version, "0.2.78")), ("EmissaryRecomp-v9.0.0-Android-arm64.zip".into(), vec![0])];
+        dragoon_release(
+            &site,
+            &format!("dragoon-android-v{version}"),
+            "0.2.78",
+            &files.each_ref().map(|(name, bytes)| (name.as_str(), bytes.clone())),
+        )
+    };
+    site.put("dragoon", json!([release("0.7.40"), release("0.7.41"), release("0.7.42-dev.1")]).to_string());
+    packs.refresh().unwrap();
+    assert_eq!(offered(&packs), ["emissary 0.7.41 0.2.78", "dragoon 0.7.42-dev.1 0.2.78", "dragoon 0.7.41 0.2.78", "dragoon 0.7.40 0.2.78"]);
+    assert_eq!(packs.online_core(), Some(Version::new(0, 2, 78)));
+
+    let of = |version: &str| pick("dragoon", version);
+    assert!(settings::install(&engines, &packs, &pick("emissary", "0.7.41")).ok);
+    let old = settings::install(&engines, &packs, &of("0.7.40"));
+    assert!(old.ok, "{old:?}");
+    // Emissary stays in use until the player chooses.
+    assert_eq!(selected(&old).as_deref(), Some("emissary 0.7.41"));
+    assert_eq!(selected(&settings::select(&engines, &packs, &of("0.7.40"))).as_deref(), Some("dragoon 0.7.40"));
+    assert_eq!(selected(&settings::install(&engines, &packs, &of("0.7.41"))).as_deref(), Some("dragoon 0.7.41"));
+    let preview = settings::preview(&engines, &packs, &of("0.7.42-dev.1"));
+    assert_eq!(selected(&preview).as_deref(), Some("dragoon 0.7.42-dev.1"), "{preview:?}");
+    let left = settings::leave_preview(&engines, &packs);
+    assert_eq!(selected(&left).as_deref(), Some("dragoon 0.7.41"), "{left:?}");
+    let reverted = settings::revert(&engines, &packs, &of("0.7.40"));
+    assert_eq!(selected(&reverted).as_deref(), Some("dragoon 0.7.40"), "{reverted:?}");
+    assert!(reverted.state.versions.iter().any(|v| v.backend == "emissary"));
+}
+
+#[test]
+fn dragoons_download_is_checked_with_its_own_releases_checksums() {
+    let (dir, engines, site, packs) = with_one();
+    let (tag, file) = ("dragoon-android-v0.7.41", dragoon_file("0.7.41"));
+    let release = |bytes: Vec<u8>| {
+        site.put("dragoon", json!([dragoon_release(&site, tag, "0.2.78", &[(&file, bytes)])]).to_string());
+        packs.refresh().unwrap();
+    };
+    let tried = |why: &str| {
+        let outcome = settings::install(&engines, &packs, &pick("dragoon", "0.7.41"));
+        assert!(refused(&outcome).contains(why), "{outcome:?}");
+        assert!(!dir.path().join("engines/dragoon").exists());
+        nothing_left(dir.path(), &packs);
+    };
+    release(dragoon_pack("0.7.41", "0.2.78"));
+    site.change(&format!("{tag}/{file}"), |answer| *answer.bytes.last_mut().unwrap() ^= 1);
+    tried("SHA-256");
+    release(dragoon_pack("0.7.41", "0.2.78"));
+    site.put(&format!("{tag}/SHA256SUMS"), format!("{}  other.zip\n", "ab".repeat(32)));
+    tried("no checksum");
+    // Released under Dragoon's name, with a right checksum, but Emissary's inside.
+    release(emissary_pack("0.7.41", "0.2.78"));
+    tried("another version (emissary 0.7.41)");
+    // And the other way round.
+    let list = json!([site.release("android-v0.2.78", "2026-12-28T00:00:00Z", &[(PACK, dragoon_pack("0.7.41", "0.2.78"))])]);
+    site.put("releases", list.to_string());
+    packs.refresh().unwrap();
+    let outcome = settings::install(&engines, &packs, &pick("emissary", "0.7.41"));
+    assert!(refused(&outcome).contains("another version (dragoon 0.7.41)"), "{outcome:?}");
+    nothing_left(dir.path(), &packs);
+}
+
+#[test]
+fn dragoons_releases_out_of_reach_change_nothing_for_emissary() {
+    // (with_one's site has no list of Dragoon's: 404.)
+    let (_dir, engines, site, packs) = with_one();
+    assert_eq!(offered(&packs), ["emissary 0.7.41 0.2.78"]);
+    site.put("dragoon", "[]");
+    assert!(settings::refresh(&engines, &packs).ok && packs.offered().len() == 1);
+    let release = dragoon_release(&site, "dragoon-android-v0.7.41", "0.2.78", &[(&dragoon_file("0.7.41"), dragoon_pack("0.7.41", "0.2.78"))]);
+    site.put("dragoon", json!([release]).to_string());
+    assert!(settings::refresh(&engines, &packs).ok && packs.offered().len() == 2);
+    // What was known stays.
+    site.put("dragoon", "<html>");
+    assert!(settings::refresh(&engines, &packs).ok && packs.offered().len() == 2);
+    assert!(settings::install(&engines, &packs, &pick("emissary", "0.7.41")).ok);
 }

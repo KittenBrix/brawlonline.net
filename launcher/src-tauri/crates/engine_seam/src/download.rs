@@ -7,7 +7,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use crate::pack::{self, MOST_BYTES};
-use crate::releases::{self, Releases};
+use crate::releases::{self, Releases, Track};
 use crate::settings::{Download, FetchError, Offer, PackFolder, Packs, Phase};
 use ppo_engines::Version;
 use ppo_http::undici::{Fetch, HeadersInit, RequestInit, Response};
@@ -25,11 +25,22 @@ const MOST_TEXT: usize = 16 << 20;
 /// How often a download that gets nothing looks whether it was stopped.
 const LOOK: Duration = Duration::from_millis(200);
 
+/// A client with releases of its own.
+pub struct ClientReleases {
+    /// Its id. Packs of it are taken from here only.
+    pub backend: &'static str,
+    /// As in [`ReleasePacksOptions`].
+    pub releases: String,
+    pub downloads: String,
+}
+
 pub struct ReleasePacksOptions {
     /// GitHub's list of the repository's releases.
     pub releases: String,
     /// How the address of every file must start.
     pub downloads: String,
+    /// The clients whose packs are released elsewhere.
+    pub clients: Vec<ClientReleases>,
     /// For the downloads, on the store's disk. It is this one's alone, and emptied at the start.
     pub folder: PathBuf,
     /// Android's name of this device's processor.
@@ -51,6 +62,8 @@ pub struct ReleasePacks {
 #[derive(Default)]
 struct Known {
     releases: Releases,
+    /// Of [`ReleasePacksOptions::clients`], in their order.
+    clients: Vec<Vec<releases::Pack>>,
     online_core: Option<Version>,
     asked: Option<Instant>,
 }
@@ -139,6 +152,12 @@ fn not_written(err: io::Error) -> String {
     format!("The download could not be written: {err}")
 }
 
+impl Known {
+    fn packs(&self) -> impl Iterator<Item = &releases::Pack> {
+        self.releases.packs.iter().chain(self.clients.iter().flatten())
+    }
+}
+
 /// The request's own small runtime: [`Packs`] is called on threads that may wait.
 fn wait<T>(work: impl Future<Output = Result<T, FetchError>>) -> Result<T, FetchError> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|err| err.to_string())?;
@@ -165,7 +184,7 @@ impl Drop for UnderWay {
 
 impl Packs for ReleasePacks {
     fn offered(&self) -> Vec<Offer> {
-        lock(&self.known).releases.packs.iter().map(|pack| pack.offer.clone()).collect()
+        lock(&self.known).packs().map(|pack| pack.offer.clone()).collect()
     }
 
     fn online_core(&self) -> Option<Version> {
@@ -177,16 +196,30 @@ impl Packs for ReleasePacks {
             return Ok(());
         }
         let asked = wait(async {
-            let found = releases::read(&self.text(&self.options.releases).await?, &self.options.abi, &self.options.downloads)?;
+            let options = &self.options;
+            let mut found = releases::read(&self.text(&options.releases).await?, Track::App, &options.abi, &options.downloads)?;
+            found.packs.retain(|pack| options.clients.iter().all(|client| client.backend != pack.offer.backend));
             let said = match &found.newest_manifest {
                 Some(url) => self.text(url).await.ok().and_then(|json| releases::manifest_core(&json)),
                 None => None,
             };
-            Ok((said.or_else(|| found.newest_core.clone()), found))
+            let mut clients = Vec::new();
+            for client in &options.clients {
+                clients.push(match self.text(&client.releases).await {
+                    Ok(list) => releases::read(&list, Track::Client(client.backend), &options.abi, &client.downloads).ok().map(|of| of.packs),
+                    Err(_) => None,
+                });
+            }
+            Ok((said.or_else(|| found.newest_core.clone()), found, clients))
         });
         match asked {
-            Ok((online_core, releases)) => {
-                *lock(&self.known) = Known { releases, online_core, asked: Some(Instant::now()) };
+            Ok((online_core, releases, clients)) => {
+                let mut known = lock(&self.known);
+                // One client's releases that can't be read are no reason to say that nothing can be had: what was
+                // known of them stays.
+                let mut before = std::mem::take(&mut known.clients).into_iter();
+                let clients = clients.into_iter().map(|now| now.or(before.next()).unwrap_or_default()).collect();
+                *known = Known { releases, clients, online_core, asked: Some(Instant::now()) };
                 Ok(())
             }
             Err(FetchError::Failed(why)) => Err(why),
@@ -195,7 +228,7 @@ impl Packs for ReleasePacks {
     }
 
     fn fetch(&self, backend: &str, version: &Version) -> Result<PackFolder, FetchError> {
-        let pack = lock(&self.known).releases.packs.iter().find(|pack| pack.offer.backend == backend && pack.offer.version == *version).cloned();
+        let pack = lock(&self.known).packs().find(|pack| pack.offer.backend == backend && pack.offer.version == *version).cloned();
         let pack = pack.ok_or("This version can't be downloaded any more.")?;
         if pack.offer.bytes > MOST_BYTES {
             return Err("The download is too large to be a game client.".into());
