@@ -193,3 +193,27 @@ From the design, parity and status documents:
 - **Soak time:** a Tauri Android prerelease is promoted after **3 hours** (`TAURI_ANDROID_PROMOTE_SOAK_HOURS`, default 3), so the app follows the Android core version quickly for matchmaking.
 - **Mobile engine CI as a required check:** `mobile-engines-ci.yml` becomes a **required check on pull requests once it has passed once in practice** (a green run on the three systems). Repository admins must be able to override it (do not enable "include administrators" in the branch protection rule). Turning it on is a GitHub repository setting: do it as a separate, explicitly approved step after the first green run; until then it is advisory.
 - **"latest" flag:** unchanged, a Tauri release does not take GitHub's latest flag (`TAURI_ANDROID_MARK_LATEST` stays off) unless the owner decides otherwise.
+
+## Tauri Android auto-release
+
+`.github/workflows/tauri-android-auto-release.yml` makes each Android release into a Tauri Android prerelease by itself, the way the Android robot follows the desktop and the iOS robot follows Android (owner decision 8: releases are promoted automatically). It only decides and starts: `tauri-android.yml` builds, signs and publishes the prerelease `tauri-android-v<version>[-<n>]`, and `tauri-android-promote.yml` releases it after the soak time.
+
+**What it does** (twice an hour at :11 and :41, and on Run workflow with `version` and `force`): takes the newest `android-v*` release (not a prerelease), checks that `android.lock` on the default branch is on the same version (otherwise it waits for Android promote to move main), and, when no `tauri-android-v<version>*` release exists and no Tauri Android build is running, starts `tauri-android.yml` on the default branch with the build number, `publish` and `prerelease` on. It stops, and opens or comments on the issue "Tauri Android <version> needs a person", when the last build of the same commit failed, or when `android.lock`'s engine pin is behind or has diverged from the Android release's (the same repository, and the release's commit or a descendant). It never starts the same code twice: a person's fix on main, or `force`, is needed.
+
+**Variables** (Settings > Secrets and variables > Actions > Variables):
+
+| Name | Effect |
+| --- | --- |
+| `TAURI_ANDROID_AUTO_RELEASE` | `on` lets the schedule start builds. Unset or anything else: the schedule does nothing (default). A manual Run workflow works either way. |
+| `TAURI_ANDROID_AUTO_PROMOTE` | `on` lets `tauri-android-promote.yml` release the prerelease after `TAURI_ANDROID_PROMOTE_SOAK_HOURS` (default 3). |
+| `EMISSARY_GAME_REPO` | As for the other robots: set only on the release repository. |
+
+It uses the built-in token with `contents: read`, `actions: write` and `issues: write` (the issue only). No secrets, no pushes. GitHub only starts a `workflow_dispatch` (and a schedule) from files on the default branch, so `tauri-android.yml`, `tauri-android-promote.yml` and this file must be merged there first.
+
+**Turning it on safely:**
+
+1. Merge the three workflows to the default branch.
+2. Run **Tauri Android** by hand once (publish on, prerelease on) and check the run: the APK is signed with the current key, `SHA256SUMS` passes, and the APK installs over and starts on a phone. Fix what fails first.
+3. Run **Tauri Android auto-release** by hand with `version` set to the version already built: it should say "nothing to do". Then try a version with no Tauri release, with `TAURI_ANDROID_AUTO_RELEASE` still off, and watch one build and one prerelease appear.
+4. Set `TAURI_ANDROID_AUTO_RELEASE` to `on`. Leave `TAURI_ANDROID_AUTO_PROMOTE` off until a prerelease from the robot has been tried on a device; then turn it on.
+5. To stop: set the variable to `off` (or delete it). A build already started finishes; delete its prerelease if it should not go out.
