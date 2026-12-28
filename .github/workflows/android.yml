@@ -4,9 +4,12 @@
 # EmissaryRecomp's Android pack (EmissaryRecomp-v<recomp VERSION>-Android-arm64.zip, manifest-android.json; the app
 # downloads it from these releases) and SHA256SUMS.
 #
+# EmissaryRecomp's pack is built beside the app, not before it, and only when something in it changed (emissary-plan):
+# else the pack of the release or build that has the same is published again.
+#
 # android.lock pins both versions: appVersion, the Brawl Online launcher release this APK matches (what matchmaking
 # sees; stamped into the launcher, Dolphin and the core as client.yml stamps a desktop release), and emissary, the
-# EmissaryRecomp repository and commit whose tools/android/build.ps1, runtime and Android app shell are built.
+# EmissaryRecomp repository and commit whose runtime (tools/android/build.ps1) and Android app (app.sh) are built.
 #
 # A push to main builds the next free android-v<appVersion>-<n> as the run's artifact (7 days), never published. A
 # maintainer publishes: Actions > Android > Run workflow on main with a build number and "Publish", or a pushed tag
@@ -52,6 +55,14 @@ on:
         default: false
       emissary_in_apk:
         description: 'Test build: EmissaryRecomp inside the APK, so a phone plays this build''s runtime without a published pack. Never published.'
+        type: boolean
+        default: false
+      rebuild_emissary:
+        description: 'Build EmissaryRecomp even when an earlier build of the same is there'
+        type: boolean
+        default: false
+      save_caches:
+        description: 'Save the build caches from this branch too (else only main does): for working on the build itself'
         type: boolean
         default: false
 
@@ -298,17 +309,86 @@ jobs:
           cd wiicompiled/android/tests 2>/dev/null || { echo "::warning::no tests of the app's Java in this EmissaryRecomp"; exit 0; }
           gradle test --no-daemon
 
-  # EmissaryRecomp at android.lock's commit in the workspace (its tools, runtime and app shell), this repository in
-  # brawlonline/ (the core and Dolphin the app is built with).
-  apk:
-    needs: [check, launcher, skins, backend]
+  # Whether EmissaryRecomp's pack has to be built at all (.github/scripts/emissary_pack.py): what it is made of gets an
+  # id, and when a release (or a build of the last days, in the cache) has the pack of the same id, that one is taken.
+  emissary-plan:
+    needs: check
+    if: needs.check.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      id: ${{ steps.id.outputs.id }}
+      reuse: ${{ steps.found.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: What the pack is made of
+        id: id
+        env:
+          DEPLOY_KEY: ${{ secrets.EMISSARY_GAME_DEPLOY_KEY }}
+          GAME_REPO: ${{ vars.EMISSARY_GAME_REPO }}
+          EMISSARY_REPO: ${{ needs.check.outputs.emissary_repo }}
+          EMISSARY_COMMIT: ${{ needs.check.outputs.emissary_commit }}
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+        run: |
+          # The game's code, by its private repository's commit.
+          ssh_dir=$(mktemp -d)
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key" && chmod 600 "$ssh_dir/key"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          game=$(GIT_SSH_COMMAND="ssh -i '$ssh_dir/key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$ssh_dir/known_hosts'" \
+            git ls-remote "git@github.com:$GAME_REPO.git" HEAD | cut -f1)
+          rm -rf "$ssh_dir"
+          [[ $game =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the game's code repository can't be read"; exit 1; }
+          git init -q --bare "$RUNNER_TEMP/emissary"
+          git -C "$RUNNER_TEMP/emissary" remote add origin "https://github.com/$EMISSARY_REPO.git"
+          git -C "$RUNNER_TEMP/emissary" fetch -q --depth 1 --filter=blob:none origin "$EMISSARY_COMMIT"
+          id=$(python3 .github/scripts/emissary_pack.py id --emissary "$RUNNER_TEMP/emissary" --commit "$EMISSARY_COMMIT" \
+            --app-version "$APP_VERSION" --also "ndk $NDK_VERSION" --also "game $game")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "EmissaryRecomp's pack: $id"
+      - name: A build of the last days with the same id
+        id: cache
+        if: inputs.rebuild_emissary != true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: pack
+          enableCrossOsArchive: true   # saved on Windows, read on Linux
+          key: emissary-pack-${{ steps.id.outputs.id }}
+      - name: Or a release with it
+        id: found
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.id.outputs.id }}
+          CACHED: ${{ steps.cache.outputs.cache-hit }}
+          REBUILD: ${{ inputs.rebuild_emissary }}
+        run: |
+          reuse=false
+          if [ "$REBUILD" = true ]; then why="asked to build it anyway"
+          elif [ "$CACHED" = true ]; then reuse=true; why="a build of the last days has the same"
+          elif tag=$(python3 .github/scripts/emissary_pack.py find --id "$ID" --out pack); then reuse=true; why="$tag has the same"
+          else why="no release has it"; fi
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+          [ "$reuse" = true ] && word="taken as it is" || word="built"
+          echo "- EmissaryRecomp: $word ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.found.outputs.reuse == 'true'
+        with:
+          name: pack
+          path: pack/
+          retention-days: 7
+          if-no-files-found: error
+
+  # EmissaryRecomp's Android pack, when the plan found none: EmissaryRecomp at android.lock's commit in the workspace (its
+  # tools and runtime), this repository in brawlonline/ (the online core it is built with). The app doesn't wait for it.
+  emissary:
+    needs: [check, emissary-plan]
+    if: needs.emissary-plan.outputs.reuse == 'false'
     runs-on: windows-2025
     timeout-minutes: 355
     defaults:
       run:
         shell: bash
-    env:
-      TAG: ${{ needs.check.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -352,7 +432,8 @@ jobs:
 
       # Incremental between runs: the last build folder, encrypted (it is the game's code too). A run sees caches of its
       # own branch and the default branch, so only main saves one (about 4.5 minutes): every other branch, the robot's
-      # auto/android-<version> included, starts from main's.
+      # auto/android-<version> included, starts from main's. Of another runner image too: the compilers are this
+      # repository's toolchain and the NDK, not the image's.
       - name: Runner image
         id: image
         run: echo "id=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
@@ -363,7 +444,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
           key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
-          restore-keys: build-android-arm64-${{ steps.image.outputs.id }}-
+          restore-keys: |
+            build-android-arm64-${{ steps.image.outputs.id }}-
+            build-android-arm64-
       - name: Unpack the build cache
         if: steps.cache.outputs.cache-matched-key != ''
         env:
@@ -380,72 +463,205 @@ jobs:
             wiicompiled/Dependencies
           key: toolchain-${{ hashFiles('wiicompiled/Launcher/Prepare-PortableTools.ps1', 'wiicompiled/Launcher/Prepare-Dependencies.ps1') }}
 
-      # This repository: the core EmissaryRecomp links in, and Dolphin, with Dolphin's submodules but the Windows-only
-      # ones (Qt, FFmpeg's binaries, WIL); stamped with appVersion as the launcher job's.
+      # This repository: the core EmissaryRecomp links in, with the libraries of Dolphin's it names (core/standalone);
+      # stamped with appVersion as the launcher job's.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.check.outputs.sha }}
           path: brawlonline
           persist-credentials: false
-      - name: Dolphin's submodules
+      - name: The core's submodules
         working-directory: brawlonline
         run: |
-          subs=$(git submodule status -- dolphin/Externals | awk '{print $2}' | grep -vE 'Externals/(Qt|FFmpeg-bin|wil)$')
-          git -c protocol.file.allow=always submodule update --init --recursive --jobs 8 -- $subs
-          git submodule status -- dolphin/Externals | grep -c '^ ' | xargs echo "Dolphin submodules checked out:"
+          named=$(grep -oE '\$\{BO_EXT\}/[A-Za-z0-9_-]+' core/standalone/CMakeLists.txt | sed 's,.*/,dolphin/Externals/,' | sort -u)
+          subs=$(git submodule status -- dolphin/Externals | awk '{print $2}' | while read -r s; do
+            grep -qxF "$(cut -d/ -f1-3 <<< "$s")" <<< "$named" && echo "$s"; done || true)
+          echo $subs
+          [ -z "$subs" ] || git submodule update --init --recursive --depth 1 --jobs 8 -- $subs
       - name: Stamp version ${{ needs.check.outputs.app_version }}
         run: bash brawlonline/.github/scripts/stamp-version.sh "${{ needs.check.outputs.app_version }}"
 
       - name: Android NDK
         shell: pwsh
         run: |
-          $sdkmanager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
-          # NDK 30, platform 37 and CMake 3.31: Dolphin (dolphin/Source/Android/app/library.gradle.kts).
-          "y`n" * 20 | & $sdkmanager --install "ndk;$env:NDK_VERSION" 'ndk;30.0.15729638' 'platforms;android-35' 'platforms;android-37.0' 'build-tools;35.0.0' 'build-tools;37.0.0' 'cmake;3.31.6' | Select-Object -Last 3
-          if (-not (Test-Path (Join-Path $env:ANDROID_HOME "ndk\$env:NDK_VERSION\build\cmake\android.toolchain.cmake"))) { throw 'NDK not installed' }
+          $ndk = Join-Path $env:ANDROID_HOME "ndk\$env:NDK_VERSION"
+          if (-not (Test-Path (Join-Path $ndk 'build\cmake\android.toolchain.cmake'))) {
+            $sdkmanager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
+            "y`n" * 20 | & $sdkmanager --install "ndk;$env:NDK_VERSION" | Select-Object -Last 3
+          }
+          if (-not (Test-Path (Join-Path $ndk 'build\cmake\android.toolchain.cmake'))) { throw 'NDK not installed' }
+      # Everything here is dated today, newer than the restored build: what is the same as in that build gets its old
+      # date back, or all of it would be compiled again (EmissaryRecomp tools/ci/same_files.py).
+      - name: What is the same as in the restored build
+        run: |
+          python tools/ci/same_files.py old "$(cygpath -u "$ANDROID_HOME")/ndk/$NDK_VERSION/toolchains"
+          python tools/ci/same_files.py old "$(cygpath -u "$ANDROID_HOME")/ndk/$NDK_VERSION/sources"
+          python tools/ci/same_files.py restore --root brawlonline --from build/checkout.json
 
-      # A compiler cache for Dolphin's native code (library.gradle.kts reads DOLPHIN_CCACHE): Gradle compiled all of
-      # Dolphin in every run (about 18 minutes of the APK job), its .cxx folder being new each time. Dolphin only:
-      # its sources are public, while the game's code is cached encrypted (the build cache above). Like that cache,
-      # only main saves it and every branch starts from main's. Variable ANDROID_CCACHE=off: without.
+      - name: Build
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+        run: |
+          # -BrawlOnline: the core from this repository's checkout as it is (no brawl-online-core-android.patch).
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/android/build.ps1 -PackOnly -Abi arm64-v8a `
+            -Jobs 4 -Game $env:EMISSARY_GAME -Sdk $env:ANDROID_HOME -Jdk $env:JAVA_HOME `
+            -BrawlOnline "$env:GITHUB_WORKSPACE\brawlonline" -AppVersion $env:APP_VERSION
+          if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed ($LASTEXITCODE)" }
+          New-Item -ItemType Directory -Force pack | Out-Null
+          Copy-Item build/apk/EmissaryRecomp-v*-Android-arm64.zip, build/apk/manifest-android.json pack/
+      - name: What it compiled
+        if: always()
+        continue-on-error: true
+        run: |
+          log=build/logs/android-build.log
+          {
+            echo "### EmissaryRecomp: $(grep -c 'Building ' "$log" || true) of $(ls -R build/android-arm64 | grep -cE '\.(o|obj)$') objects compiled"
+            echo '```'
+            grep -oE 'Building [A-Z]+ object [^ ]*' "$log" | sed -E 's,.*CMakeFiles/([^/]*)\.dir/.*,\1,' | sort | uniq -c | sort -rn | head -25
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      # The id is written into the pack's manifest only when it covers every file the build read: else no later build
+      # takes this pack for its own.
+      - name: Give the pack its id
+        env:
+          ID: ${{ needs.emissary-plan.outputs.id }}
+          EMISSARY_COMMIT: ${{ needs.check.outputs.emissary_commit }}
+        run: |
+          top=$PWD
+          if (cd brawlonline && python .github/scripts/emissary_pack.py check --emissary "$top" --commit "$EMISSARY_COMMIT" \
+              --build "$top/build/android-arm64" --ninja "$top/toolchain/Ninja/ninja.exe" --source "$top/build/source"); then
+            python brawlonline/.github/scripts/emissary_pack.py stamp --id "$ID" --manifest pack/manifest-android.json
+          else
+            echo "::warning::emissary_pack.py's id misses files the pack is made of (see this step's log): the next build builds it again"
+          fi
+          cat pack/manifest-android.json
+          python tools/ci/same_files.py record --root brawlonline --out build/checkout.json core dolphin/Externals dolphin/Source/Core dolphin/Data/Sys
+      - name: Build logs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: emissary-logs
+          path: build/logs/
+          retention-days: 7
+      - name: Remove the game's code
+        if: always()
+        run: python -c "import os, shutil; shutil.rmtree(os.path.join(os.environ['RUNNER_TEMP'], 'game'), ignore_errors=True)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pack
+          path: pack/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Save the build cache
+        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && (inputs.save_caches || github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+        continue-on-error: true
+        env:
+          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
+        run: |
+          skip=()
+          while IFS= read -r d; do skip+=(--skip "${d#build/}"); done < <(find build -maxdepth 3 -type d \
+            \( -name dotnet -o -name downloads -o -name nuget -o -name dotnet-home -o -name apk -o -name logs \) -prune)
+          mkdir -p "$RUNNER_TEMP/cache"
+          python tools/ci/game_code.py cache-save --dir build --out "$RUNNER_TEMP/cache/build-android-arm64.tar.gz.gpg" "${skip[@]}"
+      - name: Upload the build cache
+        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && (inputs.save_caches || github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
+          key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
+      # The pack itself, for a later build of the same (a release's is found without it).
+      - name: Has it an id?
+        id: stamped
+        run: grep -q '"inputs"' pack/manifest-android.json && echo "yes=true" >> "$GITHUB_OUTPUT" || true
+      - name: Keep the pack
+        if: steps.stamped.outputs.yes == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: pack
+          enableCrossOsArchive: true   # saved on Windows, read on Linux
+          key: emissary-pack-${{ needs.emissary-plan.outputs.id }}
+
+  # The app (EmissaryRecomp's wiicompiled/android at android.lock's commit) with this repository's launcher, plugin and
+  # Dolphin in brawlonline/. EmissaryRecomp's program is not in it, so nothing here waits for the emissary job.
+  apk:
+    needs: [check, launcher, skins, backend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ needs.check.outputs.emissary_repo }}
+          ref: ${{ needs.check.outputs.emissary_commit }}
+          persist-credentials: false
+          sparse-checkout: |
+            wiicompiled/android
+            tools/android
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          path: brawlonline
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      # Dolphin's submodules but the Windows-only ones (Qt, FFmpeg's binaries, WIL), and the SDK parts it and the app
+      # name (library.gradle.kts, build.gradle). Room first: the runner's image fills most of its disk.
+      - name: Dolphin's submodules
+        working-directory: brawlonline
+        run: |
+          subs=$(git submodule status -- dolphin/Externals | awk '{print $2}' | grep -vE 'Externals/(Qt|FFmpeg-bin|wil)$')
+          git submodule update --init --recursive --depth 1 --jobs 8 -- $subs
+          git submodule status -- dolphin/Externals | grep -c '^ ' | xargs echo "Dolphin submodules checked out:"
+      - name: Stamp version ${{ needs.check.outputs.app_version }}
+        run: bash brawlonline/.github/scripts/stamp-version.sh "${{ needs.check.outputs.app_version }}"
+      - name: Android SDK, Gradle, ccache
+        env:
+          # Gradle's own release of the distribution, by its SHA-256.
+          GRADLE_URL: https://github.com/gradle/gradle-distributions/releases/download/v9.6.1/gradle-9.6.1-bin.zip
+          GRADLE_SHA256: 9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          "$sdkmanager" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;30.0.15729638' 'cmake;3.31.6' > /dev/null
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/gradle.zip" "$GRADLE_URL"
+          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          sudo apt-get install -y -q ccache > /dev/null
+          {
+            echo "GRADLE=$(ls "$RUNNER_TEMP"/gradle-*/bin/gradle)"
+            # A compiler cache for Dolphin's native code (library.gradle.kts reads DOLPHIN_CCACHE). Paths under the
+            # workspace hashed as relative ones, and not the folder compiled in: Gradle's .cxx folder is named by a hash
+            # of the CMake arguments, which hold the version.
+            echo "DOLPHIN_CCACHE=$(command -v ccache)"
+            echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_NOHASHDIR=1"
+            # The NDK by its version, not its files' dates (an NDK sdkmanager installs again is the same compiler).
+            echo "CCACHE_COMPILERCHECK=%compiler% --version"
+            echo "CCACHE_MAXSIZE=2G"
+          } >> "$GITHUB_ENV"
+      # Like EmissaryRecomp's build cache, only main saves it and every branch starts from main's. Variable
+      # ANDROID_CCACHE=off: without what earlier runs compiled.
       - name: Restore Dolphin's compiler cache
-        id: ccache
         if: vars.ANDROID_CCACHE != 'off'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: dolphin-ccache-${{ steps.image.outputs.id }}-${{ github.run_id }}
-          restore-keys: dolphin-ccache-${{ steps.image.outputs.id }}-
-      - name: ccache
-        if: vars.ANDROID_CCACHE != 'off'
-        continue-on-error: true
-        env:
-          # ccache 4.14.4's Windows build (github.com/ccache/ccache releases), by its SHA-256.
-          CCACHE_URL: https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip
-          CCACHE_SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
-        run: |
-          curl -sSfL --retry 3 -o "$RUNNER_TEMP/ccache.zip" "$CCACHE_URL"
-          echo "$CCACHE_SHA256  $RUNNER_TEMP/ccache.zip" | sha256sum -c -
-          # Git Bash on the Windows runner has no unzip: 7-Zip (on the runner image), else PowerShell's Expand-Archive.
-          7z x -y -o"$RUNNER_TEMP/ccache-bin" "$RUNNER_TEMP/ccache.zip" > /dev/null ||
-            powershell -NoProfile -Command \
-              "Expand-Archive -Force -LiteralPath '$(cygpath -w "$RUNNER_TEMP/ccache.zip")' -DestinationPath '$(cygpath -w "$RUNNER_TEMP/ccache-bin")'"
-          exe=$(find "$RUNNER_TEMP/ccache-bin" -name ccache.exe | head -1)
-          [ -n "$exe" ] || { echo "::warning::no ccache.exe in the download: Dolphin compiles without a cache"; exit 0; }
-          mkdir -p "$RUNNER_TEMP/ccache"
-          {
-            echo "DOLPHIN_CCACHE=$(cygpath -w "$exe")"
-            echo "CCACHE_DIR=$(cygpath -w "$RUNNER_TEMP/ccache")"
-            # Paths under the workspace hashed as relative ones, and not the folder compiled in: Gradle's .cxx
-            # folder is named by a hash of the CMake arguments, which hold the version.
-            echo "CCACHE_BASEDIR=$(cygpath -w "$GITHUB_WORKSPACE")"
-            echo "CCACHE_NOHASHDIR=1"
-            # The NDK by its version, not its files' dates (an NDK sdkmanager installs again is the same compiler).
-            echo "CCACHE_COMPILERCHECK=%compiler% --version"
-            echo "CCACHE_MAXSIZE=3G"
-          } >> "$GITHUB_ENV"
-          "$exe" --zero-stats >/dev/null
-          echo "ccache: $("$exe" --version | head -1), $(du -sh "$RUNNER_TEMP/ccache" | cut -f1) restored"
+          key: dolphin-ccache-linux-${{ github.run_id }}
+          restore-keys: dolphin-ccache-linux-
+      - name: What Gradle downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: android-gradle-${{ hashFiles('wiicompiled/android/**/*.gradle', 'brawlonline/dolphin/Source/Android/gradle/libs.versions.toml') }}
+          restore-keys: android-gradle-
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -459,12 +675,24 @@ jobs:
         continue-on-error: true
         with:
           name: skins
-          path: ${{ runner.temp }}/skins
+          path: ${{ runner.temp }}/libraries
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         continue-on-error: true
         with:
           name: backend
-          path: ${{ runner.temp }}/backend
+          path: ${{ runner.temp }}/libraries
+
+      # A test build's runtime in the APK: the phone plays it without the pack download. Only this one waits for the pack.
+      - name: EmissaryRecomp's pack, for a test build that carries it
+        if: inputs.emissary_in_apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 240); do
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n pack -D "$RUNNER_TEMP/pack" 2>/dev/null && exit 0
+            sleep 30
+          done
+          echo "::error::no EmissaryRecomp pack after two hours"; exit 1
 
       # The release key. A published release must have it: every release is signed with the same key, or an update
       # does not install over the one before.
@@ -479,10 +707,9 @@ jobs:
             exit 0
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "EMISSARY_KEYSTORE=$(cygpath -w "$RUNNER_TEMP/release.jks")" >> "$GITHUB_ENV"
+          echo "EMISSARY_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Build
-        shell: pwsh
         env:
           EMISSARY_KEYSTORE_PASSWORD: ${{ secrets.EMISSARY_KEYSTORE_PASSWORD }}
           EMISSARY_KEY_ALIAS: ${{ secrets.EMISSARY_KEY_ALIAS }}
@@ -497,93 +724,52 @@ jobs:
           EMISSARY_IN_APK: ${{ inputs.emissary_in_apk && 'true' || 'false' }}
           PUBLISH: ${{ github.ref_type == 'tag' || inputs.publish }}
         run: |
-          # A test build's runtime in the APK (build.ps1 -EmissaryInApk): the phone plays it without the pack download.
-          # Not for a release: the published app downloads its pack.
-          $extra = @()
-          if ($env:EMISSARY_IN_APK -eq 'true') {
-            if ($env:PUBLISH -eq 'true') { throw 'emissary_in_apk is for test builds: it is never published' }
-            $extra += '-EmissaryInApk'
-          }
-          $skins = "$env:RUNNER_TEMP\skins\libbrawlskins.so"
-          if (Test-Path $skins) { $extra += @('-SkinsLibrary', $skins) }
-          else { Write-Output '::warning::no libbrawlskins.so (the skins job): the app is built without its Skins page' }
-          $backend = "$env:RUNNER_TEMP\backend\libbrawlbackend.so"
-          if (-not (Test-Path $backend)) { Write-Output '::warning::no libbrawlbackend.so (the backend job): no switch to the desktop''s backend' }
-          elseif (-not (Select-String -Quiet BackendLibrary tools/android/build.ps1)) { Write-Output '::warning::this EmissaryRecomp has no switch to the desktop''s backend' }
-          else { $extra += @('-BackendLibrary', $backend) }
-          # -BrawlOnline: the core from this repository's checkout as it is (no brawl-online-core-android.patch).
-          powershell -NoProfile -ExecutionPolicy Bypass -File tools/android/build.ps1 -Abi arm64-v8a -ApkAbis arm64-v8a `
-            -Release -Jobs 4 -Game $env:EMISSARY_GAME -Sdk $env:ANDROID_HOME -Jdk $env:JAVA_HOME `
-            -LauncherBundle "$env:RUNNER_TEMP\launcher-android" -Plugins "$env:RUNNER_TEMP\plugins" `
-            -BrawlOnline "$env:GITHUB_WORKSPACE\brawlonline" -Dolphin "$env:GITHUB_WORKSPACE\brawlonline" `
-            -AppVersion $env:APP_VERSION -VersionName $env:VERSION_NAME -VersionCode $env:VERSION_CODE @extra
-          if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed ($LASTEXITCODE)" }
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item build/apk/emissary-arm64-v8a-release.apk "out/BrawlOnline-$env:TAG-Android-arm64.apk"
-          # EmissaryRecomp's Android pack (EmissaryPack.java): what the app downloads beside its Dolphin.
-          Copy-Item build/apk/EmissaryRecomp-v*-Android-arm64.zip, build/apk/manifest-android.json out/
+          [ -z "${DOLPHIN_CCACHE:-}" ] || ccache --zero-stats > /dev/null
+          extra=()
+          if [ "$EMISSARY_IN_APK" = true ]; then
+            [ "$PUBLISH" != true ] || { echo "::error::emissary_in_apk is for test builds: it is never published"; exit 1; }
+            extra+=(--pack "$(ls "$RUNNER_TEMP"/pack/EmissaryRecomp-*.zip)")
+          fi
+          for library in libbrawlskins.so libbrawlbackend.so; do
+            if [ -f "$RUNNER_TEMP/libraries/$library" ]; then extra+=(--library "$RUNNER_TEMP/libraries/$library")
+            else echo "::warning::no $library (its job): the app is built without what it is for (the Skins page, the desktop's backend)"; fi
+          done
+          bash tools/android/app.sh --dolphin brawlonline --launcher "$RUNNER_TEMP/launcher-android" --plugins "$RUNNER_TEMP/plugins" \
+            --app-version "$APP_VERSION" --version-name "$VERSION_NAME" --version-code "$VERSION_CODE" "${extra[@]}"
+          mkdir -p out
+          cp build/apk/emissary-arm64-v8a-release.apk "out/BrawlOnline-$TAG-Android-arm64.apk"
           # The native libraries before Gradle stripped them (its merged ones, with their symbols), for reading a crash
           # report's stack: published beside the APK, which has them stripped.
-          $syms = Get-ChildItem -Recurse -Filter libdolphin.so wiicompiled/android/app/build/intermediates -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match 'merged_native_libs' } | Select-Object -First 1
-          if ($syms) {
-            Compress-Archive -Path (Join-Path $syms.DirectoryName '*.so') -DestinationPath "out/BrawlOnline-$env:TAG-Android-arm64-native-symbols.zip"
-          } else {
-            Write-Output '::warning::no unstripped libdolphin.so found: the release has no symbols zip'
-          }
-          Get-ChildItem out | Format-Table Name, Length
-      - name: Build logs
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: android-logs
-          path: build/logs/
-          retention-days: 7
-
+          syms=$(find wiicompiled/android/app/build/intermediates -path '*merged_native_libs*' -name libdolphin.so | head -1)
+          if [ -n "$syms" ]; then
+            zip -q -j "out/BrawlOnline-$TAG-Android-arm64-native-symbols.zip" "$(dirname "$syms")"/*.so
+          else
+            echo "::warning::no unstripped libdolphin.so found: the release has no symbols zip"
+          fi
+          ls -l out
+          unzip -l out/*.apk | grep 'lib/'
+          [ "$(unzip -l out/*.apk | grep -c 'lib/arm64-v8a/libdolphin.so')" = 1 ] || { echo "::error::no Dolphin in the APK"; exit 1; }
       - name: Dolphin's compiler cache, how it did
         if: always() && env.DOLPHIN_CCACHE != ''
         continue-on-error: true
         run: |
-          "$(cygpath -u "$DOLPHIN_CCACHE")" --show-stats | tee "$RUNNER_TEMP/ccache-stats.txt"
-          { echo "### Dolphin's compiler cache"; echo '```'; cat "$RUNNER_TEMP/ccache-stats.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Remove the game's code and the key
+          { echo "### Dolphin's compiler cache"; echo '```'; ccache --show-stats; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove the key
         if: always()
-        run: python -c "import os, shutil; t=os.environ['RUNNER_TEMP']; shutil.rmtree(os.path.join(t, 'game'), ignore_errors=True); os.path.exists(os.path.join(t, 'release.jks')) and os.remove(os.path.join(t, 'release.jks'))"
-
-      - name: Save the build cache
-        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
-        continue-on-error: true
-        env:
-          EMISSARY_GAME_KEY: ${{ secrets.EMISSARY_GAME_KEY }}
-        run: |
-          skip=()
-          while IFS= read -r d; do skip+=(--skip "${d#build/}"); done < <(find build -maxdepth 3 -type d \
-            \( -name dotnet -o -name downloads -o -name nuget -o -name dotnet-home -o -name apk -o -name logs \) -prune)
-          mkdir -p "$RUNNER_TEMP/cache"
-          python tools/ci/game_code.py cache-save --dir build --out "$RUNNER_TEMP/cache/build-android-arm64.tar.gz.gpg" "${skip[@]}"
-      - name: Upload the build cache
-        if: success() && vars.EMISSARY_BUILD_CACHE != 'off' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
-        continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ runner.temp }}/cache/build-android-arm64.tar.gz.gpg
-          key: build-android-arm64-${{ steps.image.outputs.id }}-${{ github.run_id }}
+        run: rm -f "$RUNNER_TEMP/release.jks"
       - name: Save Dolphin's compiler cache
-        if: success() && env.DOLPHIN_CCACHE != '' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+        if: success() && env.DOLPHIN_CCACHE != '' && (inputs.save_caches || github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: dolphin-ccache-${{ steps.image.outputs.id }}-${{ github.run_id }}
-
+          key: dolphin-ccache-linux-${{ github.run_id }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: apk
           path: |
             out/*.apk
             out/*.zip
-            out/manifest-android.json
           retention-days: 7
           if-no-files-found: error
 
@@ -754,8 +940,12 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [check, app-tests, apk, smoke]
-    if: github.ref_type == 'tag' || inputs.publish
+    needs: [check, app-tests, emissary-plan, emissary, apk, smoke]
+    # (Written out: the emissary job is skipped when an earlier pack is taken, and a skipped one would skip this.)
+    if: >-
+      !cancelled() && (github.ref_type == 'tag' || inputs.publish) && needs.app-tests.result == 'success' &&
+      needs.apk.result == 'success' && needs.smoke.result == 'success' && needs.emissary-plan.result == 'success' &&
+      (needs.emissary.result == 'success' || needs.emissary-plan.outputs.reuse == 'true')
     runs-on: ubuntu-24.04
     permissions:
       contents: write  # gh release create
@@ -764,6 +954,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: apk
+          path: out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: pack
           path: out
       - name: Publish
         env:
@@ -825,7 +1019,7 @@ jobs:
   # when it failed twice: android-desktop-watch.yml runs the failed jobs again the first time (a runner or a download
   # that failed passes then).
   notify:
-    needs: [check, launcher, app-tests, apk, smoke, publish]
+    needs: [check, launcher, app-tests, emissary-plan, emissary, apk, smoke, publish]
     if: >-
       failure() && github.event_name == 'workflow_dispatch' &&
       (github.run_attempt > 1 || vars.ANDROID_DESKTOP_WATCH == 'off') &&
@@ -843,7 +1037,7 @@ jobs:
           TAG: ${{ needs.check.outputs.tag }}
           VERSION: ${{ needs.check.outputs.app_version }}
           RESULTS: >-
-            check ${{ needs.check.result }}, launcher ${{ needs.launcher.result }}, app tests ${{ needs.app-tests.result }}, APK ${{ needs.apk.result }},
+            check ${{ needs.check.result }}, launcher ${{ needs.launcher.result }}, app tests ${{ needs.app-tests.result }}, EmissaryRecomp ${{ needs.emissary.result }}, APK ${{ needs.apk.result }},
             emulator start test ${{ needs.smoke.result }}, publish ${{ needs.publish.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ANDROID_ROBOT_WEBHOOK: ${{ secrets.ANDROID_ROBOT_WEBHOOK }}

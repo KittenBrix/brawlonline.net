@@ -21,7 +21,8 @@ side is described in `launcher/ANDROID.md`; EmissaryRecomp's in its `docs/androi
   launcher, Dolphin and the core (`.github/scripts/stamp-version.sh`, as `client.yml` stamps a desktop release) and
   passed to EmissaryRecomp's `build.ps1 -AppVersion`. Keep it at the live launcher's version
   (`https://brawlonline.net/updates/launcher/latest.yml`, `version:`) for the code `main` has from upstream.
-- **`emissary`** is the EmissaryRecomp commit whose `tools/android/build.ps1`, runtime and Android app shell are built.
+- **`emissary`** is the EmissaryRecomp commit whose runtime (`tools/android/build.ps1 -PackOnly`) and Android app
+  (`tools/android/app.sh`) are built.
   Its core is not used: the build takes this repository's (`-BrawlOnline`), so EmissaryRecomp's
   `brawl-online-core-android.patch` doesn't matter here.
 
@@ -30,6 +31,25 @@ The release is `android-v<appVersion>` (a rebuild of the same appVersion: `andro
 and `manifest-android.json`, which the app downloads from these releases) and `SHA256SUMS`. The app's versionCode is
 `major*1000000 + minor*10000 + patch*100 + n` of the tag, and the app updates itself from this repository's
 releases.
+
+## What a build does, and what it doesn't do again
+
+The app (launcher, Dolphin, the phone's own code) and EmissaryRecomp's pack are two jobs of `android.yml` beside each
+other: the APK doesn't hold EmissaryRecomp's program, so building and testing it doesn't wait for the pack.
+
+- **The pack is built only when something in it changed.** `.github/scripts/emissary_pack.py` gives what it is made of one
+  id (EmissaryRecomp's runtime, this repository's `core/` and the parts of `dolphin/` its CMake files name, the game's code,
+  the NDK, `appVersion`). A release's `manifest-android.json` holds its pack's id as `inputs`; a build with the same id
+  publishes that pack again, and phones that have it don't download it a second time. After a build the script holds the
+  id against every file the compiler read: one the id misses leaves the pack without an id, so it is never taken again.
+  `appVersion` is compiled into the pack (matchmaking reads it), so every desktop release still builds one.
+- **A pack that is built compiles only what changed.** The build folder is kept between runs (encrypted: it is the game's
+  code). A checkout's files are newer than everything in it, so EmissaryRecomp's `tools/ci/same_files.py` gives the ones
+  with the same content their old date back. The run's summary says how many objects were compiled.
+- **Dolphin** has a compiler cache (ccache). Only `main` saves these caches; every other branch starts from them.
+
+Run workflow has two switches for working on this: "Build EmissaryRecomp even when..." and "Save the build caches from
+this branch too".
 
 ## Keeping up with upstream
 
