@@ -43,6 +43,9 @@ android {
     buildTypes {
         getByName("release") {
             isMinifyEnabled = true
+            // Dolphin's screens and androidx count on Android's own rules (enums, Parcelables, native methods; -dontwarn
+            // androidx.**), as in the app that has Dolphin already.
+            if (dolphin != null) proguardFile(getDefaultProguardFile("proguard-android-optimize.txt"))
             proguardFiles("proguard-tauri.pro", "proguard-launcher.pro", "proguard-dolphin.pro", *fileTree("src/main/java") { include("**/generated/*.pro") }.files.toTypedArray())
         }
     }
