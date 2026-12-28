@@ -42,7 +42,8 @@ export function getPathForFile(file: File): string {
   if (!(file instanceof File)) {
     return "";
   }
-  const known = filePaths.get(file);
+  // (androidPath: one the app's own dialog picked, src/android/phone/tauri/pick_for_input.ts.)
+  const known = filePaths.get(file) ?? (file as File & { androidPath?: string }).androidPath;
   if (known !== undefined) {
     return known;
   }

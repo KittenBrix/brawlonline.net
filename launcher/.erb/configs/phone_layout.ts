@@ -63,6 +63,19 @@ export const ANDROID_SWAPS: PhoneSwap[] = [
   },
 ];
 
+/**
+ * The Tauri apps alone (src/android/phone/tauri/): what the Tauri Android app has beyond SHARED_SWAPS; on iOS, which has
+ * the same bundle, each is upstream's own. Not Play's controller menu: it sets up a Dolphin, and they have none.
+ */
+export const TAURI_SWAPS: PhoneSwap[] = [
+  { file: /\/renderer\/pages\/leaderboard\/leaderboard_page\.tsx$/, by: phone("tauri/leaderboard_page.tsx") },
+  { file: /\/renderer\/pages\/skins\/skins_page\.tsx$/, by: phone("tauri/skins_page.tsx") },
+  {
+    file: /\/renderer\/pages\/skins\/(generate_art|picture_menu|use_auto_art|viewer)\.tsx?$/,
+    by: phone("tauri/skins_parts.tsx"),
+  },
+];
+
 const slashes = (file: string) => file.replace(/\\/g, "/");
 
 /** Matched by the resolved file, so any way of importing the module gets the wrapper. */
@@ -153,11 +166,10 @@ export function withPhoneLayout(
   app: "android" | "ios",
   entry: string[],
 ): webpack.Configuration {
-  const android = app === "android";
   configuration.entry = [...entry, phone("shared/back.ts"), phone("shared/shared.css"), phone("phone.css")];
   configuration.plugins = [
     ...(configuration.plugins ?? []),
-    new PhoneSwaps(android ? [...SHARED_SWAPS, ...ANDROID_SWAPS] : SHARED_SWAPS),
+    new PhoneSwaps([...SHARED_SWAPS, ...(app === "android" ? ANDROID_SWAPS : TAURI_SWAPS)]),
   ];
   nameClasses(configuration);
   return configuration;
