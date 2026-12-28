@@ -168,25 +168,26 @@ git clone -q --filter=blob:none --branch master "https://github.com/$EMISSARY_RE
   cd emissary
   git checkout -q "${EMISSARY_REF:-master}"
   git remote add upstream "https://github.com/$EMISSARY_UPSTREAM.git"
-  git fetch -q upstream "${EMISSARY_UPSTREAM_REF:-master}"
-  eu=$(git rev-parse FETCH_HEAD)
+  eref=${EMISSARY_UPSTREAM_REF:-master}
+  git fetch -q upstream "$eref"
+  eu=$(git rev-parse "FETCH_HEAD^{commit}")
   ebehind=$(git rev-list --count HEAD.."$eu")
   if [ "${EMISSARY_MERGE_UPSTREAM:-1}" = 0 ]; then
     echo "- EmissaryRecomp: $EMISSARY_REPO $(git rev-parse --short HEAD) as it is ($EMISSARY_UPSTREAM is $ebehind commits ahead; not merged here)" >>"$report"
   elif [ "$ebehind" = 0 ]; then
     echo "- EmissaryRecomp: $EMISSARY_REPO $(git rev-parse --short HEAD) already has $EMISSARY_UPSTREAM ${eu::9}" >>"$report"
-  elif git "${who[@]}" merge -q --no-ff -m "Merge upstream master ($EMISSARY_UPSTREAM) into the Android fork for $DESKTOP (automatic)" "$eu"; then
-    echo "- EmissaryRecomp: merged $EMISSARY_UPSTREAM master ${eu::9} ($ebehind commits) into $EMISSARY_REPO master, no conflict" >>"$report"
+  elif git "${who[@]}" merge -q --no-ff -m "Merge upstream $eref ($EMISSARY_UPSTREAM) into the Android fork for $DESKTOP (automatic)" "$eu"; then
+    echo "- EmissaryRecomp: merged $EMISSARY_UPSTREAM $eref ${eu::9} ($ebehind commits) into $EMISSARY_REPO master, no conflict" >>"$report"
   elif [ -f .git/MERGE_HEAD ] && drop_in "$records/emissary.json" \
-    "Merge upstream master ($EMISSARY_UPSTREAM) into the Android fork for $DESKTOP (automatic; our edits dropped onto theirs)"; then
-    echo "- EmissaryRecomp: merged $EMISSARY_UPSTREAM master ${eu::9} ($ebehind commits) into $EMISSARY_REPO master; both changed the same places: theirs kept, ours added where both fit" >>"$report"
+    "Merge upstream $eref ($EMISSARY_UPSTREAM) into the Android fork for $DESKTOP (automatic; our edits dropped onto theirs)"; then
+    echo "- EmissaryRecomp: merged $EMISSARY_UPSTREAM $eref ${eu::9} ($ebehind commits) into $EMISSARY_REPO master; both changed the same places: theirs kept, ours added where both fit" >>"$report"
     lost=$(left_out_report "$records/emissary.json")
     if [ -n "$lost" ]; then
       { echo "- **EmissaryRecomp: our edits left out, to put back:**"; echo "$lost"; } >>"$report"
       python3 "$here/drop_in.py" patch --record "$records/emissary.json" --out "$records/emissary.patch"
     fi
   else
-    echo "- **EmissaryRecomp: $EMISSARY_UPSTREAM master ${eu::9} could not be merged** (see the log)" >>"$report"
+    echo "- **EmissaryRecomp: $EMISSARY_UPSTREAM $eref ${eu::9} could not be merged** (see the log)" >>"$report"
     echo "::error::EmissaryRecomp's upstream could not be merged"
     exit 3
   fi

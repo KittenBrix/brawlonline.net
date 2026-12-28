@@ -8,6 +8,11 @@
 # (they run with the release key); the launcher's Android type check and its tests must pass; the build must install
 # over the newest release on the emulator (same signing key, a higher versionCode) and start twice without a crash.
 #
+# EmissaryRecomp's own releases too: when phones are on the desktop's version and kalomaze's EmissaryRecomp has a newer
+# v* tag than their pack (.github/auto-update/emissary-new.sh), the same steps merge that tag alone and release
+# android-v<desktop>-<n>. The queue waits for the next desktop release. A desktop release that comes out meanwhile goes
+# first: it takes EmissaryRecomp's newest with it, and the build for EmissaryRecomp alone is cancelled.
+#
 # Twice an hour (and on Run workflow), when the desktop feed (updates/launcher/latest.yml) is ahead of the newest
 # android-v* release and no prerelease of that version is waiting:
 #   1. .github/auto-update/update.sh on main: merges the upstream commit the desktop release was built from
@@ -88,6 +93,7 @@ jobs:
         env:
           WANT: ${{ inputs.desktop }}
           FORCE: ${{ inputs.force }}
+          CAN_MERGE_EMISSARY: ${{ secrets.EMISSARY_PUSH_TOKEN != '' }}
         run: |
           desktop=${WANT:-$(curl -fsSL --retry 3 "$FEED" | sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([0-9.]*\).*/\1/p' | head -1)}
           [[ "$desktop" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no desktop version ($desktop)"; exit 1; }
@@ -107,8 +113,33 @@ jobs:
           building=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android.yml --limit 20 --json status,event \
             --jq '[.[] | select(.status != "completed" and .event == "workflow_dispatch")] | length')
           go=true
+          emissary=""
+          build=0
+          # Phones are on this desktop version: is there a newer EmissaryRecomp than theirs?
+          if [ "$FORCE" != true ] && [ -n "$have" ]; then
+            read -r emissary build <<< "$(DESKTOP=$desktop bash .github/auto-update/emissary-new.sh)" || true
+            build=${build:-0}
+            if [ -n "$emissary" ] && [ "$CAN_MERGE_EMISSARY" != true ]; then
+              echo "::notice::EmissaryRecomp $emissary is out, but without EMISSARY_PUSH_TOKEN the robot can't merge it."
+              emissary=""
+            fi
+          fi
+          # A desktop release doesn't wait for a running build of the version phones have (one for EmissaryRecomp alone).
+          if [ -z "$have" ] && [ -n "$released" ]; then
+            old=${released#android-v}; old=${old%%-*}
+            for id in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow android.yml --branch "auto/android-$old" --limit 5 \
+                --json databaseId,status,event -q '.[] | select(.status != "completed" and .event == "workflow_dispatch") | .databaseId'); do
+              echo "::notice::desktop $desktop is out: the build of $old for EmissaryRecomp alone is cancelled"
+              gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true
+              for _ in $(seq 18); do
+                [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status -q .status)" != completed ] || { building=$((building - 1)); break; }
+                sleep 10
+              done
+            done
+          fi
           if [ "$FORCE" != true ]; then
-            if [ -n "$have" ]; then echo "$have is out: nothing to do."; go=false
+            if [ -n "$have" ] && [ -z "$emissary" ]; then echo "$have is out: nothing to do."; go=false
+            elif [ -n "$have" ] && [ "${building:-0}" = 0 ]; then echo "EmissaryRecomp $emissary: android-v$desktop-$build"
             elif [ -n "$waiting" ]; then echo "::notice::$waiting is built and waits for Promote (android-promote.yml)."; go=false
             elif [ "${building:-0}" != 0 ]; then echo "::notice::an Android build is running: the next run looks again."; go=false; fi
           fi
@@ -116,11 +147,14 @@ jobs:
             echo "desktop=$desktop"
             echo "released=$released"
             echo "queue=$queue"
+            echo "emissary=$emissary"
+            echo "build=$build"
             echo "go=$go"
           } >> "$GITHUB_OUTPUT"
           # What this run is made of (.github/auto-update/fingerprint.sh): the same inputs as a run that failed fail
           # the same way, so the next step stops here rather than fail again every 10 minutes.
           if [ "$go" = true ]; then
+            [ -z "$emissary" ] || { queue=none; export EMISSARY_UPSTREAM_REF="refs/tags/$emissary"; }
             DESKTOP=$desktop QUEUE=${queue:-none} bash .github/auto-update/fingerprint.sh
           fi
           # The robot's scripts as main has them, for the steps after the merge (which changes the checkout).
@@ -206,6 +240,9 @@ jobs:
           UPSTREAM_REF: ${{ steps.plan.outputs.upstream_sha != 'unknown' && steps.plan.outputs.upstream_sha || 'release' }}
           UPSTREAM_WHY: ${{ steps.plan.outputs.upstream_why }}
           EMISSARY_REPO_PUSH_TOKEN: ${{ secrets.EMISSARY_PUSH_TOKEN }}
+          # A version of EmissaryRecomp alone (its tag), else its master.
+          EMISSARY_UPSTREAM_REF: ${{ steps.plan.outputs.emissary || 'master' }}
+          ONLY_EMISSARY: ${{ steps.plan.outputs.emissary }}
           REPORT: ${{ runner.temp }}/report.md
           DROP_IN_DIR: ${{ runner.temp }}/drop-in
         run: |
@@ -218,6 +255,11 @@ jobs:
           bash .github/auto-update/update.sh
           code=$?
           set -e
+          # Built for a version of EmissaryRecomp: that version has to be what came out of the merge.
+          if [ "$code" = 0 ] && [ -n "$ONLY_EMISSARY" ] && [ "v$(tr -d '[:space:]' < emissary/VERSION)" != "$ONLY_EMISSARY" ]; then
+            echo "- **EmissaryRecomp is v$(tr -d '[:space:]' < emissary/VERSION) after the merge, not $ONLY_EMISSARY**" >> "$REPORT"
+            code=3
+          fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           # How long phones have waited so far (.github/auto-update/desktop-age.sh: nothing if the feed has no date).
           age=$(bash "$RUNNER_TEMP/robot/desktop-age.sh" "$DESKTOP")
@@ -240,7 +282,7 @@ jobs:
       # Whatever goes wrong here leaves the queue out: the desktop update still goes out.
       - name: Merge the queued Android changes, write the changelog
         id: queue
-        if: steps.guard.outputs.ok == 'true'
+        if: steps.guard.outputs.ok == 'true' && steps.plan.outputs.emissary == ''
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
           QUEUE: ${{ steps.plan.outputs.queue }}
@@ -259,6 +301,14 @@ jobs:
             echo "- **queued Android changes and changelog: the step failed (see its log); left out**" >> "$REPORT"
             echo "::warning::queue.sh failed; the queued Android changes and the changelog are left out"
           fi
+
+      # An EmissaryRecomp version alone: what is new in it goes on top of the changelog this desktop version has.
+      - name: Write what is new in EmissaryRecomp
+        if: steps.guard.outputs.ok == 'true' && steps.plan.outputs.emissary != ''
+        env:
+          DESKTOP: ${{ steps.plan.outputs.desktop }}
+          EMISSARY: ${{ steps.plan.outputs.emissary }}
+        run: bash "$RUNNER_TEMP/robot/emissary-notes.sh"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.guard.outputs.ok == 'true'
@@ -304,6 +354,7 @@ jobs:
         if: steps.types.outcome == 'success'
         env:
           DESKTOP: ${{ steps.plan.outputs.desktop }}
+          BUILD: ${{ steps.plan.outputs.build }}
           # Some of our edits left out (update.sh, repair-launcher.sh), or type errors or failed tests.
           REVIEW: ${{ steps.update.outputs.dropped == 'true' || steps.types.outputs.dropped == 'true' || steps.types.outputs.ok != 'true' }}
           REPORT: ${{ runner.temp }}/report.md
@@ -320,7 +371,7 @@ jobs:
             exit 1
           fi
           gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" \
-            -f build=0 -f publish=true -f prerelease=true
+            -f build="${BUILD:-0}" -f publish=true -f prerelease=true
           {
             echo "- pushed $branch ($(git rev-parse --short HEAD)); android.yml started on it: build,"
             if [ "$REVIEW" = true ]; then

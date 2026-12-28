@@ -79,6 +79,13 @@ win, our edits that don't fit are kept as patches in `.github/android-left-out/<
 `review/android-<version>` and stays a prerelease until a person promotes it. That, and whatever can't be built, is an
 issue "Android <version> needs a person" with the report.
 
+**EmissaryRecomp's own releases** go out the same way. The watcher (`android-desktop-watch.yml`) also compares
+kalomaze's newest `v*` tag with the pack in the release phones have (`.github/auto-update/emissary-new.sh`). While phones
+are on the desktop's version, a newer one starts the robot, which merges that tag alone and releases
+`android-v<desktop>-<n>`. A desktop release goes first: it takes EmissaryRecomp's newest with it, and cancels a build that
+runs for EmissaryRecomp alone. It needs `EMISSARY_PUSH_TOKEN`. A test prerelease of the same version doesn't stop it (it
+takes the next number), unless that one has the new EmissaryRecomp already.
+
 Meanwhile the app itself (EmissaryRecomp's `AppUpdate.java`) sees the desktop ahead of it, tells the player once why
 matchmaking waits, and looks for the release every 2 minutes, so phones update minutes after the promote.
 

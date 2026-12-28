@@ -8,7 +8,8 @@
 #   - DESKTOP, the desktop version, and the upstream commit it was built from (release-commit.sh)
 #   - main (HEAD of this checkout), where the run starts, and GITHUB_SHA, the robot's own workflow and scripts
 #   - QUEUE's head, the queued Android changes (queue.sh), when the branch exists
-#   - EmissaryRecomp: EMISSARY_REPO's master and EMISSARY_UPSTREAM's master (update.sh step 2)
+#   - EmissaryRecomp: EMISSARY_REPO's master and EMISSARY_UPSTREAM's master (update.sh step 2), or the version of it
+#     this run is for (EMISSARY_UPSTREAM_REF, a tag's full ref)
 # A person's fix lands in one of them (main, the queue, EmissaryRecomp), so the next run after it builds again.
 #
 #   DESKTOP=0.2.63 QUEUE=0.2.62x UPSTREAM_REPO=sarahkittyy/brawlonline.net EMISSARY_UPSTREAM=kalomaze/EmissaryRecomp \
@@ -43,7 +44,7 @@ else
 fi
 emissary_repo=$(jq -er .emissary.repo android.lock)
 emissary=$(head_of "https://github.com/$emissary_repo.git" refs/heads/master)
-emissary_up=$(head_of "https://github.com/$EMISSARY_UPSTREAM.git" refs/heads/master)
+emissary_up=$(head_of "https://github.com/$EMISSARY_UPSTREAM.git" "${EMISSARY_UPSTREAM_REF:-refs/heads/master}")
 queue=none
 if [ -n "${QUEUE:-}" ] && [ "$QUEUE" != none ]; then
   queue=$(head_of origin "refs/heads/$QUEUE")
