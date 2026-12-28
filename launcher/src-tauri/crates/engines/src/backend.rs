@@ -64,6 +64,8 @@ pub struct SystemCheck {
     pub x86_64_v3: bool,
     /// It makes code while it runs.
     pub jit: bool,
+    /// Where it doesn't, for all that: its build there interprets the game's code.
+    pub interprets_on: &'static [Os],
 }
 
 impl SystemCheck {
@@ -74,7 +76,7 @@ impl SystemCheck {
         if !self.builds.iter().any(|b| b.arch == *arch) {
             return Usable::No(format!("{name} doesn't run on this device's processor ({arch})."));
         }
-        if self.jit && !system.jit {
+        if self.jit && !system.jit && !self.interprets_on.contains(os) {
             return Usable::No(format!("{name} needs JIT, which {os} doesn't allow."));
         }
         if !self.builds.iter().any(|b| b.os == *os) {

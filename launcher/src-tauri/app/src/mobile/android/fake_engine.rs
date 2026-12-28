@@ -25,7 +25,7 @@ static GAME: Mutex<Option<DolphinInstance>> = Mutex::new(None);
 pub fn add(options: &mut EnginesOptions) {
     const BUILDS: &[Build] =
         &[Build { os: Os::Android, arch: Arch::Arm64, min_os: None }, Build { os: Os::Android, arch: Arch::X86_64, min_os: None }];
-    let check = SystemCheck { builds: BUILDS, x86_64_v3: false, jit: false };
+    let check = SystemCheck { builds: BUILDS, x86_64_v3: false, jit: false, interprets_on: &[] };
     let fake = DataBackend { id: ID, name: "Fake engine", min_version: Version::new(0, 0, 0), check };
     options.registry.register(Arc::new(fake)).expect("no other client has its id");
 }

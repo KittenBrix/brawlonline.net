@@ -133,10 +133,11 @@ fn lists_clients_with_their_reasons_and_the_installed_versions() {
     assert_eq!(ids, ["emissary", "dragoon", "dolphin"]);
     let emissary = &state.clients[0];
     assert!(emissary.usable && emissary.selected && emissary.installed == 1 && emissary.reason.is_none());
-    // Dragoon doesn't run on an arm64 phone, and says so.
-    let dragoon = &state.clients[1];
-    assert!(!dragoon.usable && !dragoon.selected);
-    assert_eq!(dragoon.reason.as_deref(), Some("Dragoon doesn't run on this device's processor (arm64)."));
+    // Dragoon interprets on Android, so it can be used without JIT. Dolphin can't, and says so.
+    let (dragoon, dolphin) = (&state.clients[1], &state.clients[2]);
+    assert!(dragoon.usable && !dragoon.selected && dragoon.installed == 0 && dragoon.reason.is_none());
+    assert!(!dolphin.usable && !dolphin.selected);
+    assert_eq!(dolphin.reason.as_deref(), Some("Dolphin needs JIT, which Android doesn't allow."));
     assert_eq!(state.versions.len(), 1);
     assert!(state.versions[0].selected && !state.versions[0].offline_only && !state.versions[0].preview);
     // Not installed, so offered: the older one is offline only, the beta is a preview.
@@ -184,12 +185,12 @@ fn select_a_client_or_a_version_and_a_refused_choice() {
     let (_dir, engines, fake) = android();
     with_release(&engines, &fake);
     // Greyed client: its reason, nothing changed.
-    let dragoon = settings::select(&engines, &fake, &Pick { backend: "dragoon".into(), version: None, replace: false });
-    assert_eq!(refused(&dragoon), "Dragoon doesn't run on this device's processor (arm64).");
-    assert!(dragoon.state.versions.iter().find(|v| v.selected).unwrap().backend == "emissary");
-    // A usable client with nothing installed.
     let dolphin = settings::select(&engines, &fake, &Pick { backend: "dolphin".into(), version: None, replace: false });
-    assert!(!dolphin.ok);
+    assert_eq!(refused(&dolphin), "Dolphin needs JIT, which Android doesn't allow.");
+    assert!(dolphin.state.versions.iter().find(|v| v.selected).unwrap().backend == "emissary");
+    // A usable client with nothing installed.
+    let dragoon = settings::select(&engines, &fake, &Pick { backend: "dragoon".into(), version: None, replace: false });
+    assert!(!dragoon.ok);
     assert!(refused(&settings::select(&engines, &fake, &Pick { backend: "nope".into(), version: None, replace: false })).contains("doesn't know"));
     // A version that isn't installed, and one that isn't a version.
     assert!(!settings::select(&engines, &fake, &pick("9.9.9")).ok);
@@ -255,9 +256,8 @@ fn install_puts_an_update_in_use_and_only_that() {
     assert_eq!(selected(&first).as_deref(), Some("emissary 1.0.0"));
     // What this device can't use is neither offered nor downloaded (Dolphin needs JIT, which this one has not).
     let offered: Vec<_> = first.state.offers.iter().map(|o| format!("{} {}", o.backend, o.version)).collect();
-    assert_eq!(offered, ["emissary 1.1.0", "emissary 1.2.0-beta.1"]);
+    assert_eq!(offered, ["emissary 1.1.0", "emissary 1.2.0-beta.1", "dragoon 1.0.0"]);
     let before = fake.fetched.lock().unwrap().len();
-    assert_eq!(refused(&install(&fake, "dragoon", "1.0.0")), "Dragoon doesn't run on this device's processor (arm64).");
     assert!(refused(&install(&fake, "dolphin", "5.0.0")).contains("JIT"));
     assert!(refused(&install(&fake, "future", "1.0.0")).contains("doesn't know the game client \"future\""));
     assert_eq!(fake.fetched.lock().unwrap().len(), before);

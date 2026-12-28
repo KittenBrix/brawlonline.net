@@ -43,8 +43,11 @@ impl EngineHost for Host {
 fn engines(dir: &Path) -> Engines {
     const BUILDS: &[Build] = &[Build { os: Os::Android, arch: Arch::Arm64, min_os: None }];
     let mut registry = default_registry();
-    let check = SystemCheck { builds: BUILDS, x86_64_v3: false, jit: false };
+    let check = SystemCheck { builds: BUILDS, x86_64_v3: false, jit: false, interprets_on: &[] };
     registry.register(Arc::new(DataBackend { id: "extra", name: "Extra", min_version: Version::new(1, 0, 0), check })).unwrap();
+    const PC: &[Build] = &[Build { os: Os::Linux, arch: Arch::X86_64, min_os: None }];
+    let check = SystemCheck { builds: PC, x86_64_v3: true, jit: true, interprets_on: &[] };
+    registry.register(Arc::new(DataBackend { id: "pc", name: "PC client", min_version: Version::new(0, 0, 0), check })).unwrap();
     let engines = Engines::new(EnginesOptions {
         engines: dir.join("engines"),
         registry,
@@ -458,7 +461,7 @@ fn what_is_no_client_for_this_launcher_or_device_is_refused_with_the_reason() {
     };
     let hash = |of: &'static str| move |m: &mut EngineManifest| drop(m.sha256.insert(of.into(), "00".repeat(32)));
     tried(&own_pack("future", "1.0.0", |_| {}), "This version of the launcher doesn't know the game client \"future\".");
-    tried(&own_pack("dragoon", "1.0.0", |_| {}), "Dragoon doesn't run on this device's processor (arm64).");
+    tried(&own_pack("pc", "1.0.0", |_| {}), "PC client doesn't run on this device's processor (arm64).");
     tried(&own_pack("extra", "0.9.0", |_| {}), "Extra 0.9.0 is too old: this launcher needs 1.0.0 or newer.");
     tried(&own_pack("extra", "1.0.0", |m| m.host = "spawn".into()), "(host spawn 1)");
     tried(&own_pack("extra", "1.0.0", |m| m.host_abi = 9), "(host abi 9)");

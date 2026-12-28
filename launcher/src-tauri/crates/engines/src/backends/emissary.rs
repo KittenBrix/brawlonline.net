@@ -18,6 +18,6 @@ pub fn emissary() -> DataBackend {
         id: "emissary",
         name: "Emissary",
         min_version: Version::new(0, 0, 0),
-        check: SystemCheck { builds: BUILDS, x86_64_v3: true, jit: false },
+        check: SystemCheck { builds: BUILDS, x86_64_v3: true, jit: false, interprets_on: &[] },
     }
 }

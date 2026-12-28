@@ -24,7 +24,7 @@ pub fn example() -> DataBackend {
         id: "example",
         name: "Example",
         min_version: Version::new(1, 0, 0),
-        check: SystemCheck { builds: BUILDS, x86_64_v3: false, jit: false },
+        check: SystemCheck { builds: BUILDS, x86_64_v3: false, jit: false, interprets_on: &[] },
     }
 }
 ```
@@ -40,8 +40,9 @@ and name it in `backends/mod.rs`: `mod example;`, `pub use example::example;`, a
 | `check.builds` | The systems and processors it has builds for, each with its oldest system version. |
 | `check.x86_64_v3` | Its x86-64 builds need AVX2 and the rest of x86-64-v3. |
 | `check.jit` | It makes code while it runs. iOS doesn't allow that. |
+| `check.interprets_on` | The systems whose build interprets instead, so that `jit` isn't asked there. |
 
-`SystemCheck` turns a "no" into the reason the settings page shows, such as "Dragoon doesn't run on this device's processor (arm64).".
+`SystemCheck` turns a "no" into the reason the settings page shows, such as "Dolphin needs JIT, which iOS doesn't allow.".
 
 A client whose needs `SystemCheck` can't say implements the trait itself (`crates/engines/src/backend.rs`):
 

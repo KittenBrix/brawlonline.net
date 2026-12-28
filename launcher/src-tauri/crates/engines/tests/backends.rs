@@ -15,20 +15,29 @@ fn answers(system: &SystemInfo) -> Vec<String> {
 
 #[test]
 fn the_whole_table() {
-    let arch = |name: &str| format!("{name} doesn't run on this device's processor (arm64).");
-    assert_eq!(answers(&ios()), ["yes".to_owned(), arch("Dragoon"), "Dolphin needs JIT, which iOS doesn't allow.".to_owned()]);
-    assert_eq!(answers(&android()), ["yes".to_owned(), arch("Dragoon"), "yes".to_owned()]);
+    let jit = |name: &str| format!("{name} needs JIT, which iOS doesn't allow.");
+    assert_eq!(answers(&ios()), ["yes".to_owned(), jit("Dragoon"), jit("Dolphin")]);
+    assert_eq!(answers(&android()), ["yes", "yes", "yes"]);
     assert_eq!(answers(&linux()), ["yes", "yes", "yes"]);
     assert_eq!(answers(&windows()), ["yes", "yes", "yes"]);
-    assert_eq!(answers(&macos()), ["yes".to_owned(), arch("Dragoon"), "yes".to_owned()]);
+    assert_eq!(answers(&macos()), ["yes", "Dragoon isn't available for macOS.", "yes"]);
 }
 
 #[test]
-fn dragoon_is_unusable_on_every_arm64_system_and_names_the_processor() {
-    for os in [Os::Ios, Os::Android, Os::Linux, Os::Windows, Os::MacOs] {
-        let usable = default_registry().get("dragoon").unwrap().check(&system(os, "14", Arch::Arm64));
-        assert_eq!(usable.reason(), Some("Dragoon doesn't run on this device's processor (arm64)."), "{os}");
+fn dragoon_runs_on_no_arm64_system_but_android_where_it_needs_no_jit() {
+    let dragoon = default_registry().get("dragoon").unwrap().clone();
+    for (os, why) in [
+        (Os::Ios, "Dragoon isn't available for iOS."),
+        (Os::MacOs, "Dragoon isn't available for macOS."),
+        (Os::Linux, "Dragoon isn't available for Linux on arm64 processors."),
+        (Os::Windows, "Dragoon isn't available for Windows on arm64 processors."),
+    ] {
+        let system = SystemInfo { jit: true, ..system(os, "14", Arch::Arm64) };
+        assert_eq!(dragoon.check(&system).reason(), Some(why), "{os}");
     }
+    let android = |version| SystemInfo { jit: false, ..system(Os::Android, version, Arch::Arm64) };
+    assert!(dragoon.check(&android("11")).is_yes());
+    assert_eq!(dragoon.check(&android("10")).reason(), Some("Dragoon needs Android 11 or newer."));
 }
 
 #[test]
@@ -37,7 +46,7 @@ fn dragoon_needs_a_linux_or_windows_pc_with_x86_64_v3() {
     assert!(dragoon.check(&linux()).is_yes());
     assert!(dragoon.check(&windows()).is_yes());
     assert_eq!(dragoon.check(&linux_without_v3()).reason(), Some("Dragoon needs a newer processor: this one lacks FMA, AVX2."));
-    assert_eq!(dragoon.check(&android_emulator()).reason(), Some("Dragoon isn't available for Android."));
+    assert_eq!(dragoon.check(&android_emulator()).reason(), Some("Dragoon isn't available for Android on x86-64 processors."));
     assert_eq!(dragoon.check(&system(Os::MacOs, "15", Arch::X86_64)).reason(), Some("Dragoon isn't available for macOS."));
     let no_jit = SystemInfo { jit: false, ..linux() };
     assert_eq!(dragoon.check(&no_jit).reason(), Some("Dragoon needs JIT, which Linux doesn't allow."));
@@ -80,8 +89,5 @@ fn a_dolphin_variant_is_the_same_check_over_its_own_builds() {
 fn versions_are_checked_against_the_registry() {
     let registry = default_registry();
     assert!(registry.check_version(&installed("emissary", "0.2.77"), &android()).is_yes());
-    assert_eq!(
-        registry.check_version(&installed("dragoon", "0.1.0"), &android()).reason(),
-        Some("Dragoon doesn't run on this device's processor (arm64).")
-    );
+    assert!(registry.check_version(&installed("dragoon", "0.1.0"), &android()).is_yes());
 }

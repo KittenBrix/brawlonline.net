@@ -22,8 +22,9 @@ upstream launcher crates --- marker program path ---> in_app::engine_for       (
 
 - **Engine registry** (`crates/engines`): the list of game clients the launcher knows (Emissary, Dragoon, ...), each a `GameBackend` that says
   from a `SystemInfo` whether it is usable and why not. It uses no Tauri and no C toolchain, so its tests run anywhere.
-- **Backends**: one file each in `crates/engines/src/backends/`. Most are data (`DataBackend`). Emissary is the default and the only one
-  that runs on a phone today; Dragoon has no AArch64 host yet, so on mobile it registers and reports why it cannot be used.
+- **Backends**: one file each in `crates/engines/src/backends/`. Most are data (`DataBackend`). Emissary is the default.
+  Dragoon can be used on Android 11 and newer, where its build interprets (`interprets_on`); its pack is made in Emissary-Dragoon with
+  `tools/android/build-dragoon-engine.sh` and has not been played on a phone yet. On iOS it reports why it cannot be used.
 - **Hosts**: how a client runs. iOS links the engine into the app (`"host":"linked"`, the C ABI of `engine-abi/ppo_engine.h`). Android
   starts `SdlEngineActivity` in the `:game` process (`"host":"android-sdl"`, or `"abi"` for a library exporting `ppo_engine_get`). Desktop
   upstream spawns the program itself.

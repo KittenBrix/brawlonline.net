@@ -84,9 +84,9 @@ async fn an_instance_starts_and_stops_the_dispatchers_game() {
     assert_eq!(*closes.lock().unwrap(), [(None, Some("SIGTERM".to_owned()))]);
 
     // Why a client can't be used is the start's error.
-    std::fs::write(folder.join(MANIFEST_FILE), manifest("dragoon")).unwrap();
+    std::fs::write(folder.join(MANIFEST_FILE), manifest("dolphin")).unwrap();
     let (game, closes) = instance(&program);
     let error = game.start(None).await.unwrap_err();
-    assert!(format!("{error:?}").contains("Dragoon doesn't run on this device's processor (arm64)."), "{error:?}");
+    assert!(format!("{error:?}").contains("Dolphin needs JIT, which iOS doesn't allow."), "{error:?}");
     assert!(closes.lock().unwrap().is_empty());
 }

@@ -101,7 +101,7 @@ pub fn native() -> FakeBackend {
         id: "native",
         name: "Native",
         min_version: Version::new(1, 2, 0),
-        check: SystemCheck { builds: BUILDS, x86_64_v3: true, jit: false },
+        check: SystemCheck { builds: BUILDS, x86_64_v3: true, jit: false, interprets_on: &[] },
         android_14_since: Some(Version::new(2, 0, 0)),
     }
 }
@@ -113,7 +113,7 @@ pub fn desktop() -> FakeBackend {
         id: "desktop",
         name: "Desktop",
         min_version: Version::new(0, 1, 0),
-        check: SystemCheck { builds: BUILDS, x86_64_v3: true, jit: true },
+        check: SystemCheck { builds: BUILDS, x86_64_v3: true, jit: true, interprets_on: &[] },
         android_14_since: None,
     }
 }
@@ -126,7 +126,7 @@ pub fn emulator() -> FakeBackend {
         id: "emulator",
         name: "Emulator",
         min_version: Version::new(5, 0, 0),
-        check: SystemCheck { builds: BUILDS, x86_64_v3: false, jit: true },
+        check: SystemCheck { builds: BUILDS, x86_64_v3: false, jit: true, interprets_on: &[] },
         android_14_since: None,
     }
 }
