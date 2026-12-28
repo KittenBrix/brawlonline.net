@@ -234,7 +234,7 @@ E1..E4 when the phone is on
 
 - **F1.** Dolphin as an Android backend (opus): the second branch in section 4. Question 3.
 - **F2.** `ppo_engine_get` in the EmissaryRecomp fork (opus). Question 6.
-- **F3.** Dragoon on desktop through `SpawnHost` (opus), after question 4; on phones, only when Dragoon has an AArch64 host.
+- **F3.** Dragoon on desktop through `SpawnHost` (opus), after question 4; on phones it interprets, and is a release track of its own (mobile-backends.md 2.6).
 - **F4.** Data hand-over from the current app, then its retirement (opus). Question 10.
 - **F5.** The general seams offered to upstream (sonnet). Question 11.
 

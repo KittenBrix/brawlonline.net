@@ -23,8 +23,9 @@ upstream launcher crates --- marker program path ---> in_app::engine_for       (
 - **Engine registry** (`crates/engines`): the list of game clients the launcher knows (Emissary, Dragoon, ...), each a `GameBackend` that says
   from a `SystemInfo` whether it is usable and why not. It uses no Tauri and no C toolchain, so its tests run anywhere.
 - **Backends**: one file each in `crates/engines/src/backends/`. Most are data (`DataBackend`). Emissary is the default.
-  Dragoon can be used on Android 11 and newer, where its build interprets (`interprets_on`); its pack is made in Emissary-Dragoon with
-  `tools/android/build-dragoon-engine.sh` and has not been played on a phone yet. On iOS it reports why it cannot be used.
+  Dragoon can be used on Android 11 and newer, where its build interprets (`interprets_on`), and on iOS only in an app it is linked into
+  ("Dragoon on iOS" below). Its packs are releases of its own repository ("Dragoon's own track"). It has not been played on a phone, iPhone or
+  iPad yet.
 - **Hosts**: how a client runs. iOS links the engine into the app (`"host":"linked"`, the C ABI of `engine-abi/ppo_engine.h`). Android
   starts `SdlEngineActivity` in the `:game` process (`"host":"android-sdl"`, or `"abi"` for a library exporting `ppo_engine_get`). Desktop
   upstream spawns the program itself.
@@ -105,8 +106,7 @@ Workflow `tauri-android.yml` (task D1). Everything is new files; no `android*.ym
    unless `TAURI_ANDROID_MARK_LATEST` is `on` and the version is the highest. To stop a bad release: run `gh release delete` yourself
    or mark it a prerelease again by hand; the robot does not undo anything.
 
-The robot that would build a Tauri release for each Android release (`tauri-android-auto-release.yml`, design 5.6) is not written yet; until
-it is, a release is made by hand with Run workflow.
+The robot that builds a Tauri release for each Android release is `tauri-android-auto-release.yml` ("Tauri Android auto-release" below).
 
 ## 4. Making an iOS release
 
@@ -164,8 +164,11 @@ test suites, and check the page still builds (a page that imports `engines/ipc.t
 
 From the design, parity and status documents:
 
-- **Release build has no engine to play (Android).** Pack download is task C9 (`engine_ipc::set_packs` had no caller); until then only debug
-  builds install one by hand.
+- **Release build has no engine to play (Android).** Packs come from the `android-v*` releases (`app/src/mobile/android/packs.rs`). Is the newest
+  one a release, with its pack and `SHA256SUMS`?
+- **A Dragoon release isn't offered.** Is it a prerelease? Is the tag `dragoon-android-v<version>[-<n>]`? Do its notes have the line
+  `Core: <version>`? Is the pack in `SHA256SUMS`, and are its manifest's backend and version Dragoon's and the tag's?
+- **Dragoon went out of the iOS app.** `ios.lock`'s `dragoon.commit` was moved and `dragoon.tested` was not: test it and set both the same.
 - **The updater ignores a release.** Is it a prerelease? Are the assets exactly `BrawlOnline-<tag>-arm64.apk` + `SHA256SUMS`? Does the
   APK's versionCode equal its tag's? Is it signed with the installed app's key? (`tauri-android-promote.yml` checks all of these.)
 - **The old app starts taking the wrong pack.** A release got a file ending `-Android-arm64.zip`. Remove that file by hand; the workflows never
@@ -218,3 +221,54 @@ It uses the built-in token with `contents: read`, `actions: write` and `issues: 
 3. Run **Tauri Android auto-release** by hand with `version` set to the version already built: it should say "nothing to do". Then try a version with no Tauri release, with `TAURI_ANDROID_AUTO_RELEASE` still off, and watch one build and one prerelease appear.
 4. Set `TAURI_ANDROID_AUTO_RELEASE` to `on`. Leave `TAURI_ANDROID_AUTO_PROMOTE` off until a prerelease from the robot has been tried on a device; then turn it on.
 5. To stop: set the variable to `off` (or delete it). A build already started finishes; delete its prerelease if it should not go out.
+
+## Dragoon's own track
+
+Dragoon's Android packs are releases of `KittenBrix/Emissary-Dragoon`, not of this repository: that repository builds and publishes them with
+its own built-in token, the older Android app and matchmaking never read them, and Emissary's releases don't wait for them. Its
+`docs/dragoon-releases.md` has the tags, files and workflows; [adding-a-game-client.md](adding-a-game-client.md) section 4 has what the launcher
+accepts. **None of these workflows has run yet, and no release exists.**
+
+By hand, in that repository: **Dragoon Android** with Publish on makes a prerelease, which launchers don't offer; try its pack on a phone
+(Settings > Game client > From a file); **Dragoon Android promote** with its tag releases it.
+
+The Tauri robots can start those two workflows. Each does so in a job `dragoon` of its own, which nothing of Emissary's or the app's waits for:
+
+| Name | Kind | Effect |
+| --- | --- | --- |
+| `TAURI_DRAGOON_AUTO_RELEASE` | variable | `on`: `tauri-android-auto-release.yml` builds Dragoon again with the newest `android-v*` release's core, as a prerelease, when no release of its `VERSION` has that core. Unset or anything else: off (default). |
+| `TAURI_DRAGOON_AUTO_PROMOTE` | variable | `on`: `tauri-android-promote.yml` releases its newest prerelease after `TAURI_ANDROID_PROMOTE_SOAK_HOURS` (default 3). Previews (`0.7.41-dev.1`) are never released by it. Unset or anything else: off (default). |
+| `DRAGOON_RELEASE_TOKEN` | secret | A fine-grained token for `KittenBrix/Emissary-Dragoon` alone, with **Actions: read and write**. Without it both jobs do nothing and warn. |
+
+Runs started by hand with an input (`version`, `force` or `tag`) are the app's only. A failed build of the same commit and core is not
+repeated, nor is a failed promotion: the issue "Dragoon Android needs a person" says so once. A release that was taken back (marked a
+prerelease again) stays back. The decisions are in `.github/scripts/dragoon_track.py`, and their tests run in `mobile-engines-ci.yml`.
+
+Turn them on in this order: the workflows on both default branches; one build and one promotion by hand, played on a phone; the secret;
+`TAURI_DRAGOON_AUTO_RELEASE`; and `TAURI_DRAGOON_AUTO_PROMOTE` once a pack the robot built has been played too.
+
+## Dragoon on iOS
+
+iOS loads no downloaded code, so Dragoon is linked into the app, from the commit `ios.lock` pins:
+
+```json
+"dragoon": { "repo": "KittenBrix/Emissary-Dragoon", "commit": "<full id>", "tested": "" }
+```
+
+**The rule: Dragoon can't be used on iOS until that exact commit has passed a test on an iPhone or iPad. `tested` is the switch.** `ios.yml`
+builds and links Dragoon only while `tested` equals `commit` (`tools/ios/dragoon_lock.py`). Otherwise the app has nothing of it, and Settings >
+Game client says "Dragoon isn't in this version of the app: it hasn't passed its test on an iPhone or iPad yet.". No code changes when it
+flips. Moving `commit` turns Dragoon off again until that commit is tested too. It is empty now.
+
+To test: run **iOS** with **dragoon_test** on and Publish off (publishing is refused), and install the run's `.ipa`. Check at least that:
+
+- Emissary plays as before, before and after a Dragoon game in the same run of the app;
+- Dragoon starts from Settings > Game client, plays with a controller, and comes back to the launcher when it ends;
+- each can be chosen again after the other, and sound and controllers still work.
+
+Then set `tested` to the commit, on `main`. It is released with the app: there is no Dragoon release for iOS. `ios-auto-release.yml` builds the
+Android release's own commit, so it comes with the next Android release after that, or with a build by hand; `IOS_AUTO_RELEASE` applies as always.
+No robot moves the pin.
+
+Known gaps: it plays offline only; the launcher's touch controls don't reach it, so it needs a controller; the launcher doesn't hide its
+window after a game as it does Emissary's; two copies of SDL in one app have never run. The app has not been linked with it yet.

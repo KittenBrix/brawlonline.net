@@ -5,7 +5,7 @@
   },
   "dragoon": {
     "repo": "KittenBrix/Emissary-Dragoon",
-    "commit": "6c3f27ebebd56d35fda0e986dc8e6d4734783fd6",
+    "commit": "f00e9daf0510effd0058410a16affa9c69ec0ee1",
     "tested": ""
   },
   "follows": "android-v0.2.64-3"
