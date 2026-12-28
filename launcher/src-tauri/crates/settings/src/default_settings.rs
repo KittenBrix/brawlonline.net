@@ -55,8 +55,8 @@ pub fn default_app_settings_at(root_slp_path: String) -> AppSettings {
             use_monthly_subfolders: true,
             extra_slp_paths: Vec::new(),
             launch_game_on_play: true,
-            // (The mobile apps have only their EmissaryRecomp: types.rs.)
-            play_project_plus_with: if ppo_common::constants::dolphin_absent::dolphin_absent() { PlayProjectPlusWith::Emissary } else { PlayProjectPlusWith::Dolphin },
+            // (The mobile apps play with their EmissaryRecomp until the player picks a Dolphin the app has: types.rs.)
+            play_project_plus_with: if ppo_common::constants::dolphin_absent::dolphin_programs_absent() { PlayProjectPlusWith::Emissary } else { PlayProjectPlusWith::Dolphin },
             online_game: "pplus".into(),
             emissary_auto_update: true,
             brawlback_crossplay: true,

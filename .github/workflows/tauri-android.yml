@@ -45,6 +45,10 @@ on:
         description: 'Publish it as a prerelease, which the app''s updater skips (promotion is a separate step)'
         type: boolean
         default: true
+      dolphin:
+        description: 'With Dolphin built in, as a second game client (about half an hour more; never the release a tag makes)'
+        type: boolean
+        default: false
   push:
     tags: ['tauri-android-v*']
 
@@ -194,7 +198,7 @@ jobs:
     needs: [check, page]
     if: needs.check.outputs.published != 'true'
     runs-on: ${{ fromJSON(vars.TAURI_ANDROID_RUNNER || '"ubuntu-latest"') }}
-    timeout-minutes: 75
+    timeout-minutes: ${{ inputs.dolphin && 150 || 75 }}
     env:
       TAG: ${{ needs.check.outputs.tag }}
       VERSION_CODE: ${{ needs.check.outputs.version_code }}
@@ -247,15 +251,48 @@ jobs:
         with:
           name: plugins-tauri-android
           path: client/launcher/release/plugins
+      # Dolphin's own needs (scripts/gradle-dolphin.sh): its submodules, but the Windows-only ones, its SDK parts and a
+      # compiler cache (library.gradle.kts reads DOLPHIN_CCACHE). Room first: the runner's image fills most of its disk.
+      - name: Dolphin's submodules and SDK parts
+        if: inputs.dolphin
+        working-directory: client
+        run: |
+          [[ $RUNNER_ENVIRONMENT != github-hosted ]] || sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          subs=$(git submodule status -- dolphin/Externals | awk '{print $2}' | grep -vE 'Externals/(Qt|FFmpeg-bin|wil)$')
+          git submodule update --init --recursive --depth 1 --jobs 8 -- $subs
+          sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          "$sdkmanager" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;30.0.15729638' 'cmake;3.31.6' >/dev/null
+          sudo apt-get install -y -q ccache >/dev/null
+          {
+            echo "DOLPHIN_CCACHE=$(command -v ccache)"
+            echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "CCACHE_COMPILERCHECK=%compiler% --version"
+            echo "CCACHE_MAXSIZE=2G"
+          } >> "$GITHUB_ENV"
+          df -h "$GITHUB_WORKSPACE" | tail -1
+      - uses: actions/cache@v4
+        if: inputs.dolphin
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: tauri-dolphin-ccache-${{ github.run_id }}
+          restore-keys: tauri-dolphin-ccache-
       # scripts/build-apk.sh release arm64-v8a, with -PappBuild and without its page build (the page job made it): the Rust
       # build first (Gradle cannot load the project before it has written tauri.settings.gradle), then Gradle, which
       # builds it again (a no-op), stages SDL's Java (scripts/stage-sdl.sh) and shrinks with R8.
       - name: Build the release APK
         working-directory: client/launcher/src-tauri/app/gen/android
+        env:
+          DOLPHIN: ${{ inputs.dolphin && 'true' || 'false' }}
         run: |
           bash scripts/build-rust.sh release "$PWD/build/rust" arm64-v8a
           rm -r build/rust
-          ./gradlew --console=plain :app:assembleRelease -Pabi=arm64-v8a "-PappBuild=$APP_BUILD"
+          if [[ $DOLPHIN == true ]]; then
+            bash scripts/gradle-dolphin.sh :app:assembleRelease "-PappBuild=$APP_BUILD"
+          else
+            ./gradlew --console=plain :app:assembleRelease -Pabi=arm64-v8a "-PappBuild=$APP_BUILD"
+          fi
           ls -l app/build/outputs/apk/release
       # The release key: the same one as the installed app, or the updater refuses the APK. Written for this step only.
       - name: Align and sign
@@ -300,6 +337,7 @@ jobs:
       - name: Verify
         env:
           CERT_PIN: ${{ vars.TAURI_ANDROID_CERT_SHA256 }}
+          DOLPHIN: ${{ inputs.dolphin && 'true' || 'false' }}
           THROWAWAY: ${{ secrets.EMISSARY_KEYSTORE_BASE64 == '' }}
         run: |
           set -euo pipefail
@@ -319,6 +357,8 @@ jobs:
           # R8 ran (a minified build has its mapping), and the fake test engine is not in a release.
           [[ -s $RUNNER_TEMP/mapping.txt ]] || { echo "::error::no R8 mapping: the release was not minified"; exit 1; }
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libbrawl_online_launcher_lib.so' || { echo "::error::the Rust library is not in the APK"; exit 1; }
+          [[ $DOLPHIN == $(unzip -l "$APK" | awk '/lib\/arm64-v8a\/libdolphin.so/ {n=1} END {print n ? "true" : "false"}') ]] ||
+            { echo "::error::Dolphin asked for: $DOLPHIN, and the APK is not so"; exit 1; }
           ! unzip -l "$APK" | grep -q 'libfake_engine' || { echo "::error::the test engine is in the release APK"; exit 1; }
           ! unzip -l "$APK" | grep -qE 'lib/(x86|x86_64|armeabi-v7a)/' || { echo "::error::the APK has libraries of another ABI"; exit 1; }
           echo "ok: $(head -1 <<<"$badging")"

@@ -21,6 +21,9 @@ val (major, minor, patch) = appVersion.split(".").map { it.toInt() }
 // -Pabi=x86_64 for an emulator; both, with a comma, for either.
 val appAbis = providers.gradleProperty("abi").getOrElse("arm64-v8a").split(",")
 
+// The app's own Dolphin, in a build with -Pdolphin (settings.gradle, dolphin.gradle.kts).
+val dolphin = findProject(":dolphin-host")
+
 android {
     namespace = "net.brawlonline.tauri"
     compileSdk = 35
@@ -35,11 +38,12 @@ android {
         versionCode = major * 1_000_000 + minor * 10_000 + patch * 100 + appBuild
         versionName = appVersion
         ndk { abiFilters += appAbis }
+        buildConfigField("boolean", "DOLPHIN", "${dolphin != null}")
     }
     buildTypes {
         getByName("release") {
             isMinifyEnabled = true
-            proguardFiles("proguard-tauri.pro", "proguard-launcher.pro", *fileTree("src/main/java") { include("**/generated/*.pro") }.files.toTypedArray())
+            proguardFiles("proguard-tauri.pro", "proguard-launcher.pro", "proguard-dolphin.pro", *fileTree("src/main/java") { include("**/generated/*.pro") }.files.toTypedArray())
         }
     }
     compileOptions {
@@ -162,6 +166,10 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
+    dolphin?.let {
+        implementation(it)
+        coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    }
 }
 
 apply(from = file("tauri.build.gradle.kts"))

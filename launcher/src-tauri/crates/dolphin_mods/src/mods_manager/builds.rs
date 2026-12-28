@@ -232,7 +232,7 @@ impl ModsManager {
             previous.await;
             // The mobile apps: Other Games rooms play in Dolphin, which the app has not, and their cards are
             // read by DolphinTool, which it cannot run.
-            if ppo_common::constants::dolphin_absent::dolphin_absent() {
+            if ppo_common::constants::dolphin_absent::dolphin_programs_absent() {
                 return;
             }
             if let Err(err) = this.do_refresh_built_in(BuiltInKind::PPlus).await {

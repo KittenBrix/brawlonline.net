@@ -31,12 +31,13 @@ what iOS itself does differently.
    upstream's as it is and add to it, or export another part in its place (`export *`, then its own on top):
    - `shared/sidebar.tsx`, `shared/players_rail.tsx`: the phone's columns, from upstream's parts;
    - `shared/settings_page.tsx`: the tabs, upright; `shared/settings_parts.tsx`: rows a phone hasn't, or has more of;
-   - `shared/dolphin_words.ts`: the words for a failed set-up in the Tauri apps, which have no Dolphin;
+   - `shared/dolphin_words.ts`: the words for a failed set-up in the Tauri apps without a Dolphin (`shared/no_dolphin.ts`);
    - `shared/mods_view.tsx`, `shared/games_rail.tsx`: Add game, and the games list over the page. `shared/mods_popup.tsx`
      shows that list on the other pages: the Games page itself, unseen, whose `GamesRail` goes in the popup;
    - `shared/controller_layout.ts`: only for `app.tsx` (a swap's `within`);
    - `play_page.tsx`, `leaderboard_page.tsx`, `skins_page.tsx`, `skins_parts.tsx` (Android). The Skins page's backend
      is `src-tauri/android`: the desktop's own crates as a library in the APK;
+   - `tauri/play_page.tsx` (Tauri Android with a Dolphin): the controller menu;
    - `tauri/leaderboard_page.tsx`, `tauri/skins_page.tsx`, `tauri/skins_parts.tsx` (Tauri Android): the compact rows, and
      the Skins page. `tauri/pick_for_input.ts` answers the page's file inputs with the app's own file dialog: a file
      that the web view picks has no path.

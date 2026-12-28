@@ -4,17 +4,19 @@
 
 use super::java::with_engine_host;
 use jni::objects::{JClass, JObject, JString, JValue};
-use jni::{jni_sig, jni_str, EnvUnowned};
+use jni::{jni_sig, jni_str, Env, EnvUnowned};
 use ppo_core::Scope;
+use ppo_engine_seam::dolphin::{DolphinStart, DOLPHIN_HOST};
 use ppo_engine_seam::pack::SDL_HOST;
 use ppo_engines::{EngineHost, EngineManifest, Launch, OnExit};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 /// The kinds of host a manifest names for it (`host`, `hostAbi`): a library with engine-abi/ppo_engine.h's table
-/// (EngineActivity.kt), and an SDL program as a library, Emissary's (SdlEngineActivity.kt). The number of the second is
-/// to rise with SDL's Java or the touch controls' in EmissaryRecomp: an older library does not work with newer ones.
-pub const HOSTS: [(&str, u32); 2] = [("abi", 1), SDL_HOST];
+/// (EngineActivity.kt), an SDL program as a library, Emissary's (SdlEngineActivity.kt), and the APK's own Dolphin
+/// (DolphinEngineActivity.kt). The number of the second is to rise with SDL's Java or the touch controls' in
+/// EmissaryRecomp: an older library does not work with newer ones.
+pub const HOSTS: [(&str, u32); 3] = [("abi", 1), SDL_HOST, DOLPHIN_HOST];
 
 const LOG: Scope = Scope::new("engines/host");
 
@@ -30,14 +32,18 @@ fn on_exit_slot() -> MutexGuard<'static, Option<OnExit>> {
 impl EngineHost for ProcessHost {
     /// Returns when the game is on its way in its process, or with why it isn't.
     fn start(&self, launch: Launch, on_exit: OnExit) -> Result<(), String> {
-        if launch.manifest.library.is_empty() {
+        let dolphin = is_dolphin(&launch.manifest).then(|| DolphinStart::new(&launch)).transpose()?;
+        if dolphin.is_none() && launch.manifest.library.is_empty() {
             return Err("The game client has no library to load.".into());
         }
         #[cfg(debug_assertions)]
         super::try_engine::before_start(&launch)?;
         // (The dispatcher has one game at a time, so what may still lie here is of a start that failed.)
         *on_exit_slot() = Some(on_exit);
-        let started = off_the_runtime(|| start_process(&launch));
+        let started = off_the_runtime(|| match &dolphin {
+            Some(start) => start_dolphin(start),
+            None => start_process(&launch),
+        });
         if started.is_err() {
             *on_exit_slot() = None;
         }
@@ -67,6 +73,10 @@ impl EngineHost for ProcessHost {
 
 pub fn is_sdl(manifest: &EngineManifest) -> bool {
     manifest.host == SDL_HOST.0
+}
+
+fn is_dolphin(manifest: &EngineManifest) -> bool {
+    manifest.host == DOLPHIN_HOST.0
 }
 
 /// Whether the SDL library at `library` reads a disc image in place, asked in a process of its own: its exit code, 0
@@ -102,12 +112,31 @@ fn start_process(launch: &Launch) -> Result<(), String> {
         ];
         let signature = jni_sig!((boolean, java.lang.String, java.lang.String, java.lang.String, [java.lang.String], boolean) -> java.lang.String);
         let refused = env.call_static_method(class, jni_str!("start"), signature, &args)?.l()?;
-        if refused.is_null() {
-            return Ok(None);
-        }
-        let refused = env.cast_local::<JString>(refused)?;
-        refused.try_to_string(env).map(Some)
+        why(env, refused)
     });
+    told(answer)
+}
+
+fn start_dolphin(start: &DolphinStart) -> Result<(), String> {
+    let start = serde_json::to_string(start).expect("a start is JSON");
+    told(with_engine_host(|env, class| {
+        let start = env.new_string(&start)?;
+        let args = [JValue::from(&start)];
+        let refused = env.call_static_method(class, jni_str!("startDolphin"), jni_sig!((java.lang.String) -> java.lang.String), &args)?.l()?;
+        why(env, refused)
+    }))
+}
+
+/// EngineHost.kt's answer to a start: null, or why there is none.
+fn why(env: &mut Env, refused: JObject) -> jni::errors::Result<Option<String>> {
+    if refused.is_null() {
+        return Ok(None);
+    }
+    let refused = env.cast_local::<JString>(refused)?;
+    refused.try_to_string(env).map(Some)
+}
+
+fn told(answer: Option<Option<String>>) -> Result<(), String> {
     match answer {
         Some(None) => Ok(()),
         Some(Some(why)) => Err(why),

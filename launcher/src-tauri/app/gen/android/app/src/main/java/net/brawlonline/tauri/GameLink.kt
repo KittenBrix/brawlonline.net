@@ -12,7 +12,7 @@ import android.util.Log
 import kotlin.concurrent.thread
 
 /**
- * A game's bond with the launcher's process (EngineHost.kt), for the activity that shows it in the process ":game":
+ * A game's bond with the launcher's process (EngineHost.kt), for the activity that shows it in the process ":game" (or ":dolphin"):
  * whether the game is wanted, how its start went, and its end, which is the process's too.
  *
  * onWanted: the launcher wants this game; again each time a new launcher's process is bound. onStop: the launcher asks

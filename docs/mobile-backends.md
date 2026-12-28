@@ -197,6 +197,12 @@ pruning run logs, and touch controls off in a playback.
 - **LinkedHost (iOS).** Calls the C ABI below in the launcher's process. Today's scene lookup, main-thread start and data-folder link move
   into it unchanged. No code is downloaded.
 - **ProcessHost (Android).** Starts `EngineActivity` in `:game` (section 5.3).
+- **The app's own Dolphin (Android, optional).** Only in an APK built with it (`scripts/gradle-dolphin.sh`; "dolphin" in
+  `tauri-android.yml`), as a second client beside EmissaryRecomp, which stays the one new players get. It has no library
+  to load: its manifest's host is `android-dolphin`, `crates/engine_seam/src/dolphin.rs` turns the desktop's command line
+  into a start, and `DolphinEngineActivity` opens Dolphin's own screens in a process `:dolphin`. Not there: anything that
+  needs a Dolphin without a window or DolphinTool (live previews, videos, pictures of skins, a mod's disc checks;
+  `dolphin_programs_absent`). Without the option the app is as before, `PPO_ANDROID_DOLPHIN` unset.
 - **SpawnHost (desktop).** On desktop upstream spawns programs itself and that stays. SpawnHost exists for tests with a fake program, and
   for a desktop Dragoon if the owner wants one (question 4).
 

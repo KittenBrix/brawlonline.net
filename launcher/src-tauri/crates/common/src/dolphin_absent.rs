@@ -16,3 +16,16 @@ pub fn dolphin_absent() -> bool {
 pub fn set_dolphin_absent() {
     ABSENT.store(true, Ordering::Relaxed);
 }
+
+static PROGRAMS_ABSENT: AtomicBool = AtomicBool::new(cfg!(target_os = "ios"));
+
+/// No program of Dolphin's can be run: neither DolphinTool nor a Dolphin without a window. Also of the Tauri Android app
+/// that has a Dolphin, which is screens of the app's own.
+pub fn dolphin_programs_absent() -> bool {
+    dolphin_absent() || PROGRAMS_ABSENT.load(Ordering::Relaxed)
+}
+
+/// To be called before any module is set up.
+pub fn set_dolphin_programs_absent() {
+    PROGRAMS_ABSENT.store(true, Ordering::Relaxed);
+}

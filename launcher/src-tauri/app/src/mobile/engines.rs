@@ -31,6 +31,17 @@ pub fn without_dolphin(marker: &Path) {
     std::env::set_var("PPO_DOLPHIN_PATH", marker);
 }
 
+/// This app has a Dolphin, as a client of its own: `dir` is where the launcher finds it (ppo_engine_seam::dolphin). To
+/// be called before the launcher starts.
+#[cfg(target_os = "android")]
+pub fn with_dolphin(dir: &Path, version: &ppo_engines::Version) -> std::io::Result<()> {
+    let program = ppo_engine_seam::dolphin::stand_in(dir, version)?;
+    ppo_common::constants::dolphin_absent::set_dolphin_programs_absent();
+    std::env::set_var("PPO_DOLPHIN_PATH", program);
+    std::env::set_var("PPO_BUNDLED_DOLPHIN", dir);
+    Ok(())
+}
+
 /// Makes the clients the Dolphin manager's in-app engine, once, before anything can be played.
 pub fn register(options: EnginesOptions) {
     let engines = ENGINES.get_or_init(|| Engines::new(options));

@@ -1,8 +1,9 @@
-// skins_parts.tsx - the parts of the Skins page that need a Dolphin, without it (README.md in the folder above): the
-// live preview and the pictures made in the game. The Tauri Android app plays with EmissaryRecomp alone. The Tauri apps'
-// bundle uses this module for each of upstream's below; on iOS they are upstream's own.
+// skins_parts.tsx - the parts of the Skins page that need a Dolphin without a window, without it (README.md in the folder
+// above): the live preview and the pictures made in the game. The Tauri Android app has none, even where a Dolphin is
+// built in (that one is screens of the app's own). The Tauri apps' bundle uses this module for each of upstream's below;
+// on iOS they are upstream's own.
 //
-// When Dolphin comes to the app, this file goes (and its line in phone_layout.ts, and skins.css).
+// When the app can run one, this file goes (and its line in phone_layout.ts, and skins.css).
 import type { ComponentProps } from "react";
 
 import * as art from "@/pages/skins/generate_art";

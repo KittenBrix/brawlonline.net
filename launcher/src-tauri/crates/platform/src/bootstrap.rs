@@ -39,6 +39,10 @@ pub struct AppBootstrap {
     /// older Electron-shim Android app, which has `is_android` but not this. Left out elsewhere.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub is_tauri_mobile: bool,
+    /// A Tauri mobile app that has a Dolphin of its own (Android's, when it was built in): the page then has what
+    /// `is_tauri_mobile` leaves out for want of one. Left out elsewhere, the desktop included.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_dolphin: bool,
 }
 
 /// macos-release 3.4.0's names by Darwin major version (what os-name 5.1.0 asks).
@@ -216,6 +220,7 @@ pub fn get_app_bootstrap(app: &AppInfo, env: BootstrapEnv, update_state: Option<
         is_android: mobile,
         is_ios: ios,
         is_tauri_mobile: mobile,
+        has_dolphin: mobile && !ppo_common::constants::dolphin_absent::dolphin_absent(),
     }
 }
 
