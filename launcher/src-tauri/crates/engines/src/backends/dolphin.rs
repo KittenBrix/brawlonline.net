@@ -20,5 +20,5 @@ pub fn dolphin() -> DataBackend {
 /// Another Dolphin build (a variant with its own id and the systems it was built for), checked the
 /// same way: JIT is needed, x86-64-v3 is not.
 pub fn dolphin_variant(id: &'static str, name: &'static str, builds: &'static [Build]) -> DataBackend {
-    DataBackend { id, name, min_version: Version::new(0, 0, 0), check: SystemCheck { builds, x86_64_v3: false, jit: true } }
+    DataBackend { id, name, min_version: Version::new(0, 0, 0), check: SystemCheck { builds, x86_64_v3: false, jit: true, interprets_on: &[] } }
 }

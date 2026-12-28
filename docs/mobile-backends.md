@@ -82,9 +82,21 @@ The largest are `settings_manager.rs` 134, `window.rs` 131, `host/system.rs` 112
 
 ### 2.6 Dragoon
 
-Its README says it runs on x86-64 Linux and Windows, and that an AArch64 host backend is planned but not started. Emissary-Dragoon has no
-published releases. The fork ships arm64 iOS and arm64 Android, so **Dragoon can run on no device the fork ships for today**. It registers,
-and reports why it is unusable. It would first become usable in a desktop build.
+Its README says it runs on x86-64 Linux and Windows, and that an AArch64 host backend is planned but not started. The fork's branch
+`mobile-interp` interprets instead of making code, and Emissary-Dragoon's branch `dragoon-mobile-sync` builds that for arm64 Android and iOS. **It has not been
+played on either yet.**
+
+- **Android:** a pack, from releases of its own repository (`dragoon-android-v<version>[-<n>]`). There the build and its publishing need no
+  secret across repositories, the older Android app and matchmaking can't mistake it for Emissary's, and either side is released without the
+  other. The robots can follow the core for it, off by default.
+- **iOS:** linked into the app, from `ios.lock`'s `dragoon` pin, and only while `dragoon.tested` names the same commit. Until then the
+  registry refuses it with the reason.
+
+**Without the online core** (no `core` in its manifest's `features`; the pack needs no other flag) a client other than Emissary plays offline:
+the store writes `playsOffline` into the marker's current.json, `prepare_for_play()` then starts it where it would answer `noOnline`, Android
+says so over the game, and Settings > Game client marks the version. Emissary's versions without the core are refused as before.
+
+[maintaining-the-mobile-apps.md](maintaining-the-mobile-apps.md) has both ("Dragoon's own track", "Dragoon on iOS").
 
 ## 3. Architecture
 
@@ -129,7 +141,7 @@ pub trait GameBackend: Send + Sync {
 | Backend | Usable when | iOS arm64 | Android arm64 | Desktop x86-64 |
 |---|---|---|---|---|
 | emissary | the OS and arch have a build; on x86-64, x86-64-v3 | yes | yes | yes |
-| dragoon | Linux or Windows, x86-64-v3, JIT allowed | no: arch | no: arch | yes, once a build exists |
+| dragoon | x86-64-v3 and JIT allowed on Linux or Windows; interprets on Android 11 and iOS 15 | only when linked into the app (2.6) | yes | yes, once a build exists |
 | dolphin | the OS has a build; JIT allowed | no: JIT | yes, if packaged (question 3) | upstream's own path |
 
 The x86-64-v3 check reuses the pure function `missing_cpu_features` in the emissary crate's `host_cpu.rs`; the adapter passes in the
@@ -173,7 +185,8 @@ Limits to state in the UI:
 
 - Matchmaking holds "android" games to the newest `android-v*` release's core version (`server/crates/mm/src/versions.rs`). A client with an
   older core **cannot play online**. The version list marks such versions "offline only" by comparing `core`.
-- On iOS there is one version, the one linked into the app. Reverting there means installing an older .ipa. The same UI shows one entry.
+- On iOS a client has one version, the one linked into the app. Reverting there means installing an older .ipa. The same UI shows one entry,
+  or two when Dragoon is linked in.
 
 ### 3.3 Dispatcher
 
@@ -490,7 +503,7 @@ upstream files and 60 more lines. If a task needs more, it stops and says so.
 1. **Identity:** are `net.brawlonline.tauri` and "Tauri Brawl Online" right? The id cannot change after the first install.
 2. **Signing key:** use the current app's key (recommended) or a new one?
 3. **Dolphin on Android:** may the first Tauri release be Emissary only, like iOS (recommended), with Dolphin later?
-4. **Dragoon:** should the fork ship a desktop build? It is the only place Dragoon can run now.
+4. **Dragoon:** should the fork ship a desktop build?
 5. **Engine pack:** download it from the `android-v*` releases as the current app does (recommended; needed for preview and revert), or put it in
    the APK?
 6. **C ABI in EmissaryRecomp:** keep the shim on the launcher's side (recommended for now), or add `ppo_engine_get` to the EmissaryRecomp fork?

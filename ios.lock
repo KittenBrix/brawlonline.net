@@ -1,7 +1,12 @@
 {
   "emissary": {
     "repo": "KittenBrix/EmissaryRecomp",
-    "commit": "1dc15803bb40385502dd99182ce059f2d7fc3926"
+    "commit": "ebfe6a3a98bb258d246903f3199245a1acc0f3f4"
+  },
+  "dragoon": {
+    "repo": "KittenBrix/Emissary-Dragoon",
+    "commit": "f00e9daf0510effd0058410a16affa9c69ec0ee1",
+    "tested": ""
   },
   "follows": "android-v0.2.64-3"
 }

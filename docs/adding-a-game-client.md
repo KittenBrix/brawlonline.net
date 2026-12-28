@@ -24,7 +24,7 @@ pub fn example() -> DataBackend {
         id: "example",
         name: "Example",
         min_version: Version::new(1, 0, 0),
-        check: SystemCheck { builds: BUILDS, x86_64_v3: false, jit: false },
+        check: SystemCheck { builds: BUILDS, x86_64_v3: false, jit: false, interprets_on: &[] },
     }
 }
 ```
@@ -40,8 +40,9 @@ and name it in `backends/mod.rs`: `mod example;`, `pub use example::example;`, a
 | `check.builds` | The systems and processors it has builds for, each with its oldest system version. |
 | `check.x86_64_v3` | Its x86-64 builds need AVX2 and the rest of x86-64-v3. |
 | `check.jit` | It makes code while it runs. iOS doesn't allow that. |
+| `check.interprets_on` | The systems whose build interprets instead, so that `jit` isn't asked there. |
 
-`SystemCheck` turns a "no" into the reason the settings page shows, such as "Dragoon doesn't run on this device's processor (arm64).".
+`SystemCheck` turns a "no" into the reason the settings page shows, such as "Dolphin needs JIT, which iOS doesn't allow.".
 
 A client whose needs `SystemCheck` can't say implements the trait itself (`crates/engines/src/backend.rs`):
 
@@ -69,7 +70,7 @@ host the app doesn't have is refused.
 |---|---|---|
 | `abi` 1 | Android, in a process of the game's own | A library with the C interface below. **Use this for a new client.** |
 | `android-sdl` 1 | Android, in a process of the game's own | An SDL program (`SDL_main`), as Emissary's. It must be built with the SDL whose Java files the app has. |
-| `linked` | iOS | Built into the app. iOS loads no other code, so there is one client and nothing to install. |
+| `linked` | iOS | Built into the app. iOS loads no other code, so there is nothing to install. Dragoon can be linked in beside Emissary: [maintaining-the-mobile-apps.md](maintaining-the-mobile-apps.md), "Dragoon on iOS". |
 
 ### The C interface
 
@@ -136,7 +137,21 @@ The app offers what this repository's `android-v<core>` releases carry. Add to s
 - its line in the release's `SHA256SUMS`. A release without that file offers nothing.
 
 The core shown before the download is the release's, from its tag. Drafts and prereleases are left out, as are versions beyond a client's ten
-newest. When several releases have the same version, the last one counts. No workflow builds packs of other clients yet.
+newest. When several releases have the same version, the last one counts. No workflow here builds packs of other clients.
+
+### Releases of its own
+
+A client can have releases in its own repository instead, as Dragoon has: `app/src/mobile/android/packs.rs` names the repository
+(`ClientReleases`), and packs of that client in this repository's releases are then ignored. This is the better way for a client with its own
+repository, which can publish with its own token and at its own pace. Of those releases the app offers the ones that
+
+- are neither a draft nor a prerelease, and have the tag `<id>-android-v<version>`, or `<id>-android-v<version>-<n>` (1 to 99) for the same
+  version built again;
+- have a line `Core: <launcher version>` in their notes. There is no other way to know the core before the download;
+- carry `ppo-engine-<id>-v<version>-android-arm64.zip`, of that very client and version, and its line in `SHA256SUMS`.
+
+After the download the pack's checksum and its manifest's `backend` are checked: another client's pack is refused, whatever its name. A list that can't be read
+leaves what was known and doesn't stop the other clients' packs.
 
 ## 5. What players do
 

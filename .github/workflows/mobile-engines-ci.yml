@@ -5,6 +5,7 @@
 # Starts on pushes and pull requests that touch those crates, engine-abi/ or this file, and by hand.
 #
 #   tests    cargo test of ppo-engines and ppo-engine-abi on Linux, Windows and macOS (they use no Tauri and no C toolchain).
+#   scripts  the decisions of the robots' Dragoon track and of ios.lock's dragoon entry (.github/scripts/dragoon_track_test.py).
 #   seam     cargo test of ppo-engine-seam. It depends on ppo-emissary (the real crate, to test the marker contract with
 #            upstream), which needs a C toolchain (ring): the Linux and Windows runners have one. macOS is tried too but
 #            allowed to fail until it has been seen to pass.
@@ -24,6 +25,9 @@ on:
       - 'launcher/src-tauri/crates/engine_seam/**'
       - 'launcher/src-tauri/crates/engine_abi/**'
       - 'launcher/src-tauri/engine-abi/**'
+      - '.github/scripts/dragoon_track*.py'
+      - 'tools/ios/dragoon_lock.py'
+      - 'ios.lock'
       - '.github/workflows/mobile-engines-ci.yml'
   push:
     paths:
@@ -31,6 +35,9 @@ on:
       - 'launcher/src-tauri/crates/engine_seam/**'
       - 'launcher/src-tauri/crates/engine_abi/**'
       - 'launcher/src-tauri/engine-abi/**'
+      - '.github/scripts/dragoon_track*.py'
+      - 'tools/ios/dragoon_lock.py'
+      - 'ios.lock'
       - '.github/workflows/mobile-engines-ci.yml'
   workflow_dispatch:
 
@@ -45,6 +52,16 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  scripts:
+    name: Dragoon track scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/dragoon_track_test.py
+
   tests:
     name: tests (${{ matrix.os }})
     strategy:

@@ -47,6 +47,7 @@ const installed = (version: string, extra = {}) => ({
   usable: true,
   reason: null,
   sideloaded: false,
+  noOnline: false,
   ...extra,
 });
 const store = (extra: Partial<EnginesState> = {}): EnginesState => ({

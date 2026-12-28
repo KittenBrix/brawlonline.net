@@ -23,7 +23,7 @@ mod version;
 pub use backend::{Build, GameBackend, SystemCheck, Usable};
 pub use dispatch::{Dispatcher, DispatcherOptions, LAUNCH_ENV};
 pub use host::{EngineHost, Launch, OnExit};
-pub use manifest::{EngineManifest, ManifestError, MANIFEST_FILE};
+pub use manifest::{EngineManifest, ManifestError, MANIFEST_FILE, NO_ONLINE_NOTE};
 pub use registry::{BackendStatus, Registry, RegistryError};
 pub use store::{EngineId, Installed, Origin, StartUp, Store, StoreError, StoreOptions, Update, MARKER_PROGRAM};
 pub use system::{Arch, HostProbe, Os, SystemInfo, SystemProbe};

@@ -47,6 +47,7 @@ fn started(dir: &Path, args: &[String]) -> Result<DolphinStart, String> {
     dispatcher.start(program, &[("NAME".into(), "value".into())], args, Box::new(|_| ()))?;
     let launch = host.0.lock().unwrap().remove(0);
     assert_eq!(launch.manifest.backend, "dolphin");
+    assert!(!launch.manifest.no_online(), "Brawl Online's Dolphin plays online");
     DolphinStart::new(&launch)
 }
 

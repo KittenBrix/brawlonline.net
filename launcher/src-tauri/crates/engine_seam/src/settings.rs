@@ -163,6 +163,8 @@ pub struct VersionRow {
     pub preview: bool,
     /// Matchmaking takes no game of this version.
     pub offline_only: bool,
+    /// It was built without online play.
+    pub no_online: bool,
     pub usable: bool,
     pub reason: Option<String>,
     /// The user added it from a file or folder.
@@ -268,6 +270,7 @@ fn version_row(v: &Installed) -> VersionRow {
         pinned: v.pinned,
         preview: v.preview,
         offline_only: v.offline_only,
+        no_online: v.manifest.no_online(),
         usable: v.usable.is_yes(),
         reason: v.usable.reason().map(str::to_owned),
         sideloaded: v.sideloaded,
@@ -307,7 +310,7 @@ pub fn install(engines: &Engines, packs: &dyn Packs, pick: &Pick) -> Outcome {
 /// processor. It plays from then on only when nothing was selected.
 pub fn sideload(engines: &Engines, packs: &dyn Packs, path: &Path, abi: &str) -> Outcome {
     let result = change(engines, |store| {
-        if engines.is_linked() {
+        if engines.takes_no_packs() {
             return Err(StoreError::Refused("This app has its game client built in.".into()).into());
         }
         let refused = |why: String| Refusal::Refused(StoreError::Refused(why));

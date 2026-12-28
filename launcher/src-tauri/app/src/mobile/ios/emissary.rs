@@ -1,16 +1,16 @@
-//! iOS: EmissaryRecomp is built into the app (an app can't start another program), so Play starts
+//! iOS: EmissaryRecomp (and Dragoon, once ios.lock says it is tested) is built into the app (an app can't start another program), so Play starts
 //! it in this process (engine_host.rs) rather than spawning it. The rest of the launcher sees an
 //! ordinary install, which the versions' store writes (../engines.rs): `<emissary-recomp>/current.json`
 //! names this app's version, whose program is an empty `WiiCompiled` marker with a manifest beside it.
 //! There is no Dolphin either: PPO_DOLPHIN_PATH names a marker, so Play gets past the netplay Dolphin's
 //! checks and on to EmissaryRecomp.
 
-use super::engine_host::{engine, LinkedHost, HOST};
+use super::engine_host::{engine, LinkedHost, DRAGOON, EMISSARY, HOST};
 use crate::mobile::engines;
 use ppo_core::Scope;
 use ppo_emissary::emissary::{EmissaryRecomp, Probed};
 use ppo_engine_seam::EnginesOptions;
-use ppo_engines::backends::default_registry;
+use ppo_engines::backends::ios_registry;
 use ppo_engines::{parse_tag, parse_version, Arch, EngineManifest, Os, SystemInfo, Version, VersionError};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,17 +30,18 @@ pub fn set_up_process() {
     engines::without_dolphin(&home.join("Library/Application Support/no-dolphin-on-ios"));
 }
 
-/// The game clients, for the Dolphin manager's starts: here the one built into the app. Its record is
+/// The game clients, for the Dolphin manager's starts: here those built into the app. Their record is
 /// kept in `user_data`.
 pub fn register(user_data: &str) {
     let linked = linked_manifest().inspect_err(|err| LOG.error(format!("EmissaryRecomp: the built-in engine's version: {err}")));
+    let dragoon = dragoon_manifest();
     engines::register(EnginesOptions {
         engines: Path::new(user_data).join("engines"),
-        registry: default_registry(),
+        registry: ios_registry(dragoon.is_some()),
         system: system(),
         hosts: vec![(HOST.0.into(), HOST.1)],
         host: Arc::new(LinkedHost),
-        linked: linked.ok(),
+        linked: linked.ok().into_iter().chain(dragoon).collect(),
     });
 }
 
@@ -80,6 +81,30 @@ fn linked_manifest() -> Result<EngineManifest, VersionError> {
     })
 }
 
+/// Dragoon, when it is linked into the app. It has no online core there ("core") and none of what the launcher asks of a
+/// client for a match or a replay, so it plays alone. Its `core` is what the launcher compares with the others' for
+/// online play, which it never gets to: the app's version.
+fn dragoon_manifest() -> Option<EngineManifest> {
+    let info = engine(DRAGOON).ok()?.info();
+    let version = info.and_then(|info| info.version).unwrap_or_default();
+    match (parse_tag(&version), parse_version(ppo_common::constants::app_version())) {
+        (Ok((version, _)), Ok(core)) => Some(EngineManifest {
+            backend: DRAGOON.into(),
+            version,
+            core,
+            host: HOST.0.into(),
+            host_abi: HOST.1,
+            library: String::new(),
+            features: [("discImages".to_owned(), true)].into(),
+            sha256: Default::default(),
+        }),
+        (Err(err), _) | (_, Err(err)) => {
+            LOG.error(format!("Dragoon: the built-in engine's version: {err}"));
+            None
+        }
+    }
+}
+
 /// `em`'s install of the built-in engine, made once per folder (the netplay folder can move), and its
 /// disc probe, which every EmissaryRecomp needs: the set-up makes a new one when the folder changes,
 /// also for a folder it had before.
@@ -89,7 +114,7 @@ pub fn prepare(em: &EmissaryRecomp) {
     }
     em.set_probe(Arc::new(|_program: String, image: String, _signal| {
         Box::pin(async move {
-            let probe = move || engine().ok()?.probe_disc(Path::new(&image));
+            let probe = move || engine(EMISSARY).ok()?.probe_disc(Path::new(&image));
             let code = tokio::task::spawn_blocking(probe).await.ok().flatten().unwrap_or(-1);
             Probed { code: Some(code), line: format!("disc-probe: {}", if code == 0 { "reads it" } else { "can't read it" }) }
         })

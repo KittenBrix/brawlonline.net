@@ -24,6 +24,8 @@ export type EngineVersion = {
   preview: boolean;
   /** Matchmaking takes no game of this version. */
   offlineOnly: boolean;
+  /** It was built without online play, so it only plays offline. */
+  noOnline: boolean;
   usable: boolean;
   reason: string | null;
   /** The player added it from a file or folder. */

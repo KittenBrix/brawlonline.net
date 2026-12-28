@@ -11,6 +11,7 @@ import android.os.Process
 import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import java.io.File
 import java.util.UUID
 import kotlin.concurrent.thread
@@ -135,6 +136,12 @@ object EngineHost {
       }
     }, STOP_MS)
     return true
+  }
+
+  /** A line for the player, over the game that just started. */
+  @JvmStatic
+  fun tell(note: String) {
+    Handler(Looper.getMainLooper()).post { Toast.makeText(context, note, Toast.LENGTH_LONG).show() }
   }
 
   /** A game runs, also one of an earlier run of the launcher that has not come back to this one yet. */

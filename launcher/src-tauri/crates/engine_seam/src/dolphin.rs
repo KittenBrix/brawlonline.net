@@ -40,7 +40,8 @@ pub fn stand_in(dir: &Path, version: &Version) -> io::Result<PathBuf> {
         host: DOLPHIN_HOST.0.into(),
         host_abi: DOLPHIN_HOST.1,
         library: String::new(),
-        features: BTreeMap::new(),
+        // (Else a start would be told to be offline: EngineManifest::no_online.)
+        features: [("core".into(), true)].into(),
         sha256: BTreeMap::new(),
     };
     std::fs::create_dir_all(dir)?;

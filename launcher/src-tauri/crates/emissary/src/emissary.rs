@@ -1316,7 +1316,7 @@ impl EmissaryRecomp {
         let (Some(exe), Some(installed)) = (self.engine().await, s.installed.clone()) else {
             return Ok(PlayPrepared::Fallback { fallback: EmissaryFallback::Status { status: EmissaryStatus::NotInstalled } });
         };
-        if !installed.plays_online {
+        if !installed.plays_online && !self.plays_offline().await {
             return Ok(PlayPrepared::Fallback { fallback: EmissaryFallback::NoOnline });
         }
         if plus_family && !self.plays_plus_family(&installed.version, &exe).await {
@@ -2358,6 +2358,9 @@ impl EmissaryRecomp {
 
     /// The program's releases are managed outside (iOS's built-in engine, a pinned version): `latest()` returns nothing, whenever it is set.
     pub fn set_releases_managed_outside(&self, on: bool) { self.0.managed_outside.store(on, std::sync::atomic::Ordering::SeqCst); (self.f().release, self.f().release_at, self.f().release_error) = (None, 0.0, None); }
+
+    /// The program is another client, without online play, and Play starts it offline (the mobile apps' store says so in current.json).
+    async fn plays_offline(&self) -> bool { self.read_json("current.json").await.is_some_and(|r| r.0.get("playsOffline") == Some(&Value::Bool(true))) }
 
     #[doc(hidden)]
     pub fn test_set_probe(&self, probe: ProbeFn) {

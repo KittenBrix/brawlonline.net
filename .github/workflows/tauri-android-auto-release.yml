@@ -35,6 +35,7 @@
 # PERMISSIONS (least): contents: read (releases, android.lock, engine comparison), actions: write (start tauri-android.yml,
 # read its runs), issues: write (the tracking issue only). The built-in GITHUB_TOKEN; no secrets, no pushes, no tags.
 # Variables used (names only): TAURI_ANDROID_AUTO_RELEASE, EMISSARY_GAME_REPO (the release repository, as the other robots).
+# The job `dragoon` is a separate, optional track with its own switch (TAURI_DRAGOON_AUTO_RELEASE) and secret.
 name: Tauri Android auto-release
 
 on:
@@ -224,3 +225,61 @@ jobs:
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$REPORT"
           fi
           [ "$OK" = true ]
+
+  # Dragoon's own track, apart from the app's: a pack with the newest Android release's online core (docs/maintaining-the-mobile-apps.md, "Dragoon's own track"). Off
+  # unless the variable TAURI_DRAGOON_AUTO_RELEASE is "on"; nothing above depends on it or changes with it.
+  dragoon:
+    if: vars.EMISSARY_GAME_REPO != '' && vars.TAURI_DRAGOON_AUTO_RELEASE == 'on' && !inputs.version && !inputs.force
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write   # "needs a person"
+    env:
+      DRAGOON_REPO: KittenBrix/Emissary-Dragoon
+      # Fine-grained, for that repository alone: Actions, read and write. It starts the workflow there, which publishes
+      # with its own repository's token.
+      TOKEN: ${{ secrets.DRAGOON_RELEASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Dragoon with the newest core
+        id: dragoon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ -n $TOKEN ]] || { echo "::warning::TAURI_DRAGOON_AUTO_RELEASE is on, but there is no secret DRAGOON_RELEASE_TOKEN: nothing done"; exit 0; }
+          cd "$RUNNER_TEMP"
+          gh api "repos/$DRAGOON_REPO/releases?per_page=100" > releases.json
+          android=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft or .prerelease | not) | .tag_name | select(startswith("android-v"))][0] // ""')
+          [[ $android =~ ^android-v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9]+)?$ ]] || { echo "::error::no Android release"; exit 1; }
+          core=${BASH_REMATCH[1]}
+          branch=$(gh api "repos/$DRAGOON_REPO" --jq .default_branch)
+          head=$(gh api "repos/$DRAGOON_REPO/commits/$branch" --jq .sha)
+          version=$(gh api "repos/$DRAGOON_REPO/contents/VERSION?ref=$head" --jq .content | base64 -d | tr -d '\r\n ')
+          GH_TOKEN=$TOKEN gh run list --repo "$DRAGOON_REPO" --workflow dragoon-android.yml --limit 50 \
+            --json status,conclusion,headSha,displayTitle,url > runs.json
+          python3 "$GITHUB_WORKSPACE/.github/scripts/dragoon_track.py" build --releases releases.json --runs runs.json \
+            --version "$version" --core "$core" --head "$head" > plan
+          cat plan
+          echo "- Dragoon: $(sed -n 's/^why=//p' plan)" >> "$GITHUB_STEP_SUMMARY"
+          if grep -qx 'go=true' plan; then
+            GH_TOKEN=$TOKEN gh workflow run dragoon-android.yml --repo "$DRAGOON_REPO" --ref "$branch" \
+              -f version="$version" -f build="$(sed -n 's/^build=//p' plan)" -f app_version="$core" -f online=true -f publish=true
+            echo "- started $DRAGOON_REPO's dragoon-android.yml" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cat plan >> "$GITHUB_OUTPUT"
+      # Said once: the issue stays open until a person closes it.
+      - name: Needs a person
+        if: always() && (failure() || steps.dragoon.outputs.stop == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHY: ${{ steps.dragoon.outputs.why }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Dragoon Android needs a person"
+          [[ $(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues) == true ]] || { echo "::warning::$title: ${WHY:-see this run}"; exit 0; }
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq length)
+          [[ $open != 0 ]] ||
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "${WHY:-The robot itself failed.} ($RUN)"

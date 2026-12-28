@@ -44,6 +44,8 @@ released it. So an iOS release has the app code Android shipped, and nothing new
 
 - `IOS_AUTO_RELEASE`: `on` releases robot builds without a device test.
 - `IOS_RUNNER`: a JSON `runs-on` for the build (default `macos-15`).
+- Dragoon has no variable: `ios.lock`'s `dragoon.tested` decides whether it is in the app
+  ([maintaining-the-mobile-apps.md](maintaining-the-mobile-apps.md), "Dragoon on iOS").
 - `ios.yml` needs `android.yml`'s `EMISSARY_GAME_REPO`, `EMISSARY_GAME_KEY` and `EMISSARY_GAME_DEPLOY_KEY`.
 
 Releases never become `/releases/latest`, which stays the desktop's. Players add the source
