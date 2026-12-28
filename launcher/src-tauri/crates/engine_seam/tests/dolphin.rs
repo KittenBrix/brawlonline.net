@@ -3,7 +3,7 @@
 use ppo_dolphin_base::netplay_args::{
     build_netplay_dolphin_args, build_render_dolphin_args, card_list_args, NetplayArgsInput, RenderDolphinSettings,
 };
-use ppo_engine_seam::dolphin::{stand_in, DolphinStart, Screen, DOLPHIN_HOST};
+use ppo_engine_seam::dolphin::{link_tool, stand_in, DolphinStart, Screen, DOLPHIN_HOST};
 use ppo_engines::backends::default_registry;
 use ppo_engines::{Arch, Dispatcher, DispatcherOptions, EngineHost, Launch, OnExit, Os, SystemInfo, Version};
 use std::path::Path;
@@ -153,4 +153,27 @@ fn what_the_apps_dolphin_cannot_do_is_an_error_not_another_game() {
     assert!(refused(&strings(&["-e", "/game.iso", "--mods-room", "{}"])).contains("without a card"));
     assert!(refused(&strings(&["-e", "/l.dol", "-C", "Dolphin.General.WiiSDCardPath=/sd.raw"]))
         .contains("No Brawl disc image set"));
+}
+
+/// DolphinTool is where upstream's launcher looks for it, through a link that follows the app's folder from install to
+/// install.
+#[test]
+fn dolphin_tool_is_linked_beside_the_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let dolphin = dir.path().join("dolphin");
+    let program = stand_in(&dolphin, &Version::new(0, 2, 77)).unwrap();
+    let found = ppo_dolphin_base::dolphin_tool::dolphin_tool_next_to(program.to_str().unwrap());
+    let unpacked = |install: &str| {
+        let folder = dir.path().join(install);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("libdolphintool.so"), install).unwrap();
+        folder.join("libdolphintool.so")
+    };
+    for install in ["first", "second"] {
+        assert!(link_tool(&dolphin, &unpacked(install)).unwrap());
+        assert_eq!(std::fs::read_to_string(&found).unwrap(), install);
+    }
+    // An app without it: the last one's link is gone, so nothing tries to run it.
+    assert!(!link_tool(&dolphin, Path::new("")).unwrap());
+    assert!(std::fs::symlink_metadata(&found).is_err());
 }

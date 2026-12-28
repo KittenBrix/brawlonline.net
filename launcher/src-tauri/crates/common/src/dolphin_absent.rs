@@ -29,3 +29,16 @@ pub fn dolphin_programs_absent() -> bool {
 pub fn set_dolphin_programs_absent() {
     PROGRAMS_ABSENT.store(true, Ordering::Relaxed);
 }
+
+static TOOL_THERE: AtomicBool = AtomicBool::new(false);
+
+/// Nothing can read files out of a disc image: DolphinTool can't be run. The Tauri Android app that has a Dolphin has
+/// this one program of it (gen/android, scripts/gradle-dolphin.sh).
+pub fn dolphin_tool_absent() -> bool {
+    dolphin_programs_absent() && !TOOL_THERE.load(Ordering::Relaxed)
+}
+
+/// To be called before any module is set up.
+pub fn set_dolphin_tool_there() {
+    TOOL_THERE.store(true, Ordering::Relaxed);
+}

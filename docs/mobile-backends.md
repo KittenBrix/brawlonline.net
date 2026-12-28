@@ -200,9 +200,11 @@ pruning run logs, and touch controls off in a playback.
 - **The app's own Dolphin (Android, optional).** Only in an APK built with it (`scripts/gradle-dolphin.sh`; "dolphin" in
   `tauri-android.yml`), as a second client beside EmissaryRecomp, which stays the one new players get. It has no library
   to load: its manifest's host is `android-dolphin`, `crates/engine_seam/src/dolphin.rs` turns the desktop's command line
-  into a start, and `DolphinEngineActivity` opens Dolphin's own screens in a process `:dolphin`. Not there: anything that
-  needs a Dolphin without a window or DolphinTool (live previews, videos, pictures of skins, a mod's disc checks;
-  `dolphin_programs_absent`). Without the option the app is as before, `PPO_ANDROID_DOLPHIN` unset.
+  into a start, and `DolphinEngineActivity` opens Dolphin's own screens in a process `:dolphin`. Its DolphinTool is
+  there too, as `libdolphintool.so`: a program, linked to where upstream looks for it (`link_tool`), which reads the
+  character icons and the rest of the launcher's look off the disc image. Not there: anything that needs a Dolphin
+  without a window (live previews, videos, pictures of skins; `dolphin_programs_absent`), nor the games that Other Games
+  lists by itself (`refresh_built_in`). Without the option the app is as before, `PPO_ANDROID_DOLPHIN` unset.
 - **SpawnHost (desktop).** On desktop upstream spawns programs itself and that stays. SpawnHost exists for tests with a fake program, and
   for a desktop Dragoon if the owner wants one (question 4).
 

@@ -32,11 +32,18 @@ pub fn without_dolphin(marker: &Path) {
 }
 
 /// This app has a Dolphin, as a client of its own: `dir` is where the launcher finds it (ppo_engine_seam::dolphin). To
-/// be called before the launcher starts.
+/// be called before the launcher starts. `tool`: its DolphinTool, the one program of it that can be run, which reads
+/// files out of a disc image.
 #[cfg(target_os = "android")]
-pub fn with_dolphin(dir: &Path, version: &ppo_engines::Version) -> std::io::Result<()> {
+pub fn with_dolphin(dir: &Path, version: &ppo_engines::Version, tool: &Path) -> std::io::Result<()> {
     let program = ppo_engine_seam::dolphin::stand_in(dir, version)?;
     ppo_common::constants::dolphin_absent::set_dolphin_programs_absent();
+    match ppo_engine_seam::dolphin::link_tool(dir, tool) {
+        Ok(true) => ppo_common::constants::dolphin_absent::set_dolphin_tool_there(),
+        // (No log yet.)
+        Ok(false) => eprintln!("[warn] This app has no DolphinTool at {}", tool.display()),
+        Err(err) => eprintln!("[error] The app's DolphinTool can't be used: {err}"),
+    }
     std::env::set_var("PPO_DOLPHIN_PATH", program);
     std::env::set_var("PPO_BUNDLED_DOLPHIN", dir);
     Ok(())

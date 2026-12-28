@@ -10,6 +10,7 @@
 
 use ppo_common::input_delay::{INPUT_DELAY_NORMAL, INPUT_DELAY_SMOOTH};
 use ppo_dolphin_base::config::ini_file::IniFile;
+use ppo_dolphin_base::dolphin_tool::dolphin_tool_next_to;
 use ppo_engines::{EngineManifest, Launch, Version, MANIFEST_FILE};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -49,6 +50,25 @@ pub fn stand_in(dir: &Path, version: &Version) -> io::Result<PathBuf> {
     // (The dispatcher keeps a start's files in the UserData beside it. Dolphin's own are in its User folder.)
     std::fs::write(dir.join("portable.txt"), "")?;
     Ok(program)
+}
+
+/// DolphinTool, where upstream's launcher looks for it: beside [`stand_in`]'s program. It is a link to `tool`, which
+/// Android unpacks from the APK into a folder that is another one after each install, and which is the only kind of
+/// folder an app can run a program from. false: this app has none.
+pub fn link_tool(dir: &Path, tool: &Path) -> io::Result<bool> {
+    let link = PathBuf::from(dolphin_tool_next_to(&dir.join(PROGRAM).to_string_lossy()));
+    match std::fs::remove_file(&link) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+        _ => {}
+    }
+    if !tool.is_file() {
+        return Ok(false);
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(tool, &link)?;
+    #[cfg(not(unix))]
+    std::fs::copy(tool, &link)?;
+    Ok(true)
 }
 
 /// Which of Dolphin's screens opens.

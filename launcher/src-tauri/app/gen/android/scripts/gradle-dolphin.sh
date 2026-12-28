@@ -10,8 +10,9 @@ version=$(python3 -c 'import json; print(json.load(open("../../../../../android.
 # - builtInKotlin, newDsl: the `tauri` crate's library is written for the Android plugin before 9.
 # - nonTransitiveRClass, enableJetifier: as in Dolphin's own gradle.properties. Jetifier can't read jackson's newest classes
 #   (the `tauri` crate's), which have nothing for it.
+# - dolphinTool: DolphinTool too, as libdolphintool.so, which the launcher reads the disc image with.
 # - no configuration cache: Dolphin's build file asks git for its version.
 exec ./gradlew --console=plain --no-configuration-cache "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
-  -Pdolphin -Pabi=arm64-v8a -Pabis=arm64-v8a "-PbrawlOnlineVersion=$version" \
+  -Pdolphin -Pabi=arm64-v8a -Pabis=arm64-v8a "-PbrawlOnlineVersion=$version" -PdolphinTool \
   -Pandroid.builtInKotlin=false -Pandroid.newDsl=false \
   -Pandroid.nonTransitiveRClass=false -Pandroid.enableJetifier=true -Pandroid.jetifier.ignorelist=jackson "$@"

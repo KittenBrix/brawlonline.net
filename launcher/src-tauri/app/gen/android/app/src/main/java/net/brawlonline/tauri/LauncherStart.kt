@@ -21,7 +21,10 @@ object LauncherStart {
     Os.setenv("LANG", "${languages.first()}.UTF-8", true)
     Os.setenv("LANGUAGE", languages.joinToString(":"), true)
     // The Dolphin in this APK is a client that the Rust side then has (app/src/mobile/android/emissary.rs).
-    if (BuildConfig.DOLPHIN) Os.setenv("PPO_ANDROID_DOLPHIN", BuildConfig.VERSION_NAME, true)
+    if (BuildConfig.DOLPHIN) {
+      Os.setenv("PPO_ANDROID_DOLPHIN", BuildConfig.VERSION_NAME, true)
+      Os.setenv("PPO_ANDROID_DOLPHIN_TOOL", "${context.applicationInfo.nativeLibraryDir}/libdolphintool.so", true)
+    }
     Bundled.unpack(context)
     if (BuildConfig.DEBUG) FakeEngine.unpack(context)
     EngineHost.prepare(context)

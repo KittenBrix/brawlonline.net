@@ -12,11 +12,13 @@ use ppo_engines::{parse_version, HostProbe, SystemInfo, SystemProbe, Version};
 use std::path::Path;
 use std::sync::Arc;
 
-/// Before the launcher starts. PPO_ANDROID_DOLPHIN: the version of the Dolphin in this APK (LauncherStart.kt).
+/// Before the launcher starts. PPO_ANDROID_DOLPHIN: the version of the Dolphin in this APK, PPO_ANDROID_DOLPHIN_TOOL: its
+/// DolphinTool (LauncherStart.kt).
 pub fn set_up_process() {
     let files = super::files();
     if let Some(version) = std::env::var("PPO_ANDROID_DOLPHIN").ok().and_then(|version| parse_version(&version).ok()) {
-        match engines::with_dolphin(&files.join("dolphin"), &version) {
+        let tool = std::env::var_os("PPO_ANDROID_DOLPHIN_TOOL").unwrap_or_default();
+        match engines::with_dolphin(&files.join("dolphin"), &version, Path::new(&tool)) {
             Ok(()) => return,
             // (No log yet.)
             Err(err) => eprintln!("[error] The app's Dolphin can't be used: {err}"),

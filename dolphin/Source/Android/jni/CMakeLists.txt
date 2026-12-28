@@ -63,6 +63,13 @@ PRIVATE
   "-Wl,--no-whole-archive"
 )
 
+# Brawl Online: DolphinTool for an app that embeds Dolphin (library.gradle.kts: dolphinTool). A program, but Android
+# packs and unpacks only files named lib<name>.so.
+if(ENABLE_CLI_TOOL)
+  set_target_properties(dolphin-tool PROPERTIES OUTPUT_NAME "libdolphintool.so")
+  target_link_libraries(dolphin-tool PRIVATE androidcommon android log)
+endif()
+
 target_include_directories(main
 PRIVATE
     ${CMAKE_SOURCE_DIR}/Externals/libadrenotools/include

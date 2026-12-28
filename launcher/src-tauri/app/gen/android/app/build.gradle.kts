@@ -53,6 +53,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
+    // DolphinTool is a program, which can only be run as a file: the native code is unpacked at the install.
+    if (dolphin != null) packaging.jniLibs.useLegacyPackaging = true
     buildFeatures {
         // The `generated` Kotlin reads it.
         buildConfig = true
