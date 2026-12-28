@@ -1,0 +1,190 @@
+# Promotes a Tauri Android prerelease (tauri-android-v<version>[-<n>], made by tauri-android.yml) to a normal release, which
+# is what the app's updater reads (it passes prereleases over: docs/mobile-backends.md 5.5). Plan task D3; the owner's
+# decision is that releases are promoted automatically. Modelled on ios-promote.yml and its IOS_AUTO_RELEASE switch.
+#
+# WHEN
+#   - By itself, every two hours, but only while the repository variable TAURI_ANDROID_AUTO_PROMOTE is "on" (unset or
+#     anything else: the schedule does nothing; this is the default). GitHub's schedules fire late or not at all on
+#     this repository, so a manual run is always available.
+#   - By hand: Actions > Tauri Android promote > Run workflow, with a tag (empty: the newest prerelease). A manual run
+#     works whatever the variable says, and skips the soak time (a person asked), but not the checks.
+#
+# WHAT IT PROMOTES
+#   The newest tauri-android-v* prerelease (by version, then build number -<n>; drafts are ignored), when
+#     1. it has been published for the soak time: variable TAURI_ANDROID_PROMOTE_SOAK_HOURS (default 3; "0" is none);
+#     2. its assets are exactly BrawlOnline-<tag>-arm64.apk and SHA256SUMS (nothing ending -Android-arm64.zip: the old
+#        app's pack reader would take it), downloaded again here, and `sha256sum -c` passes;
+#     3. apksigner (Android build-tools, on the ubuntu runner's SDK when it has one) verifies the APK's signature,
+#        aapt2 says package net.brawlonline.tauri with the versionCode its tag gives, not debuggable, and the signing
+#        certificate equals the variable TAURI_ANDROID_CERT_SHA256 when that is set. Without build-tools only the
+#        checksum is checked (a warning in the summary).
+#   Then it runs `gh release edit <tag> --prerelease=false`: that clears the flag and nothing else.
+#
+# WHAT IT NEVER DOES
+#   - Touch a release whose tag is not tauri-android-v<major.minor.patch>[-<n>]: android-v* and ios-v* releases (and the
+#     desktop's, and ios-source) are refused by the tag check, in every step. It does not start any other workflow.
+#   - Delete, upload or edit an asset, edit a release's notes or title, or delete a release or a tag.
+#   - Mark the release "latest" by default: /releases/latest belongs to the desktop client (ios-promote.yml keeps it so too),
+#     so the release is made with --latest=false. Only when the variable TAURI_ANDROID_MARK_LATEST is "on" AND the
+#     promoted version is the highest tauri-android release (drafts aside, prereleases counted) is it made latest.
+#
+# PERMISSIONS: the workflow reads contents; only the promote job has contents: write, and it runs after the checks pass.
+#
+# Variables used (names only): TAURI_ANDROID_AUTO_PROMOTE, TAURI_ANDROID_PROMOTE_SOAK_HOURS, TAURI_ANDROID_CERT_SHA256,
+# TAURI_ANDROID_MARK_LATEST. No secrets (the built-in GITHUB_TOKEN only).
+name: Tauri Android promote
+
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The prerelease to release (empty: the newest tauri-android-v* prerelease)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-android-promote
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    # The schedule needs the switch; a manual run does not.
+    if: github.event_name != 'schedule' || vars.TAURI_ANDROID_AUTO_PROMOTE == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      latest: ${{ steps.pick.outputs.latest }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WANT: ${{ inputs.tag }}
+      SOAK_HOURS: ${{ vars.TAURI_ANDROID_PROMOTE_SOAK_HOURS }}
+      MARK_LATEST: ${{ vars.TAURI_ANDROID_MARK_LATEST }}
+      CERT_PIN: ${{ vars.TAURI_ANDROID_CERT_SHA256 }}
+      APP_ID: net.brawlonline.tauri
+    steps:
+      - name: The prerelease, and whether it has soaked
+        id: pick
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 - "$RUNNER_TEMP/releases.json" <<'PY'
+          import json, os, re, sys, datetime
+          # --paginate prints one JSON array per page: read them all.
+          dec, text, i, rels = json.JSONDecoder(), open(sys.argv[1]).read(), 0, []
+          while i < len(text):
+              while i < len(text) and text[i].isspace(): i += 1
+              if i >= len(text): break
+              page, i = dec.raw_decode(text, i); rels += page
+          pat = re.compile(r'^tauri-android-v(\d+)\.(\d+)\.(\d+)(?:-(\d{1,2}))?$')
+          def key(tag):
+              m = pat.match(tag)
+              return (int(m[1]), int(m[2]), int(m[3]), int(m[4] or 0)) if m else None
+          mine = [r for r in rels if not r['draft'] and key(r['tag_name'])]
+          want = os.environ.get('WANT', '').strip()
+          out = open(os.environ['GITHUB_OUTPUT'], 'a'); summ = open(os.environ['GITHUB_STEP_SUMMARY'], 'a')
+          def stop(msg, err=False):
+              print(('::error::' if err else '::notice::') + msg); summ.write('- ' + msg + '\n'); out.write('tag=\n')
+              sys.exit(1 if err else 0)
+          if want:
+              if not pat.match(want): stop(f'{want} is not a tauri-android-v<version>[-<n>] tag: refused', True)
+              cand = [r for r in mine if r['tag_name'] == want]
+              if not cand: stop(f'no published release {want}', True)
+              rel = cand[0]
+              if not rel['prerelease']: stop(f'{want} is not a prerelease: nothing to do')
+          else:
+              pre = sorted([r for r in mine if r['prerelease']], key=lambda r: key(r['tag_name']))
+              if not pre: stop('no tauri-android-v* prerelease: nothing to do')
+              rel = pre[-1]
+          tag = rel['tag_name']
+          assert pat.match(tag) and tag.startswith('tauri-android-v')
+          # Soak: a scheduled run waits for it; a manual run does not.
+          soak = float(os.environ.get("SOAK_HOURS") or 3)
+          pub = datetime.datetime.fromisoformat(rel['published_at'].replace('Z', '+00:00'))
+          age = (datetime.datetime.now(datetime.timezone.utc) - pub).total_seconds() / 3600
+          if os.environ['GITHUB_EVENT_NAME'] == 'schedule' and age < soak:
+              stop(f'{tag} was published {age:.1f} h ago: waiting for the {soak:g} h soak')
+          # Is it the highest tauri-android release (prereleases counted)? Only then may it be "latest", and only on request.
+          highest = key(tag) >= max(key(r['tag_name']) for r in mine)
+          latest = 'true' if (os.environ.get('MARK_LATEST') == 'on' and highest) else 'false'
+          out.write(f'tag={tag}\nlatest={latest}\n')
+          summ.write(f'- {tag}: published {age:.1f} h ago; highest tauri-android release: {highest}; marked latest: {latest}\n')
+          print(f'{tag}: published {age:.1f} h ago, highest {highest}, latest {latest}')
+          PY
+
+      - name: Download the assets again
+        if: steps.pick.outputs.tag != ''
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ $TAG =~ ^tauri-android-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]{1,2})?$ ]]
+          mkdir -p "$RUNNER_TEMP/rel"; cd "$RUNNER_TEMP/rel"
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '[.assets[].name] | sort | join(" ")')
+          want="BrawlOnline-$TAG-arm64.apk SHA256SUMS"
+          [[ $names == "$want" ]] || { echo "::error::$TAG has the assets [$names], expected exactly [$want]"; exit 1; }
+          ! grep -q -- '-Android-arm64\.zip' <<<"$names" || { echo "::error::an asset ending -Android-arm64.zip: the old app would take it"; exit 1; }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir .
+          sha256sum -c SHA256SUMS
+          [[ $(wc -l < SHA256SUMS) == 1 ]] || { echo "::error::SHA256SUMS lists more than the APK"; exit 1; }
+          echo "- checksum of the APK matches SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Signature, package and version code
+        if: steps.pick.outputs.tag != ''
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/rel/BrawlOnline-$TAG-arm64.apk"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          bt=""
+          [[ -z $sdk ]] || bt=$(ls -d "$sdk"/build-tools/*/ 2>/dev/null | sort -V | tail -1 || true)
+          if [[ -z $bt || ! -x ${bt}apksigner ]]; then
+            echo "::warning::no Android build-tools on this runner: only the checksum was checked"
+            echo "- WARNING: no build-tools here, so the signature was not verified (checksum only)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          "${bt}apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true\|Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/certs.txt" ||
+            { echo "::error::the APK is not v2 or v3 signed"; exit 1; }
+          cert=$(sed -n 's/.*certificate SHA-256 digest: \([0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/certs.txt" | head -1)
+          if [[ -n $CERT_PIN ]]; then
+            [[ ${CERT_PIN,,} == "$cert" ]] || { echo "::error::signed with $cert, not the release certificate $CERT_PIN"; exit 1; }
+          else
+            echo "::notice::TAURI_ANDROID_CERT_SHA256 is not set: the certificate ($cert) was not compared"
+          fi
+          [[ $TAG =~ ^tauri-android-v([0-9]+)\.([0-9]+)\.([0-9]+)(-([0-9]{1,2}))?$ ]]
+          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] * 100 + 10#${BASH_REMATCH[5]:-0} ))
+          badging=$("${bt}aapt2" dump badging "$apk")
+          grep -q "^package: name='$APP_ID' versionCode='$code' " <<<"$badging" ||
+            { echo "::error::the APK is not $APP_ID with versionCode $code (its tag's)"; head -1 <<<"$badging"; exit 1; }
+          ! grep -q '^application-debuggable' <<<"$badging" || { echo "::error::the APK is debuggable"; exit 1; }
+          echo "- apksigner verified, certificate $cert, versionCode $code" >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    needs: verify
+    if: needs.verify.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write   # gh release edit (the prerelease flag, maybe "latest"): nothing else is written
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.verify.outputs.tag }}
+      LATEST: ${{ needs.verify.outputs.latest }}
+    steps:
+      - name: Release it
+        run: |
+          set -euo pipefail
+          # The last guard before anything is written: only a tauri-android-v tag, still a prerelease.
+          [[ $TAG =~ ^tauri-android-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]{1,2})?$ ]] || { echo "::error::$TAG is not a Tauri Android tag"; exit 1; }
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .prerelease) == true ]] ||
+            { echo "::notice::$TAG is no longer a prerelease: nothing to do"; exit 0; }
+          # Flags only: no assets, notes or title are touched. --latest=false keeps /releases/latest the desktop's.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest="$LATEST"
+          echo "- $TAG released (latest: $LATEST): the app's updater offers it from now on" >> "$GITHUB_STEP_SUMMARY"
