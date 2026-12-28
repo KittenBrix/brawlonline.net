@@ -12,8 +12,10 @@ import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
+import java.io.File
 import java.util.UUID
 import kotlin.concurrent.thread
+import org.json.JSONObject
 
 /**
  * The launcher's side of a game in its own process (EngineActivity.kt): one at a time. The Rust side starts and stops
@@ -22,6 +24,8 @@ import kotlin.concurrent.thread
  */
 object EngineHost {
   private const val TAG = "BrawlOnline"
+  /** The games' processes (the manifest's), one at a time. */
+  private val PROCESSES = listOf(":game", ":dolphin")
   private const val START_MS = 30_000L
   /** A game that is still there so long after it was asked to end is ended with its process. (Emissary saves first: 12 s at most.) */
   private const val STOP_MS = 15_000L
@@ -59,21 +63,37 @@ object EngineHost {
    * sdl: the library is an SDL program (SdlEngineActivity.kt), else one with ppo_engine.h's table.
    */
   @JvmStatic
-  fun start(sdl: Boolean, library: String, dataDir: String, runtimeDir: String, args: Array<String>, touch: Boolean): String? {
+  fun start(sdl: Boolean, library: String, dataDir: String, runtimeDir: String, args: Array<String>, touch: Boolean): String? =
+    start(
+      Intent(context, if (sdl) SdlEngineActivity::class.java else EngineActivity::class.java)
+        .putExtra(GameLink.LIBRARY, library)
+        .putExtra(GameLink.DATA_DIR, dataDir)
+        .putExtra(GameLink.RUNTIME_DIR, runtimeDir)
+        .putExtra(GameLink.ARGS, args)
+        .putExtra(GameLink.TOUCH, touch),
+    )
+
+  /** The same for the app's own Dolphin (DolphinEngineActivity.kt). start: a DolphinStart of the Rust side, as JSON. */
+  @JvmStatic
+  fun startDolphin(start: String): String? {
+    if (running()) return "The game could not start: a game is already running."
+    try {
+      DolphinEngineActivity.useFolder(context.filesDir, File(JSONObject(start).getString("user")))
+    } catch (e: Exception) {
+      Log.e(TAG, "EngineHost: Dolphin's folder", e)
+      return "Dolphin's folder could not be used."
+    }
+    return start(Intent(context, DolphinEngineActivity::class.java).putExtra(DolphinEngineActivity.START, start))
+  }
+
+  private fun start(intent: Intent): String? {
     val mine = Session(UUID.randomUUID().toString(), ours = true)
     synchronized(lock) {
       if (running()) return "The game could not start: a game is already running."
       session = mine
     }
-    val intent = Intent(context, if (sdl) SdlEngineActivity::class.java else EngineActivity::class.java)
-      // (Its own task, and never an old activity in it: that would come with the last game's extras.)
-      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-      .putExtra(GameLink.SESSION, mine.id)
-      .putExtra(GameLink.LIBRARY, library)
-      .putExtra(GameLink.DATA_DIR, dataDir)
-      .putExtra(GameLink.RUNTIME_DIR, runtimeDir)
-      .putExtra(GameLink.ARGS, args)
-      .putExtra(GameLink.TOUCH, touch)
+    // (Its own task, and never an old activity in it: that would come with the last game's extras.)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra(GameLink.SESSION, mine.id)
     try {
       context.startActivity(intent)
     } catch (e: RuntimeException) {
@@ -133,9 +153,9 @@ object EngineHost {
   fun probeDisc(library: String, image: String): Int = EngineProbe.ask(context, library, image)
 
   private fun strayProcess(): Boolean {
-    val name = "${context.packageName}:game"
+    val names = PROCESSES.map { context.packageName + it }
     val processes = context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()
-    return processes.any { it.processName == name && it.pid != endedPid }
+    return processes.any { it.processName in names && it.pid != endedPid }
   }
 
   private fun askToStop(game: IGame) {
@@ -205,10 +225,10 @@ object EngineHost {
 
   /** Of a game whose process was killed, the system keeps the screen, to start it again from the list of apps. */
   private fun removeTask() {
-    val names = listOf(EngineActivity::class.java.name, SdlEngineActivity::class.java.name)
+    val names = listOf(EngineActivity::class.java, SdlEngineActivity::class.java, DolphinEngineActivity::class.java).map { it.name }
     try {
       context.getSystemService(ActivityManager::class.java).appTasks
-        .filter { it.taskInfo.baseIntent.component?.className in names }
+        .filter { it.taskInfo?.baseIntent?.component?.className in names }
         .forEach { it.finishAndRemoveTask() }
     } catch (e: RuntimeException) {
       Log.i(TAG, "EngineHost: the game's task is gone already ($e)")
@@ -223,7 +243,7 @@ object EngineHost {
     val manager = context.getSystemService(ActivityManager::class.java)
     repeat(20) {
       val record = manager.getHistoricalProcessExitReasons(null, mine.pid, 1).firstOrNull()
-      if (record != null && record.processName.endsWith(":game")) {
+      if (record != null && PROCESSES.any(record.processName::endsWith)) {
         Log.i(TAG, "EngineHost: $record")
         return when (record.reason) {
           ApplicationExitInfo.REASON_EXIT_SELF -> record.status

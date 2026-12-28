@@ -5,7 +5,8 @@ conflict with the next desktop release: on 2026-12-19 the robot stopped on `play
 and `game_settings.tsx`. This folder holds the phone's part of those pages instead, and the phone apps' bundles put
 it in (`.erb/configs/phone_layout.ts`). The desktop build never sees it.
 
-`shared/` is for both phone apps. The files beside this one are the Android app's alone.
+`shared/` is for both phone apps. The files beside this one are the Android app's alone, and `tauri/` is what the Tauri
+Android app has beyond `shared/` (iOS has the same bundle, and keeps upstream's pages there).
 
 | App | Its page's config | Built by |
 | --- | --- | --- |
@@ -25,17 +26,23 @@ what iOS itself does differently.
    here beats the page's own rule with the same selector, just as it did when it was written at the end of the page's
    `.module.css`. Rules for "a phone held upright" use `usePhoneLayout`'s width, `(max-width: 759px)`. These files are
    only in the phone bundles, so that is the same condition. The phone layout's own classes are `phone-*`.
-3. **Wrappers.** `SHARED_SWAPS` and `ANDROID_SWAPS` in `phone_layout.ts` make every import of an upstream module
+3. **Wrappers.** `SHARED_SWAPS`, `ANDROID_SWAPS` and `TAURI_SWAPS` in `phone_layout.ts` make every import of an upstream module
    resolve to our file instead. The wrapper's own import of the module is the only one left alone, so it can render
    upstream's as it is and add to it, or export another part in its place (`export *`, then its own on top):
    - `shared/sidebar.tsx`, `shared/players_rail.tsx`: the phone's columns, from upstream's parts;
    - `shared/settings_page.tsx`: the tabs, upright; `shared/settings_parts.tsx`: rows a phone hasn't, or has more of;
-   - `shared/dolphin_words.ts`: the words for a failed set-up in the Tauri apps, which have no Dolphin;
+   - `shared/dolphin_words.ts`: the words for a failed set-up in the Tauri apps without a Dolphin (`shared/no_dolphin.ts`);
    - `shared/mods_view.tsx`, `shared/games_rail.tsx`: Add game, and the games list over the page. `shared/mods_popup.tsx`
      shows that list on the other pages: the Games page itself, unseen, whose `GamesRail` goes in the popup;
    - `shared/controller_layout.ts`: only for `app.tsx` (a swap's `within`);
    - `play_page.tsx`, `leaderboard_page.tsx`, `skins_page.tsx`, `skins_parts.tsx` (Android). The Skins page's backend
-     is `src-tauri/android`: the desktop's own crates as a library in the APK.
+     is `src-tauri/android`: the desktop's own crates as a library in the APK;
+   - `tauri/play_page.tsx` (Tauri Android with a Dolphin): the controller menu;
+   - `tauri/leaderboard_page.tsx`, `tauri/skins_page.tsx`, `tauri/skins_parts.tsx` (Tauri Android): the compact rows, and
+     the Skins page. `tauri/pick_for_input.ts` answers the page's file inputs with the app's own file dialog: a file
+     that the web view picks has no path;
+   - `tauri/use_emissary.ts` (Tauri Android): Emissary's popup and its Add-ons card download from the app's own client
+     store. Upstream's downloader is off there, so its Download button ended in "Could not reach GitHub".
 4. **`PageSlot`** (`page_slot.tsx`): renders an Android-only part as the last child of the page's element with a
    given stable class (the controller menu in `play_page__head`).
 5. **Fork files next to upstream's** where a part has to live inside an upstream component: upstream's file gets

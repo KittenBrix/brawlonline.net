@@ -2,6 +2,7 @@
 //! (`ppo_dolphin::in_app`), and the versions' store behind the folder upstream takes for its own
 //! install ([`Engines`]). Fork-only; the design is docs/mobile-backends.md, sections 3.2 and 3.3.
 
+pub mod dolphin;
 pub mod download;
 mod engines;
 pub mod pack;

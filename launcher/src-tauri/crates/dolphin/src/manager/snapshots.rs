@@ -421,7 +421,7 @@ impl DolphinManager {
         // set ran two 2-minute makers of Project+). Not trouble: the disc is in the fingerprint, so setting one looks
         // again. EmissaryRecomp's checks its own game files against the disc (prepare_for_snapshot_maker).
         // (The mobile apps run no Dolphin.)
-        let dolphin = !ppo_common::constants::dolphin_absent::dolphin_absent() && matches!(self.get_iso_path().await, Ok(Some(iso)) if !iso.is_empty());
+        let dolphin = !ppo_common::constants::dolphin_absent::dolphin_programs_absent() && matches!(self.get_iso_path().await, Ok(Some(iso)) if !iso.is_empty());
         if !dolphin && !recomp {
             self.state().snapshot_setup_trouble = trouble;
             return Ok(Vec::new());

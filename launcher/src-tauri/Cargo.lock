@@ -4061,6 +4061,7 @@ dependencies = [
  "memchr",
  "ppo-common",
  "ppo-dolphin",
+ "ppo-dolphin-base",
  "ppo-dolphin-install",
  "ppo-emissary",
  "ppo-engines",

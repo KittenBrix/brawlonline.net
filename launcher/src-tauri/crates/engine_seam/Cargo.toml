@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 ppo-dolphin = { path = "../dolphin" }
 ppo-engines = { path = "../engines" }
+# dolphin.rs: Dolphin.ini's reader, and the input delay's values.
+ppo-dolphin-base = { path = "../dolphin_base" }
+ppo-common = { path = "../common" }
 # pack.rs: the zip's reader, and the marks a client's features are found by.
 ppo-dolphin-install = { path = "../dolphin_install" }
 ppo-emissary = { path = "../emissary" }
@@ -22,8 +25,6 @@ serde_json.workspace = true
 sha2 = "0.11"
 
 [dev-dependencies]
-# tests/contract.rs: what upstream makes of the store's marker.
-ppo-common = { path = "../common" }
 futures.workspace = true
 serde_json.workspace = true
 crc32fast = "1"
