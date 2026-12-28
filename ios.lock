@@ -3,5 +3,10 @@
     "repo": "KittenBrix/EmissaryRecomp",
     "commit": "1dc15803bb40385502dd99182ce059f2d7fc3926"
   },
+  "dragoon": {
+    "repo": "KittenBrix/Emissary-Dragoon",
+    "commit": "6c3f27ebebd56d35fda0e986dc8e6d4734783fd6",
+    "tested": ""
+  },
   "follows": "android-v0.2.64-3"
 }

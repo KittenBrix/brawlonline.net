@@ -32,6 +32,7 @@
 #
 # Variables used (names only): TAURI_ANDROID_AUTO_PROMOTE, TAURI_ANDROID_PROMOTE_SOAK_HOURS, TAURI_ANDROID_CERT_SHA256,
 # TAURI_ANDROID_MARK_LATEST. No secrets (the built-in GITHUB_TOKEN only).
+# The job `dragoon` is a separate, optional track with its own switch (TAURI_DRAGOON_AUTO_PROMOTE) and secret.
 name: Tauri Android promote
 
 on:
@@ -188,3 +189,56 @@ jobs:
           # Flags only: no assets, notes or title are touched. --latest=false keeps /releases/latest the desktop's.
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest="$LATEST"
           echo "- $TAG released (latest: $LATEST): the app's updater offers it from now on" >> "$GITHUB_STEP_SUMMARY"
+
+  # Dragoon's own track, apart from the app's: its newest prerelease becomes a release after the same soak time (docs/maintaining-the-mobile-apps.md, "Dragoon's own track"). Off
+  # unless the variable TAURI_DRAGOON_AUTO_PROMOTE is "on"; nothing above depends on it or changes with it.
+  dragoon:
+    if: vars.EMISSARY_GAME_REPO != '' && vars.TAURI_DRAGOON_AUTO_PROMOTE == 'on' && !inputs.tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write   # "needs a person"
+    env:
+      DRAGOON_REPO: KittenBrix/Emissary-Dragoon
+      # Fine-grained, for that repository alone: Actions, read and write. It starts the workflow there, which publishes
+      # with its own repository's token.
+      TOKEN: ${{ secrets.DRAGOON_RELEASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Release Dragoon's newest prerelease once it has soaked
+        id: dragoon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOAK_HOURS: ${{ vars.TAURI_ANDROID_PROMOTE_SOAK_HOURS }}
+        run: |
+          [[ -n $TOKEN ]] || { echo "::warning::TAURI_DRAGOON_AUTO_PROMOTE is on, but there is no secret DRAGOON_RELEASE_TOKEN: nothing done"; exit 0; }
+          cd "$RUNNER_TEMP"
+          gh api "repos/$DRAGOON_REPO/releases?per_page=100" > releases.json
+          branch=$(gh api "repos/$DRAGOON_REPO" --jq .default_branch)
+          GH_TOKEN=$TOKEN gh run list --repo "$DRAGOON_REPO" --workflow dragoon-android-promote.yml --limit 50 \
+            --json status,conclusion,headSha,displayTitle,url > runs.json
+          python3 "$GITHUB_WORKSPACE/.github/scripts/dragoon_track.py" promote --releases releases.json --runs runs.json \
+            --soak "${SOAK_HOURS:-3}" > plan
+          cat plan
+          echo "- Dragoon: $(sed -n 's/^why=//p' plan)" >> "$GITHUB_STEP_SUMMARY"
+          if grep -qx 'go=true' plan; then
+            GH_TOKEN=$TOKEN gh workflow run dragoon-android-promote.yml --repo "$DRAGOON_REPO" --ref "$branch" -f tag="$(sed -n 's/^tag=//p' plan)"
+            echo "- started $DRAGOON_REPO's dragoon-android-promote.yml" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cat plan >> "$GITHUB_OUTPUT"
+      # Said once: the issue stays open until a person closes it.
+      - name: Needs a person
+        if: always() && (failure() || steps.dragoon.outputs.stop == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHY: ${{ steps.dragoon.outputs.why }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Dragoon Android needs a person"
+          [[ $(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues) == true ]] || { echo "::warning::$title: ${WHY:-see this run}"; exit 0; }
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq length)
+          [[ $open != 0 ]] ||
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "${WHY:-The robot itself failed.} ($RUN)"

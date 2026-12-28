@@ -13,6 +13,7 @@
 #     or build the engine at all (a few minutes in all). "rebuild_engine" builds it anyway.
 #   - the engine's build folder, when the pin changes: only what changed is translated and compiled again.
 #   - the Rust build (Swatinem/rust-cache) and the plugin's toolchain.
+#   - Dragoon's engine, when it goes in, keyed by its commit (not encrypted: it has none of the game's code).
 # A run sees caches of its own branch and the default branch: publish from Actions > iOS > Run workflow on main
 # (where its pushes saved them), rather than with a pushed tag, which starts without them.
 #
@@ -22,6 +23,10 @@
 # "on", else after a person tries it. By hand: Run workflow with a build number and "Publish", or a pushed tag
 # ios-v<appVersion>[-<n>].
 # Never on pull_request or pull_request_target: it decrypts the game's code.
+#
+# Dragoon (docs/maintaining-the-mobile-apps.md, "Dragoon on iOS") is linked in too only while ios.lock's dragoon.tested is
+# its dragoon.commit: the commit that was played on a device (tools/ios/dragoon_lock.py). Without that this build has no
+# trace of it. "dragoon_test" puts it into an unpublished .ipa for that test.
 #
 # Needs android.yml's variable EMISSARY_GAME_REPO and secrets EMISSARY_GAME_KEY and EMISSARY_GAME_DEPLOY_KEY (else
 # every job is skipped). No signing secrets: SideStore signs. Optional: secret RANK_BADGES_TOKEN, as android.yml;
@@ -58,6 +63,10 @@ on:
         description: 'Build EmissaryRecomp again even when the cache has this pin''s engine'
         type: boolean
         default: false
+      dragoon_test:
+        description: 'Put Dragoon in though ios.lock doesn''t have it as tested, to test it on a device (can''t be published)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,11 +91,26 @@ jobs:
       emissary_repo: ${{ steps.version.outputs.emissary_repo }}
       emissary_commit: ${{ steps.version.outputs.emissary_commit }}
       published: ${{ steps.version.outputs.published }}
+      dragoon: ${{ steps.dragoon.outputs.dragoon }}
+      dragoon_repo: ${{ steps.dragoon.outputs.dragoon_repo }}
+      dragoon_commit: ${{ steps.dragoon.outputs.dragoon_commit }}
       sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Whether Dragoon goes in
+        id: dragoon
+        env:
+          TEST_BUILD: ${{ inputs.dragoon_test && '--test-build' || '' }}
+          PUBLISH: ${{ github.ref_type == 'tag' || inputs.publish }}
+        run: |
+          python3 tools/ios/dragoon_lock.py ios.lock $TEST_BUILD | tee "$RUNNER_TEMP/dragoon"
+          if [[ $PUBLISH == true ]] && grep -qx 'dragoon=true' "$RUNNER_TEMP/dragoon" && ! grep -qx 'dragoon_tested=true' "$RUNNER_TEMP/dragoon"; then
+            echo "::error::ios.lock doesn't have this Dragoon as tested on a device: it can't be published"; exit 1
+          fi
+          cat "$RUNNER_TEMP/dragoon" >> "$GITHUB_OUTPUT"
+          echo "- Dragoon: $(tr '\n' ' ' < "$RUNNER_TEMP/dragoon")" >> "$GITHUB_STEP_SUMMARY"
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -211,6 +235,8 @@ jobs:
       TAG: ${{ needs.check.outputs.tag }}
       APP_VERSION: ${{ needs.check.outputs.app_version }}
       EMISSARY_OUT: ${{ github.workspace }}/client/launcher/src-tauri/app/gen/apple/Externals/emissary
+      DRAGOON_OUT: ${{ github.workspace }}/client/launcher/src-tauri/app/gen/apple/Externals/dragoon
+      DRAGOON: ${{ needs.check.outputs.dragoon }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -346,6 +372,45 @@ jobs:
         with:
           workspaces: client/launcher/src-tauri -> target
           key: ios
+
+      # Dragoon's engine (skipped, all of it, unless the check job says it goes in).
+      - name: Restore Dragoon
+        id: dragoon-cache
+        if: needs.check.outputs.dragoon == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: client/launcher/src-tauri/app/gen/apple/Externals/dragoon
+          key: dragoon-ios-${{ needs.check.outputs.dragoon_commit }}-${{ steps.image.outputs.id }}
+      - uses: actions/checkout@v4
+        if: needs.check.outputs.dragoon == 'true' && steps.dragoon-cache.outputs.cache-hit != 'true'
+        with:
+          repository: ${{ needs.check.outputs.dragoon_repo }}
+          ref: ${{ needs.check.outputs.dragoon_commit }}
+          path: emissary-dragoon
+          persist-credentials: false
+      - name: Dragoon
+        if: needs.check.outputs.dragoon == 'true' && steps.dragoon-cache.outputs.cache-hit != 'true'
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          command -v cmake >/dev/null || brew install cmake
+          # The Dragoon repository at the commit that one pins.
+          repo=$(jq -er .repo emissary-dragoon/dragoon.lock) commit=$(jq -er .commit emissary-dragoon/dragoon.lock)
+          git init -q dragoon
+          git -C dragoon fetch -q --depth 1 "https://github.com/$repo.git" "$commit"
+          git -C dragoon checkout -q FETCH_HEAD
+          DRAGOON_DIR="$PWD/dragoon" BUILD="$RUNNER_TEMP/dragoon" VERSION="$(tr -d '\r\n ' < emissary-dragoon/VERSION)" \
+            emissary-dragoon/tools/ios/build-dragoon-engine.sh
+          mkdir -p "$(dirname "$DRAGOON_OUT")"
+          rsync -a --delete "$RUNNER_TEMP/dragoon/engine/" "$DRAGOON_OUT/"
+          ls -l "$DRAGOON_OUT"
+          rm -rf "$RUNNER_TEMP/dragoon"
+      - name: Upload Dragoon
+        if: needs.check.outputs.dragoon == 'true' && steps.dragoon-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: client/launcher/src-tauri/app/gen/apple/Externals/dragoon
+          key: dragoon-ios-${{ needs.check.outputs.dragoon_commit }}-${{ steps.image.outputs.id }}
       - uses: actions/download-artifact@v4
         with:
           name: page-ios
@@ -361,13 +426,15 @@ jobs:
         env:
           VERSION_CODE: ${{ needs.check.outputs.version_code }}
         run: |
+          dragoon=''
+          [[ $DRAGOON != true ]] || dragoon=PPO_IOS_DRAGOON=YES
           set +e
           xcodebuild -project brawl-online-launcher.xcodeproj -scheme brawl-online-launcher_iOS \
             -configuration release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
             ENABLE_USER_SCRIPT_SANDBOXING=NO MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$VERSION_CODE" \
-            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+            $dragoon build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
           status=$?
           set -e
           grep -E '\*\* BUILD' "$RUNNER_TEMP/xcodebuild.log" || true
@@ -384,6 +451,9 @@ jobs:
         run: |
           app="$RUNNER_TEMP/dd/Build/Products/release-iphoneos/Brawl Online.app"
           test -f "$app/dsp_coef.bin" -a -f "$app/bundled/plugins/PPOnline.rel" -a -f "$app/dist/renderer/index.html"
+          # Dragoon's files are there exactly when it is in.
+          [[ $([[ -d $app/bundled/engines/dragoon ]] && echo true || echo false) == "${DRAGOON:-false}" ]] ||
+            { echo "::error::Dragoon should be in the app: ${DRAGOON:-false}, but its files say otherwise"; exit 1; }
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$app/Info.plist"
           mkdir -p "$RUNNER_TEMP/ipa/Payload" out
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
@@ -429,6 +499,7 @@ jobs:
         env:
           PRERELEASE: ${{ inputs.prerelease && '--prerelease' || '' }}
           SHA: ${{ needs.check.outputs.sha }}
+          DRAGOON: ${{ needs.check.outputs.dragoon }}
         run: |
           sha256sum *.ipa > SHA256SUMS
           source_url="https://github.com/$GITHUB_REPOSITORY/releases/download/ios-source/sidestore.json"
@@ -438,6 +509,7 @@ jobs:
           Install with SideStore: add the source $source_url (or open the .ipa in SideStore), which signs it with
           your own Apple ID and offers the next releases as updates.
           EOF
+          [ "$DRAGOON" != true ] || printf '\nDragoon can be chosen too, under Settings > Game client (offline play).\n' >> notes.md
           # A robot build's ios.lock names the Android release it follows (ios-auto-release.yml).
           follows=$(jq -r '.follows // ""' ../ios.lock)
           [ -z "$follows" ] || printf '\nFollows %s.\n' "$follows" >> notes.md
