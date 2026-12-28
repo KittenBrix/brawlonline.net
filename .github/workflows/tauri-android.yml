@@ -335,7 +335,7 @@ jobs:
           fi
           apk="$out/BrawlOnline-$TAG-arm64.apk"
           # --min-sdk-version is the APK's own; v1 signing is not needed from minSdk 30.
-          "$BUILD_TOOLS/apksigner" sign "${sign[@]}" --out "$apk" "$aligned"
+          "$BUILD_TOOLS/apksigner" sign --v4-signing-enabled false "${sign[@]}" --out "$apk" "$aligned"
           rm -f "$ks"
           echo "APK=$apk" >> "$GITHUB_ENV"
           echo "OUT=$out" >> "$GITHUB_ENV"
