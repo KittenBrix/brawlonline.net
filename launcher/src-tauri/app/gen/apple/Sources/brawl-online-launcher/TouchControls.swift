@@ -88,6 +88,10 @@ private final class TouchControlsOverlayWindow: UIWindow {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// Never the key window, which a touch would make it: UIKit shows the keyboard for the key window only, so the
+    /// chat box in the game's window got none, and a control pressed while typing hid it.
+    override var canBecomeKey: Bool { false }
+
     /// Only claims a touch that lands on a control; everywhere else, nil here makes UIKit fall through to the
     /// window below (the engine's own), exactly as if this overlay weren't there.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
