@@ -4,7 +4,8 @@ import type { EngineClient, EngineOffer, EnginesState, EngineVersion } from "eng
 import type React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { compareVersions, GameClientView } from "./game_client_view";
+import { compareVersions } from "./compare_versions";
+import { GameClientView } from "./game_client_view";
 
 afterEach(cleanup);
 

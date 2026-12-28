@@ -40,7 +40,9 @@ what iOS itself does differently.
    - `tauri/play_page.tsx` (Tauri Android with a Dolphin): the controller menu;
    - `tauri/leaderboard_page.tsx`, `tauri/skins_page.tsx`, `tauri/skins_parts.tsx` (Tauri Android): the compact rows, and
      the Skins page. `tauri/pick_for_input.ts` answers the page's file inputs with the app's own file dialog: a file
-     that the web view picks has no path.
+     that the web view picks has no path;
+   - `tauri/use_emissary.ts` (Tauri Android): Emissary's popup and its Add-ons card download from the app's own client
+     store. Upstream's downloader is off there, so its Download button ended in "Could not reach GitHub".
 4. **`PageSlot`** (`page_slot.tsx`): renders an Android-only part as the last child of the page's element with a
    given stable class (the controller menu in `play_page__head`).
 5. **Fork files next to upstream's** where a part has to live inside an upstream component: upstream's file gets

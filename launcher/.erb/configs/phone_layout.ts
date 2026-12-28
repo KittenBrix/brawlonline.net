@@ -68,6 +68,7 @@ export const ANDROID_SWAPS: PhoneSwap[] = [
  * the same bundle, each is upstream's own.
  */
 export const TAURI_SWAPS: PhoneSwap[] = [
+  { file: /\/renderer\/lib\/emissary\/use_emissary\.ts$/, by: phone("tauri/use_emissary.ts") },
   { file: /\/renderer\/pages\/play\/play_page\.tsx$/, by: phone("tauri/play_page.tsx") },
   { file: /\/renderer\/pages\/leaderboard\/leaderboard_page\.tsx$/, by: phone("tauri/leaderboard_page.tsx") },
   { file: /\/renderer\/pages\/skins\/skins_page\.tsx$/, by: phone("tauri/skins_page.tsx") },
