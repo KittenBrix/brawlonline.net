@@ -264,14 +264,25 @@
   background-color: rgb(0 0 0 / 45%);
 }
 
+/* Fixed to the screen, so the body's room at its edges (the Tauri apps' safe area: mobile/viewport.js) is not around it:
+   padded by it, or its chat's Message box sat under Android's navigation bar and its tabs under the status bar. Its own
+   background fills the bars. (The older Android app has no --ppo-safe-*: 0.) */
 .phone-rail-panel {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   z-index: 1160;
-  width: min(320px, 88vw);
+  box-sizing: border-box;
+  width: calc(min(320px, 88vw) + var(--ppo-safe-right, 0px));
+  padding: var(--ppo-safe-top, 0) var(--ppo-safe-right, 0) var(--ppo-safe-bottom, 0) 0;
   box-shadow: -12px 0 28px rgb(0 0 0 / 50%);
+}
+
+/* The invites' pop-ups (social.module.css), fixed above the window's bottom right: above the navigation bar too. */
+.social__invites {
+  right: calc(12px + var(--ppo-safe-right, 0px));
+  bottom: calc(44px + var(--ppo-safe-bottom, 0px));
 }
 
 /* A phone's games list over the page shown (mods_popup.tsx). */

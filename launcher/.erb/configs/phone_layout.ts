@@ -168,7 +168,13 @@ export function withPhoneLayout(
   app: "android" | "ios",
   entry: string[],
 ): webpack.Configuration {
-  configuration.entry = [...entry, phone("shared/back.ts"), phone("shared/shared.css"), phone("phone.css")];
+  configuration.entry = [
+    ...entry,
+    phone("shared/back.ts"),
+    ...(app === "android" ? [] : [phone("tauri/page_marks.ts")]),
+    phone("shared/shared.css"),
+    phone("phone.css"),
+  ];
   configuration.plugins = [
     ...(configuration.plugins ?? []),
     new PhoneSwaps([...SHARED_SWAPS, ...(app === "android" ? ANDROID_SWAPS : TAURI_SWAPS)]),

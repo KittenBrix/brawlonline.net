@@ -3,9 +3,13 @@ package net.brawlonline.tauri
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.system.Os
 import android.util.Log
 import android.view.InputDevice
@@ -34,6 +38,8 @@ class SdlEngineActivity : SDLActivity() {
   private val wanted = CountDownLatch(1)
   private var loadError: String? = null
   private var wifi: WifiManager.WifiLock? = null
+  /** The network the game started on, which its process stays on (heldNetwork). */
+  private var held: ConnectivityManager.NetworkCallback? = null
 
   private fun extra(name: String) = intent.getStringExtra(name).orEmpty()
 
@@ -51,6 +57,7 @@ class SdlEngineActivity : SDLActivity() {
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { gameMenu() }
       }
     }
+    heldNetwork()
     link.connect()
   }
 
@@ -140,11 +147,13 @@ class SdlEngineActivity : SDLActivity() {
     val lock = wifi ?: (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
       .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "BrawlOnline:game").also { it.setReferenceCounted(false); wifi = it }
     lock.acquire()
+    steadyCpu(true)
   }
 
   override fun onPause() {
     link.visible = false
     wifi?.release()
+    steadyCpu(false)
     super.onPause()
   }
 
@@ -158,6 +167,7 @@ class SdlEngineActivity : SDLActivity() {
 
   /** The player removed the game from the list of apps, or the system took its screen away. */
   override fun onDestroy() {
+    held?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
     super.onDestroy() // Asks the client to end, and waits a second for it.
     link.leave(null)
   }
@@ -176,6 +186,43 @@ class SdlEngineActivity : SDLActivity() {
     window.attributes = window.attributes.apply { preferredDisplayModeId = even.modeId }
     val surface = mSurface?.holder?.surface?.takeIf { it.isValid } ?: return
     surface.setFrameRate(even.refreshRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+  }
+
+  /**
+   * Sustained performance mode where the phone has it: a steady CPU speed instead of bursts and throttling as the phone
+   * warms up. As the older app's GamePerformance.java (EmissaryRecomp), which this app's game screen did not have yet.
+   */
+  private fun steadyCpu(on: Boolean) {
+    try {
+      if (getSystemService(PowerManager::class.java)?.isSustainedPerformanceModeSupported == true) window.setSustainedPerformanceMode(on)
+    } catch (e: RuntimeException) {
+      Log.w("BrawlOnline", "SdlEngineActivity: sustained performance: $e")
+    }
+  }
+
+  /**
+   * The game's process stays on the network it started on (only this process: the launcher's is not bound). A match's
+   * peers know the phone by that network's address, so Android moving the game to another default network (Samsung's
+   * "Switch to mobile data" on weak Wi-Fi, Wi-Fi coming into range on mobile data) ends the match. When that network is
+   * lost for good, the binding goes and the game follows Android's default again. As the older app's NetworkWatch.java,
+   * without its log.
+   */
+  private fun heldNetwork() {
+    val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+    val start = connectivity.activeNetwork ?: return
+    if (!connectivity.bindProcessToNetwork(start)) return
+    val callback = object : ConnectivityManager.NetworkCallback() {
+      override fun onLost(network: Network) {
+        if (network == start) connectivity.bindProcessToNetwork(null)
+      }
+    }
+    try {
+      // (Every network, not the default's callback: that one says lost when the default only moves to another.)
+      connectivity.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+      held = callback
+    } catch (e: RuntimeException) {
+      connectivity.bindProcessToNetwork(null)
+    }
   }
 
   @Suppress("DEPRECATION") // As in EngineActivity.kt.

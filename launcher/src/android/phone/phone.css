@@ -221,3 +221,17 @@
     font-size: 13px;
   }
 }
+
+/* ---- The Tauri Android app held sideways (html[data-tauri-android]: tauri/page_marks.ts) ---- */
+
+/* Every page scrolls as a whole, as the older app's do (renderer/styles/styles.scss, html[data-android]): the window is
+   short, and a page that keeps to its height squeezed what comes last. Play's Public rooms were a sliver at the bottom
+   with no way to scroll to them. That rule is for windows under 640 px tall; the Tauri app's page (720 CSS px over the
+   safe area, a phone's 12.5 % bigger: mobile/viewport.rs) is about 680 px tall at 100 % zoom, so it never applied. Each
+   page is at least 640 px tall and the window (main) scrolls it; its lists keep their own scrolling inside it. */
+@media (orientation: landscape) {
+  html[data-tauri-android] main > * {
+    min-height: 640px;
+    overflow: visible !important;
+  }
+}
