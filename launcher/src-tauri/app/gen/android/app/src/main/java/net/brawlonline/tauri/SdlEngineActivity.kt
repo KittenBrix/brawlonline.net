@@ -3,9 +3,6 @@ package net.brawlonline.tauri
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ActivityInfo
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +19,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.RelativeLayout
 import android.window.OnBackInvokedDispatcher
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -38,8 +36,7 @@ class SdlEngineActivity : SDLActivity() {
   private val wanted = CountDownLatch(1)
   private var loadError: String? = null
   private var wifi: WifiManager.WifiLock? = null
-  /** The network the game started on, which its process stays on (heldNetwork). */
-  private var held: ConnectivityManager.NetworkCallback? = null
+  private val network by lazy { GameNetwork(this) }
 
   private fun extra(name: String) = intent.getStringExtra(name).orEmpty()
 
@@ -48,6 +45,12 @@ class SdlEngineActivity : SDLActivity() {
     // Where the client's files are. It reads these as it starts, then launch.env in the data folder.
     Os.setenv("WIICOMPILED_RUNTIME_DIR", extra(GameLink.RUNTIME_DIR), true)
     Os.setenv("WIICOMPILED_DATA_DIR", extra(GameLink.DATA_DIR), true)
+    val data = File(extra(GameLink.DATA_DIR))
+    FirstStart.prepare(this, File(data, "Config.toml"))
+    GameLog.prepare(data)
+    // On mobile data a frame more of input delay where the game chooses it (core GameplaySession.cpp MobileDataFrames), not in
+    // a replay or a spectated game.
+    if (intent.getBooleanExtra(GameLink.TOUCH, true) && Phone.onMobileData(this)) Os.setenv("BRAWL_ONLINE_MOBILE_DATA", "1", true)
     super.onCreate(savedInstanceState) // Loads the library.
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     hideBars()
@@ -57,7 +60,7 @@ class SdlEngineActivity : SDLActivity() {
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { gameMenu() }
       }
     }
-    heldNetwork()
+    network.hold()
     link.connect()
   }
 
@@ -148,12 +151,14 @@ class SdlEngineActivity : SDLActivity() {
       .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "BrawlOnline:game").also { it.setReferenceCounted(false); wifi = it }
     lock.acquire()
     steadyCpu(true)
+    GameLog.start(this)
   }
 
   override fun onPause() {
     link.visible = false
     wifi?.release()
     steadyCpu(false)
+    GameLog.stop()
     super.onPause()
   }
 
@@ -167,7 +172,7 @@ class SdlEngineActivity : SDLActivity() {
 
   /** The player removed the game from the list of apps, or the system took its screen away. */
   override fun onDestroy() {
-    held?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+    network.release()
     super.onDestroy() // Asks the client to end, and waits a second for it.
     link.leave(null)
   }
@@ -197,31 +202,6 @@ class SdlEngineActivity : SDLActivity() {
       if (getSystemService(PowerManager::class.java)?.isSustainedPerformanceModeSupported == true) window.setSustainedPerformanceMode(on)
     } catch (e: RuntimeException) {
       Log.w("BrawlOnline", "SdlEngineActivity: sustained performance: $e")
-    }
-  }
-
-  /**
-   * The game's process stays on the network it started on (only this process: the launcher's is not bound). A match's
-   * peers know the phone by that network's address, so Android moving the game to another default network (Samsung's
-   * "Switch to mobile data" on weak Wi-Fi, Wi-Fi coming into range on mobile data) ends the match. When that network is
-   * lost for good, the binding goes and the game follows Android's default again. As the older app's NetworkWatch.java,
-   * without its log.
-   */
-  private fun heldNetwork() {
-    val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
-    val start = connectivity.activeNetwork ?: return
-    if (!connectivity.bindProcessToNetwork(start)) return
-    val callback = object : ConnectivityManager.NetworkCallback() {
-      override fun onLost(network: Network) {
-        if (network == start) connectivity.bindProcessToNetwork(null)
-      }
-    }
-    try {
-      // (Every network, not the default's callback: that one says lost when the default only moves to another.)
-      connectivity.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
-      held = callback
-    } catch (e: RuntimeException) {
-      connectivity.bindProcessToNetwork(null)
     }
   }
 
