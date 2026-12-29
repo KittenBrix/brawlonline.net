@@ -4,7 +4,7 @@
 
 use super::java::{text, with_app_update};
 use super::message_box::{show, tell};
-use super::releases::{newest, wrong_file, wrong_package, Package, Release};
+use super::releases::{newest, newest_on_page, of_tag, wrong_file, wrong_package, Package, Release};
 use crate::host::message_box::MessageBox;
 use jni::objects::JValue;
 use jni::strings::JNIStr;
@@ -24,6 +24,9 @@ const LOG: Scope = Scope::new("android/update");
 /// (All of the repository's: the current app's and iOS's releases are among them.)
 const RELEASES: &str = "https://api.github.com/repos/KittenBrix/brawlonline.net/releases?per_page=100";
 const DOWNLOADS: &str = "https://github.com/";
+/// The same releases as a page, which has no such limit (newest_on_page).
+const PAGE: &str = "https://github.com/KittenBrix/brawlonline.net/releases?q=tauri-android&expanded=true";
+const FILES: &str = "https://github.com/KittenBrix/brawlonline.net/releases/download/";
 /// GitHub answers 60 an hour to an address, which phones on mobile data share.
 const CHECK_EVERY: Duration = Duration::from_secs(15 * 60);
 const MOST_TEXT: usize = 16 << 20;
@@ -99,11 +102,31 @@ fn check_now() -> Result<bool, String> {
 /// The newest release that is newer than this app, and this app.
 fn find(list: &str, downloads: &str) -> Result<Option<(Release, Package)>, String> {
     let installed = ask(jni_str!("installed")).and_then(|text| Package::parse(&text)).ok_or("this app's own version can't be read")?;
-    let found = newest(&text_of(list)?, installed.code, ARCH, downloads)?;
+    let found = match text_of(list) {
+        Ok(list) => newest(&list, installed.code, ARCH, downloads)?,
+        Err(why) if limited(&why) => {
+            LOG.warn(format!("{why}: the releases' page is read"));
+            newest_on_page(&text_of(PAGE)?, installed.code).map(|tag| on_page(&tag)).transpose()?
+        }
+        Err(why) => return Err(why),
+    };
     if found.is_none() {
         LOG.warn(format!("no release is newer than {}", installed.code));
     }
     Ok(found.map(|release| (release, installed)))
+}
+
+/// GitHub's API takes no more questions from this address for now ([`get`]'s words).
+fn limited(why: &str) -> bool {
+    why.ends_with("HTTP 403") || why.ends_with("HTTP 429")
+}
+
+/// The release that the page has. Its APK's size is the download's own word: the answer's head, without its body.
+fn on_page(tag: &str) -> Result<Release, String> {
+    let release = of_tag(tag, ARCH, FILES, 0).ok_or("the page's release has another tag")?;
+    let answer = tauri::async_runtime::block_on(get(&release.apk_url))?;
+    let apk_size = answer.header("content-length").and_then(|size| size.parse().ok()).ok_or("the release's APK has no size")?;
+    Ok(Release { apk_size, ..release })
 }
 
 /// Asks the player about the release, and installs it when they want it.

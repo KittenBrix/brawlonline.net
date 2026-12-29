@@ -10,7 +10,7 @@ use crate::pack::{self, MOST_BYTES};
 use crate::releases::{self, Releases};
 use crate::settings::{Download, FetchError, Offer, PackFolder, Packs, Phase};
 use ppo_engines::Version;
-use ppo_http::undici::{Fetch, HeadersInit, RequestInit, Response};
+use ppo_http::undici::{Fetch, HeadersInit, Redirect, RequestInit, Response};
 use ppo_http::Trust;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -21,6 +21,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+/// GitHub's API answers an address no more for a while.
+const LIMITED: &str = "GitHub takes no more questions from this connection for now. Try again in an hour.";
 const MOST_TEXT: usize = 16 << 20;
 /// How often a download that gets nothing looks whether it was stopped.
 const LOOK: Duration = Duration::from_millis(200);
@@ -30,6 +32,8 @@ pub struct ReleasePacksOptions {
     pub releases: String,
     /// How the address of every file must start.
     pub downloads: String,
+    /// The page that leads to the newest release (no prerelease is), which has no limit: for when the list can't be asked for.
+    pub latest: String,
     /// For the downloads, on the store's disk. It is this one's alone, and emptied at the start.
     pub folder: PathBuf,
     /// Android's name of this device's processor.
@@ -67,17 +71,44 @@ impl ReleasePacks {
     }
 
     async fn get(&self, url: &str) -> Result<Response, String> {
-        let headers = HeadersInit::List(vec![("user-agent".into(), "BrawlOnline-Android".into())]);
-        let answer = Fetch::new(self.options.trust.clone()).fetch(url, RequestInit { headers, ..Default::default() }).await;
-        let answer = answer.map_err(|err| {
-            let cause = err.cause.as_ref().map_or_else(|| err.to_string(), |cause| cause.to_string());
-            format!("GitHub can't be reached ({cause}). Check your connection.")
-        })?;
+        let answer = self.ask(url, Redirect::Follow).await?;
         match answer.status {
             _ if answer.ok() => Ok(answer),
-            403 | 429 => Err("GitHub takes no more questions from this connection for now. Try again in an hour.".into()),
+            403 | 429 => Err(LIMITED.into()),
             status => Err(format!("GitHub answered with an error ({status}).")),
         }
+    }
+
+    async fn ask(&self, url: &str, redirect: Redirect) -> Result<Response, String> {
+        let headers = HeadersInit::List(vec![("user-agent".into(), "BrawlOnline-Android".into())]);
+        let answer = Fetch::new(self.options.trust.clone()).fetch(url, RequestInit { headers, redirect, ..Default::default() }).await;
+        answer.map_err(|err| {
+            let cause = err.cause.as_ref().map_or_else(|| err.to_string(), |cause| cause.to_string());
+            format!("GitHub can't be reached ({cause}). Check your connection.")
+        })
+    }
+
+    /// The releases there are, as GitHub lists them, and true; when its API takes no more questions, the newest one by its
+    /// page, and false.
+    async fn list(&self) -> Result<(String, bool), String> {
+        match self.text(&self.options.releases).await {
+            Err(why) if why == LIMITED => self.newest().await.map(|one| (one, false)).ok_or(why),
+            list => Ok((list?, true)),
+        }
+    }
+
+    async fn newest(&self) -> Option<String> {
+        let answer = self.ask(&self.options.latest, Redirect::Manual).await.ok()?;
+        let tag = answer.header("location")?.rsplit_once("/releases/tag/")?.1.to_owned();
+        let folder = format!("{}{tag}/", self.options.downloads);
+        let sums = self.text(&format!("{folder}SHA256SUMS")).await.ok()?;
+        let mut sizes = Vec::new();
+        for name in releases::listed_packs(&sums, &self.options.abi) {
+            // (Only the answer's head: its body is dropped.)
+            let size = self.get(&format!("{folder}{name}")).await.ok()?.header("content-length")?.parse().ok()?;
+            sizes.push((name, size));
+        }
+        (!sizes.is_empty()).then(|| releases::list_of_one(&tag, &sums, &folder, &sizes))
     }
 
     async fn text(&self, url: &str) -> Result<String, String> {
@@ -177,16 +208,27 @@ impl Packs for ReleasePacks {
             return Ok(());
         }
         let asked = wait(async {
-            let found = releases::read(&self.text(&self.options.releases).await?, &self.options.abi, &self.options.downloads)?;
+            let (list, all) = self.list().await?;
+            let found = releases::read(&list, &self.options.abi, &self.options.downloads)?;
             let said = match &found.newest_manifest {
                 Some(url) => self.text(url).await.ok().and_then(|json| releases::manifest_core(&json)),
                 None => None,
             };
-            Ok((said.or_else(|| found.newest_core.clone()), found))
+            Ok((said.or_else(|| found.newest_core.clone()), found, all))
         });
         match asked {
-            Ok((online_core, releases)) => {
-                *lock(&self.known) = Known { releases, online_core, asked: Some(Instant::now()) };
+            Ok((online_core, mut releases, all)) => {
+                let mut known = lock(&self.known);
+                if !all {
+                    // (What was known besides can still be had.)
+                    for other in std::mem::take(&mut known.releases.packs) {
+                        if !releases.packs.iter().any(|pack| pack.file == other.file) {
+                            releases.packs.push(other);
+                        }
+                    }
+                    releases.packs.sort_by(|a, b| b.offer.version.cmp(&a.offer.version));
+                }
+                *known = Known { releases, online_core, asked: Some(Instant::now()) };
                 Ok(())
             }
             Err(FetchError::Failed(why)) => Err(why),

@@ -67,6 +67,28 @@ pub fn newest(list: &str, installed: i64, arch: &str, downloads: &str) -> Result
     Ok(releases.iter().filter_map(|release| usable(release, arch, downloads)).filter(|release| release.code > installed).max_by_key(|release| release.code))
 }
 
+/// The same from github.com's own page of the releases, for when its API answers no more: the tag of the newest one that
+/// is newer than `installed` and not marked as a prerelease or a draft. The page's layout is GitHub's to change: a
+/// release whose part of it can't be told is passed over.
+pub fn newest_on_page(page: &str, installed: i64) -> Option<String> {
+    let parts = page.split("<section id=\"release-").skip(1);
+    let tags = parts.filter_map(|part| {
+        let (tag, rest) = part.split_once('"')?;
+        // (Without the release's own link, or with a mark, it is not one to offer.)
+        let marked = ["Label--warning", ">Pre-release<", ">Draft<"].iter().any(|mark| rest.contains(mark));
+        let linked = rest.contains(&format!("/releases/tag/{tag}\""));
+        Some((version_code(tag)?, tag)).filter(|(code, _)| linked && !marked && *code > installed)
+    });
+    tags.max_by_key(|(code, _)| *code).map(|(_, tag)| tag.to_owned())
+}
+
+/// The release `tag`, whose files are under `folder` (".../releases/download/").
+pub fn of_tag(tag: &str, arch: &str, folder: &str, apk_size: u64) -> Option<Release> {
+    let apk = format!("BrawlOnline-{tag}-{arch}.apk");
+    let url = |file: &str| format!("{folder}{tag}/{file}");
+    Some(Release { tag: tag.to_owned(), code: version_code(tag)?, apk_url: url(&apk), apk_size, sums_url: url(SUMS), apk })
+}
+
 fn usable(release: &Value, arch: &str, downloads: &str) -> Option<Release> {
     // (Without the two marks it is not what GitHub sends.)
     if release["draft"].as_bool()? || release["prerelease"].as_bool()? {

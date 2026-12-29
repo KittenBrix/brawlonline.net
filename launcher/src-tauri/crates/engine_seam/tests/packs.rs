@@ -64,6 +64,9 @@ struct Answer {
     announced: usize,
     /// After the bytes nothing more comes, and the connection stays.
     hangs: bool,
+    /// The first line's, and the header lines besides the length.
+    status: &'static str,
+    headers: String,
 }
 
 /// A server of files by their path.
@@ -96,7 +99,7 @@ impl Site {
                         let _ = socket.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
                         return;
                     };
-                    let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", answer.announced);
+                    let head = format!("HTTP/1.1 {}\r\ncontent-length: {}\r\n{}connection: close\r\n\r\n", answer.status, answer.announced, answer.headers);
                     let _ = socket.write_all(head.as_bytes()).and_then(|()| socket.write_all(&answer.bytes)).and_then(|()| socket.flush());
                     if answer.hangs {
                         std::thread::sleep(Duration::from_secs(20));
@@ -109,7 +112,7 @@ impl Site {
 
     fn put(&self, path: &str, bytes: impl Into<Vec<u8>>) {
         let bytes = bytes.into();
-        self.files.lock().unwrap().insert(path.into(), Answer { announced: bytes.len(), bytes, hangs: false });
+        self.files.lock().unwrap().insert(path.into(), Answer { announced: bytes.len(), bytes, hangs: false, status: "200 OK", headers: String::new() });
     }
 
     fn change(&self, path: &str, change: impl FnOnce(&mut Answer)) {
@@ -124,6 +127,7 @@ impl Site {
     fn release(&self, tag: &str, published: &str, files: &[(&str, Vec<u8>)]) -> Value {
         let sums: String = files.iter().map(|(name, bytes)| format!("{}  {name}\n", sha256(bytes))).collect();
         let core = tag.rsplit_once("-v").unwrap().1;
+        let sums = format!("{sums}{}  app.apk\n", sha256(b"apk"));
         let mut all = files.to_vec();
         all.push(("SHA256SUMS", sums.into_bytes()));
         all.push(("manifest-android.json", format!("\u{feff}{{ \"brawlOnline\": \"{core}\" }}").into_bytes()));
@@ -142,6 +146,7 @@ impl Site {
         ReleasePacks::new(ReleasePacksOptions {
             releases: format!("{}releases", self.url),
             downloads: self.url.clone(),
+            latest: format!("{}latest", self.url),
             folder: dir.join("engines/.download"),
             abi: ABI.into(),
             trust: Default::default(),
@@ -397,6 +402,39 @@ fn a_look_that_fails_keeps_what_was_known() {
     assert_eq!(outcome.state.offers.len(), 1);
     site.files.lock().unwrap().remove("releases");
     assert!(refused(&settings::refresh(&engines, &packs)).contains("404"));
+}
+
+#[test]
+fn the_newest_release_is_found_by_its_page_when_githubs_api_answers_no_more() {
+    let (_dir, engines, site, packs) = with_one();
+    let limited = |site: &Site| {
+        site.put("releases", r#"{"message":"API rate limit exceeded"}"#);
+        site.change("releases", |answer| answer.status = "403 Forbidden");
+    };
+    let leads_to = |tag: &str| {
+        site.put("latest", "");
+        site.change("latest", |answer| {
+            answer.status = "302 Found";
+            answer.headers = format!("location: https://github.com/a/b/releases/tag/{tag}\r\n");
+        });
+    };
+    limited(&site);
+    // Without the page, and when it leads to another app's release, the player is told of the limit.
+    assert!(refused(&settings::refresh(&engines, &packs)).contains("Try again in an hour"));
+    site.release("ios-v0.2.80", "", &[("BrawlOnline.ipa", vec![1])]);
+    leads_to("ios-v0.2.80");
+    assert!(refused(&settings::refresh(&engines, &packs)).contains("Try again in an hour"));
+
+    site.release("android-v0.2.79", "", &[("EmissaryRecomp-v0.7.42-Android-arm64.zip", emissary_pack("0.7.42", "0.2.79"))]);
+    leads_to("android-v0.2.79");
+    let looked = settings::refresh(&engines, &packs);
+    assert!(looked.ok, "{looked:?}");
+    // The one that was known before is still offered.
+    assert_eq!(looked.state.offers.iter().map(|o| o.version.as_str()).collect::<Vec<_>>(), ["0.7.42", "0.7.41"]);
+    assert_eq!(packs.online_core(), Some(Version::new(0, 2, 79)));
+    // It is checked against its release's SHA256SUMS as any other.
+    let done = settings::install(&engines, &packs, &pick("emissary", "0.7.42"));
+    assert_eq!((done.ok, selected(&done).as_deref()), (true, Some("emissary 0.7.42")), "{done:?}");
 }
 
 /// The user's folder.
