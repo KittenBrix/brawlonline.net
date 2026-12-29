@@ -27,6 +27,8 @@ pub fn register(registry: &mut ppo_ipc::Registry, _events: ppo_ipc::Events) {
     crate::mobile::register_app_update(registry);
     #[cfg(target_os = "android")]
     crate::mobile::register_old_app_import(registry);
+    #[cfg(target_os = "android")]
+    crate::mobile::register_phone(registry);
     registry.handle("setControllerMode", |_mode: serde_json::Value| async move {
         Ok(serde_json::json!({ "gameOpen": false, "adapter": "none", "controllers": 0, "buttons": 0 }))
     });

@@ -107,6 +107,19 @@ export const ipc_checkAppUpdate = makeEndpoint.main(
   <EmptyPayload>_,
   <{ found: boolean; message: string | null }>_,
 );
+/** Android: a phone notification, unless the app is on the screen (src-tauri/app/src/mobile/android/phone.rs). */
+export type PhoneAlert = { channel: "chat" | "invites" | "match"; title: string; body: string; tag: string };
+export const ipc_phoneNotify = makeEndpoint.main("engines:notify", <PhoneAlert>_, <EmptyPayload>_);
+/** Android 13 and later asks the player whether the app may notify, once. */
+export const ipc_phoneNotifyPermission = makeEndpoint.main(
+  "engines:notifyPermission",
+  <EmptyPayload>_,
+  <EmptyPayload>_,
+);
+/** Whether the app stays online in the background, and notifies. */
+export const ipc_phoneKeepOnline = makeEndpoint.main("engines:keepOnline", <{ on: boolean }>_, <EmptyPayload>_);
+/** On Wi-Fi that isn't paid for by the megabyte. */
+export const ipc_phoneOnWifi = makeEndpoint.main("engines:onWifi", <EmptyPayload>_, <{ wifi: boolean }>_);
 /** Asks for a pack of the player's own with the system's picker, a zip or its unpacked folder, and installs it. */
 export const ipc_enginesSideload = makeEndpoint.main("engines:sideload", <{ folder: boolean }>_, <EnginesOutcome>_);
 

@@ -69,6 +69,7 @@ export const ANDROID_SWAPS: PhoneSwap[] = [
  */
 export const TAURI_SWAPS: PhoneSwap[] = [
   { file: /\/renderer\/lib\/emissary\/use_emissary\.ts$/, by: phone("tauri/use_emissary.ts") },
+  { file: /\/renderer\/lib\/social\/android_alerts\.ts$/, by: phone("tauri/android_alerts.ts") },
   { file: /\/renderer\/pages\/play\/play_page\.tsx$/, by: phone("tauri/play_page.tsx") },
   { file: /\/renderer\/pages\/leaderboard\/leaderboard_page\.tsx$/, by: phone("tauri/leaderboard_page.tsx") },
   { file: /\/renderer\/pages\/skins\/skins_page\.tsx$/, by: phone("tauri/skins_page.tsx") },
