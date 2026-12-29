@@ -96,6 +96,7 @@
 #include "Core/Rollback/FrameProfile.h"
 #include "BrawlOnline/Rollback/GameplayRollback.h"
 #include "BrawlOnline/Rollback/GameplaySession.h"
+#include "BrawlOnline/Rollback/PeerData.h"
 #include "Core/Rollback/InputSuggest.h"
 #include "Core/Rollback/MachineSDCard.h"
 #include "Core/Rollback/PresentStats.h"
@@ -226,6 +227,21 @@ const std::vector<Rollback::MemoryRegion> BRAWL_DISC_REVISION = {
 // The chunks the game has read that a machine image lists for the joiner to fetch first.
 constexpr size_t MAX_SD_HOT_CHUNKS = 32768;
 constexpr size_t MAX_CONTROL_SIZE = 4096;
+
+// Check what other players send before reading it, a number like 1e999 makes picojson crash the
+// whole game. Gives back nothing if its bad
+std::optional<picojson::object> ParseMessage(const u8* data, size_t size)
+{
+  const std::string text(reinterpret_cast<const char*>(data), size);
+  picojson::value v;
+  if (size > MAX_CONTROL_SIZE || !Gprb::PeerData::JsonSafeToParse(text) ||
+      !picojson::parse(v, text).empty() || !v.is<picojson::object>())
+  {
+    return std::nullopt;
+  }
+  return v.get<picojson::object>();
+}
+
 // GekkoNet's largest packet is a disconnect claim: a dropped player's whole input queue (128
 // inputs of INPUT_SIZE, 6 KiB; ENet fragments it).
 constexpr size_t MAX_GEKKO_PACKET = 16384;
@@ -1931,13 +1947,10 @@ void KeepLink(PeerLink& p, ENetPeer* peer, const picojson::object& msg, bool six
 
 void HandleControl(ENetPeer* peer, const u8* data, size_t size)
 {
-  if (size > MAX_CONTROL_SIZE)
+  const auto parsed = ParseMessage(data, size);
+  if (!parsed)
     return;
-  picojson::value v;
-  const std::string err = picojson::parse(v, std::string(reinterpret_cast<const char*>(data), size));
-  if (!err.empty() || !v.is<picojson::object>())
-    return;
-  const auto& msg = v.get<picojson::object>();
+  const auto& msg = *parsed;
   const auto type_it = msg.find("type");
   if (type_it == msg.end() || !type_it->second.is<std::string>())
     return;
@@ -2717,14 +2730,10 @@ void SendProbe(ENetPeer* peer)
 
 void OnProbeAnswer(ENetPeer* peer, const u8* data, size_t size)
 {
-  picojson::value v;
-  if (size > MAX_CONTROL_SIZE ||
-      !picojson::parse(v, std::string(reinterpret_cast<const char*>(data), size)).empty() ||
-      !v.is<picojson::object>())
-  {
+  const auto parsed = ParseMessage(data, size);
+  if (!parsed)
     return;
-  }
-  const auto& o = v.get<picojson::object>();
+  const auto& o = *parsed;
   const auto t = o.find("type");
   if (t == o.end() || !t->second.is<std::string>() ||
       t->second.get<std::string>() != "mods-endpoint-resp")
@@ -3961,12 +3970,9 @@ void NetThread()
             // An incoming connection learns its slot from the hello.
             if (ev.peer->data == nullptr)
             {
-              picojson::value v;
-              const std::string text(reinterpret_cast<const char*>(ev.packet->data),
-                                     std::min<size_t>(ev.packet->dataLength, MAX_CONTROL_SIZE));
-              if (picojson::parse(v, text).empty() && v.is<picojson::object>())
+              if (const auto parsed = ParseMessage(ev.packet->data, ev.packet->dataLength))
               {
-                const auto& o = v.get<picojson::object>();
+                const auto& o = *parsed;
                 const auto it = o.find("slot");
                 if (it != o.end() && it->second.is<double>())
                 {
