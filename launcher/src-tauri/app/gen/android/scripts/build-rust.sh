@@ -16,6 +16,10 @@ package=net.brawlonline.tauri
 export TAURI_ANDROID_PROJECT_PATH="$project" TAURI_ANDROID_PACKAGE_UNESCAPED=$package
 export WRY_ANDROID_PACKAGE=$package WRY_ANDROID_LIBRARY=brawl_online_launcher_lib
 export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$project/app/src/main/java/${package//.//}/generated"
+# A page whose process Android ended is made again (PageRecovery.kt): wry's own client would let the app end with it.
+export WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION='
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = PageRecovery.gone(view, detail)
+'
 mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
 flag=; [ "$profile" = release ] || flag=--debug
 for abi in "$@"; do
