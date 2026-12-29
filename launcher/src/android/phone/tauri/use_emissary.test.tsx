@@ -81,7 +81,10 @@ const engines = {
   install: vi.fn(),
   select: vi.fn(),
   cancel: vi.fn(),
+  onWifi: vi.fn(),
 };
+const gameOpenNow = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/dolphin/use_dolphin_store", async (original) => ({ ...(await original<object>()), gameOpenNow }));
 
 const pass = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -101,6 +104,9 @@ beforeEach(() => {
   engines.refresh.mockResolvedValue(answer(OFFERED));
   engines.progress.mockResolvedValue(null);
   engines.cancel.mockResolvedValue(undefined);
+  engines.onWifi.mockResolvedValue(false);
+  gameOpenNow.mockReturnValue(false);
+  localStorage.clear();
 });
 afterEach(() => {
   cleanup();
@@ -225,6 +231,70 @@ it("shows an update of the version in use, not of one the player keeps", async (
   engines.refresh.mockResolvedValue(answer(newer({ pinned: true })));
   await act(() => refreshEmissary(true));
   expect(useEmissary.getState().state).toBe(READY);
+});
+
+const UPDATE = store({ versions: [installed("0.7.40")], offers: [offer("0.7.41")] });
+
+/** The version in use has an update, on Wi-Fi. */
+const updateOnWifi = () => {
+  emissary.getState.mockResolvedValue(READY);
+  engines.refresh.mockResolvedValue(answer(UPDATE));
+  engines.list.mockResolvedValue(UPDATE);
+  engines.onWifi.mockResolvedValue(true);
+};
+
+it("updates by itself on Wi-Fi, and the version in use can be played meanwhile", async () => {
+  updateOnWifi();
+  let done: (outcome: EnginesOutcome) => void = () => undefined;
+  engines.install.mockReturnValue(new Promise<EnginesOutcome>((resolve) => (done = resolve)));
+  const { useEmissary } = await popup();
+  expect(engines.install).toHaveBeenCalledWith({ backend: "emissary", version: "0.7.41", replace: false });
+  expect(useEmissary.getState().state?.status).toBe("ready");
+  const updated = store({ versions: [installed("0.7.41"), installed("0.7.40", { selected: false })] });
+  engines.list.mockResolvedValue(updated);
+  done(answer(updated));
+  await pass();
+  expect(useEmissary.getState().state?.status).toBe("ready");
+  expect(engines.install).toHaveBeenCalledTimes(1);
+});
+
+it("doesn't update by itself what the player keeps, under a game, or to one that can't play online", async () => {
+  updateOnWifi();
+  const { refreshEmissary } = await popup();
+  engines.install.mockClear();
+  const none = async (state: EnginesState) => {
+    engines.refresh.mockResolvedValue(answer(state));
+    await act(() => refreshEmissary(true));
+    await pass();
+    expect(engines.install).not.toHaveBeenCalled();
+  };
+  await none({ ...UPDATE, versions: [installed("0.7.40", { pinned: true })] });
+  await none({ ...UPDATE, versions: [installed("0.7.40", { sideloaded: true })] });
+  await none({ ...UPDATE, offers: [offer("0.7.41", { offlineOnly: true })] });
+  await none({ ...UPDATE, gameRunning: true });
+  gameOpenNow.mockReturnValue(true);
+  await none(UPDATE);
+});
+
+it("stops for a game, and puts a version in use that came just before one", async () => {
+  updateOnWifi();
+  let done: (outcome: EnginesOutcome) => void = () => undefined;
+  engines.install.mockReturnValue(new Promise<EnginesOutcome>((resolve) => (done = resolve)));
+  const { refreshEmissary } = await popup();
+  gameOpenNow.mockReturnValue(true);
+  await pass(1000);
+  expect(engines.cancel).toHaveBeenCalled();
+  const beside = store({ versions: [installed("0.7.41", { selected: false }), installed("0.7.40")] });
+  engines.list.mockResolvedValue(beside);
+  engines.refresh.mockResolvedValue(answer(beside));
+  done(answer(beside, { ok: false, message: "A game is running. Close it first." }));
+  await pass();
+  gameOpenNow.mockReturnValue(false);
+  engines.select.mockResolvedValue(answer(store({ versions: [installed("0.7.41")] })));
+  await act(() => refreshEmissary(true));
+  await pass();
+  expect(engines.select).toHaveBeenCalledWith({ backend: "emissary", version: "0.7.41" });
+  expect(localStorage.getItem("emissaryUpdateWaiting")).toBeNull();
 });
 
 it("leaves the disc's files, and iOS, to upstream", async () => {

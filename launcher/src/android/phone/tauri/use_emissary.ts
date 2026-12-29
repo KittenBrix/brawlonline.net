@@ -6,6 +6,7 @@ import type { EmissaryState } from "@dolphin/emissary/types";
 import log from "electron-log";
 import type { EngineDownload, EngineOffer, EnginesState } from "engines/ipc";
 
+import { gameOpenNow } from "@/lib/dolphin/use_dolphin_store";
 import * as upstream from "@/lib/emissary/use_emissary";
 
 import { compareVersions } from "../shared/compare_versions";
@@ -34,6 +35,8 @@ let lookupError: string | null = null;
 /** A download of this page is under way. */
 let busy = false;
 let watching = false;
+/** An update comes by itself (updateByItself): nothing of it is shown, and the version in use can be played. */
+let quiet = false;
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -93,7 +96,7 @@ const withStore = (state: EmissaryState | null): EmissaryState | null => {
       error: error ?? lookupError,
     };
   }
-  const offer = state.status === "ready" ? updateOffer(store) : null;
+  const offer = state.status === "ready" && !quiet ? updateOffer(store) : null;
   if (!offer) {
     return error ? { ...state, error } : state;
   }
@@ -153,6 +156,59 @@ const lookUp = async () => {
   lookupError = looked.ok ? null : looked.message;
 };
 
+/** A version that came by itself and could not be put in use, as a game had begun. */
+const WAITING_KEY = "emissaryUpdateWaiting";
+
+/** On Wi-Fi, an update of the version in use is downloaded and put in use without a question, unless a game is open. */
+const updateByItself = async () => {
+  const { engines } = window.launcher;
+  const idle = () => !busy && !watching && store?.gameRunning === false && !gameOpenNow();
+  if (!idle()) {
+    return;
+  }
+  const waiting = localStorage.getItem(WAITING_KEY);
+  const used = store?.versions.find((version) => version.backend === CLIENT && version.selected);
+  const here =
+    used && !used.pinned && waiting !== null && compareVersions(waiting, used.version) > 0
+      ? store?.versions.find((version) => version.backend === CLIENT && version.version === waiting && version.usable)
+      : undefined;
+  const offer = updateOffer(store);
+  if (!here && (!offer || offer.offlineOnly || !(await engines.onWifi()) || !idle())) {
+    return;
+  }
+  busy = true;
+  quiet = true;
+  show();
+  // A game needs the connection for itself.
+  const look = window.setInterval(() => {
+    if (gameOpenNow()) {
+      void engines.cancel().catch(log.warn);
+    }
+  }, 1000);
+  try {
+    const version = here?.version ?? offer!.version;
+    const outcome = here
+      ? await engines.select({ backend: CLIENT, version })
+      : await engines.install({ backend: CLIENT, version, replace: false });
+    store = outcome.state;
+    if (outcome.state.versions.some((v) => v.backend === CLIENT && v.version === version && !v.selected)) {
+      localStorage.setItem(WAITING_KEY, version);
+    } else {
+      localStorage.removeItem(WAITING_KEY);
+    }
+    if (outcome.message) {
+      log.warn(`Emissary ${version} did not come by itself: ${outcome.message}`);
+    }
+  } catch (err) {
+    log.warn(err);
+  } finally {
+    window.clearInterval(look);
+    busy = false;
+    quiet = false;
+  }
+  await refreshEmissary(false);
+};
+
 /** Reads the state again; `refresh` looks for the versions to download too. */
 export async function refreshEmissary(refresh = true): Promise<void> {
   await upstream.refreshEmissary(refresh);
@@ -170,6 +226,8 @@ export async function refreshEmissary(refresh = true): Promise<void> {
     // One that Settings > Game client started.
     if (!busy && !watching && (await engines.progress())?.backend === CLIENT) {
       void watch((now) => now?.backend !== CLIENT).then(() => refreshEmissary(false));
+    } else if (refresh) {
+      void updateByItself().catch(log.warn);
     }
   } catch (err) {
     log.warn(err);
