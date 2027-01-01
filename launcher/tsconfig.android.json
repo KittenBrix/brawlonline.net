@@ -3,6 +3,12 @@
   "extends": "./tsconfig.typecheck.json",
   "compilerOptions": {
     "paths": {
+      "@profiles/*": [
+        "profiles/*"
+      ],
+      "@wii_card/*": [
+        "wii_card/*"
+      ],
       "@stages/*": [
         "stages/*"
       ],

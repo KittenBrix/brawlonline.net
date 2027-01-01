@@ -1,0 +1,353 @@
+diff --git b/launcher/src/android/phone/skins_page.test.tsx a/launcher/src/android/phone/skins_page.test.tsx
+new file mode 100644
+index 000000000..d012c4279
+--- /dev/null
++++ a/launcher/src/android/phone/skins_page.test.tsx
+@@ -0,0 +1,43 @@
++// @vitest-environment jsdom
++// skins_page.test.tsx - a file input of the Skins page asks the app's picker (README.md beside this file).
++import { afterEach, expect, it, vi } from "vitest";
++
++import { pickForInput } from "./skins_page";
++import { pickFiles } from "./skins_parts";
++
++vi.mock("./skins_parts", () => ({ pickFiles: vi.fn() }));
++vi.mock("@/pages/skins/skins_page", () => ({ SkinsPage: () => null }));
++vi.mock("@/pages/music/player", () => ({ stopPlayer: vi.fn() }));
++
++afterEach(() => {
++  document.removeEventListener("click", pickForInput, true);
++  document.body.innerHTML = "";
++});
++
++function click(html: string) {
++  document.addEventListener("click", pickForInput, true);
++  document.body.innerHTML = html;
++  const element = document.body.firstElementChild as HTMLInputElement;
++  const changed = vi.fn(() => Array.from(element.files ?? [], (f) => f.name));
++  document.body.addEventListener("change", changed, { once: true });
++  const native = element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
++  return { changed, native };
++}
++
++it("the app's files are the input's, each time it is asked", async () => {
++  for (const name of ["a.wav", "b.wav"]) {
++    vi.mocked(pickFiles).mockResolvedValueOnce([new File([], name)]);
++    const { changed, native } = click('<input type="file" hidden>');
++    expect(native).toBe(false);
++    await vi.waitFor(() => expect(changed).toHaveReturnedWith([name]));
++  }
++});
++
++it("nothing picked changes nothing, and other clicks are the page's", async () => {
++  vi.mocked(pickFiles).mockClear().mockResolvedValueOnce([]);
++  const { changed } = click('<input type="file">');
++  await new Promise((resolve) => setTimeout(resolve, 5));
++  expect(changed).not.toHaveBeenCalled();
++  expect(click('<input type="checkbox">').native).toBe(true);
++  expect(pickFiles).toHaveBeenCalledTimes(1);
++});
+diff --git b/launcher/src/android/phone/skins_page.tsx a/launcher/src/android/phone/skins_page.tsx
+new file mode 100644
+index 000000000..21f155dd4
+--- /dev/null
++++ a/launcher/src/android/phone/skins_page.tsx
+@@ -0,0 +1,58 @@
++// skins_page.tsx - the Skins page in the Android app: upstream's page as it is, marked for its rules in phone.css. The
++// parts of it that differ on a phone are in skins_parts.tsx (README.md beside this file; webpack.config.android.ts).
++import log from "electron-log";
++import React from "react";
++
++import { stopPlayer } from "@/pages/music/player";
++import { SkinsPage as UpstreamSkinsPage } from "@/pages/skins/skins_page";
++
++import { pickFiles } from "./skins_parts";
++
++// eslint-disable-next-line import/export
++export * from "@/pages/skins/skins_page";
++
++// (iOS has this bundle too, and its page is upstream's.)
++const IOS = window.launcher?.bootstrap?.isTauriMobile === true; // the Tauri apps (iOS, Tauri Android)
++
++/** A file input of the page (the Music tab's, in dialogs too) asks the app's picker: a web page's gives no paths. */
++export function pickForInput(event: MouseEvent) {
++  const input = event.target;
++  if (!(input instanceof HTMLInputElement) || input.type !== "file") {
++    return;
++  }
++  event.preventDefault();
++  void pickFiles()
++    .then((files) => {
++      if (files.length > 0) {
++        Object.defineProperty(input, "files", { value: files, configurable: true });
++        input.dispatchEvent(new Event("change", { bubbles: true }));
++      }
++    })
++    .catch((e) => log.warn("The files could not be picked", e));
++}
++
++/** A game that starts, or another app, takes the screen: the song stops. */
++const stopWhenHidden = () => {
++  if (document.hidden) {
++    stopPlayer();
++  }
++};
++
++const PhoneSkinsPage = (props: React.ComponentProps<typeof UpstreamSkinsPage>) => {
++  React.useEffect(() => {
++    document.addEventListener("click", pickForInput, true);
++    document.addEventListener("visibilitychange", stopWhenHidden);
++    return () => {
++      document.removeEventListener("click", pickForInput, true);
++      document.removeEventListener("visibilitychange", stopWhenHidden);
++    };
++  }, []);
++  return (
++    <div className="android-skins">
++      <UpstreamSkinsPage {...props} />
++    </div>
++  );
++};
++
++// eslint-disable-next-line import/export
++export const SkinsPage = IOS ? UpstreamSkinsPage : PhoneSkinsPage;
+diff --git b/launcher/src/android/phone/skins_parts.tsx a/launcher/src/android/phone/skins_parts.tsx
+new file mode 100644
+index 000000000..205eeabe1
+--- /dev/null
++++ a/launcher/src/android/phone/skins_parts.tsx
+@@ -0,0 +1,176 @@
++// skins_parts.tsx - the parts of the Skins page that are others in the Android app (README.md beside this file). The
++// bundle uses this module for each of upstream's named below; what isn't here is upstream's own.
++//
++// The app's backend (src-tauri/android) puts skins in costume slots of their own, for offline games alone, and makes no
++// pictures in the game. So: no costume to replace, no generated art, and other words on what shows online; files come
++// from the app's own picker; and the live preview runs only while the page is on screen. Stages, music and texture packs
++// are the desktop's.
++import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
++import RestartAltIcon from "@mui/icons-material/RestartAlt";
++import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
++import WifiOffIcon from "@mui/icons-material/WifiOff";
++import Button from "@mui/material/Button";
++import CircularProgress from "@mui/material/CircularProgress";
++import Dialog from "@mui/material/Dialog";
++import DialogActions from "@mui/material/DialogActions";
++import DialogContent from "@mui/material/DialogContent";
++import Tooltip from "@mui/material/Tooltip";
++import { type ComponentProps, useEffect, useState } from "react";
++
++import * as picker from "@/pages/skins/costume_picker";
++import * as art from "@/pages/skins/generate_art";
++import * as importing from "@/pages/skins/import_button";
++import * as marks from "@/pages/skins/marks";
++import * as pictures from "@/pages/skins/picture_menu";
++import * as place from "@/pages/skins/place_button";
++import { SkinsPageMessages as Messages } from "@/pages/skins/skins_page.messages";
++import styles from "@/pages/skins/skins_page.module.css";
++import { useSkinsView } from "@/pages/skins/skins_store";
++import * as autoArt from "@/pages/skins/use_auto_art";
++import * as viewer from "@/pages/skins/viewer";
++
++import { callApp } from "../electron_shim";
++
++/* eslint-disable import/export -- this file's own win over the star exports' (as in play_page.tsx) */
++export * from "@/pages/skins/costume_picker";
++export * from "@/pages/skins/generate_art";
++export * from "@/pages/skins/import_button";
++export * from "@/pages/skins/marks";
++export * from "@/pages/skins/picture_menu";
++export * from "@/pages/skins/place_button";
++export * from "@/pages/skins/use_auto_art";
++export * from "@/pages/skins/viewer";
++
++/** (iOS has this bundle too, and its page is upstream's.) */
++const IOS = window.launcher?.bootstrap?.isTauriMobile === true; // the Tauri apps (iOS, Tauri Android)
++
++const OFFLINE = "Shows in offline games. Online, you play the stock costume.";
++
++/** The files picked in Android's picker, as the page takes them: with the path the app copied each to. */
++export async function pickFiles(pictures = false): Promise<File[]> {
++  const { paths } = (await callApp("android:pickSkinFiles", { pictures })) as {
++    paths: string[];
++  };
++  return paths.map((path) =>
++    Object.assign(new File([], path.slice(path.lastIndexOf("/") + 1)), {
++      androidPath: path,
++    }),
++  );
++}
++
++export const PlaceButton = (props: ComponentProps<typeof place.PlaceButton>) =>
++  IOS ? <place.PlaceButton {...props} /> : null;
++
++export const GenerateArt = (props: ComponentProps<typeof art.GenerateArt>) =>
++  IOS ? <art.GenerateArt {...props} /> : null;
++
++export const useAutoArt: typeof autoArt.useAutoArt = (skins, page) => autoArt.useAutoArt(IOS ? skins : NONE, page);
++const NONE: Parameters<typeof autoArt.useAutoArt>[0] = [];
++
++/** Whether the page is on screen: not behind a game, another app or a locked phone. */
++const useOnScreen = () => {
++  const [on, setOn] = useState(!document.hidden);
++  useEffect(() => {
++    const look = () => setOn(!document.hidden);
++    document.addEventListener("visibilitychange", look);
++    return () => document.removeEventListener("visibilitychange", look);
++  }, []);
++  return on;
++};
++
++/** (Without a pick the preview's Dolphin closes; back on screen, the same pick starts it again.) */
++export const Viewer = (props: ComponentProps<typeof viewer.Viewer>) => {
++  const onScreen = useOnScreen();
++  return <viewer.Viewer {...props} pick={IOS || onScreen ? props.pick : null} />;
++};
++
++const mark = (label: string, text?: boolean, tone = "") =>
++  text ? (
++    <span className={`${styles.markLine} ${tone}`}>
++      <WifiOffIcon />
++      {label}
++    </span>
++  ) : (
++    <Tooltip title={label}>
++      <span className={`${styles.mark} ${tone}`} role="img" aria-label={label}>
++        <WifiOffIcon />
++      </span>
++    </Tooltip>
++  );
++
++/** (Stages and music are as on the desktop: only this player sees and hears them.) */
++export const clientSideText: typeof marks.clientSideText = (of = "skins") =>
++  IOS || of !== "skins" ? marks.clientSideText(of) : OFFLINE;
++
++export const ClientSideMark = (props: ComponentProps<typeof marks.ClientSideMark>) =>
++  IOS || (props.of ?? "skins") !== "skins" ? <marks.ClientSideMark {...props} /> : mark(OFFLINE, props.text);
++
++/** The app has no game that is only offline (the desktop's Training Mode): such a stage shows in none. */
++const NO_GAME = "Plays differently from the game's own stage, so the app leaves it out.";
++
++export const OfflineMark = (props: ComponentProps<typeof marks.OfflineMark>) => {
++  const stages = useSkinsView((s) => s.tab === "stages");
++  return IOS || !stages ? <marks.OfflineMark {...props} /> : mark(NO_GAME, props.text, styles.warn);
++};
++
++export const CheckedMark = (props: ComponentProps<typeof marks.CheckedMark>) =>
++  props.checked === "offline" ? (
++    <OfflineMark text={props.text} testId="listing-offline" />
++  ) : (
++    <marks.CheckedMark {...props} />
++  );
++
++/** (No menu: Android's picker has no folders.) */
++export const ImportButton = (props: ComponentProps<typeof importing.ImportButton>) =>
++  IOS ? (
++    <importing.ImportButton {...props} />
++  ) : (
++    <Button
++      size="small"
++      variant="outlined"
++      className={styles.headButton}
++      startIcon={props.busy ? <CircularProgress size={16} /> : <UploadFileOutlinedIcon />}
++      disabled={props.busy}
++      onClick={() => void pickFiles().then((files) => files.length > 0 && props.onFiles(files))}
++      data-testid="skins-import"
++    >
++      {Messages.import()}
++    </Button>
++  );
++
++/** A picture of the player's own in place of the skin's, or the skin's again. */
++export const PictureMenu = (props: ComponentProps<typeof pictures.PictureMenu>) => {
++  const { kind, picture, edit } = props;
++  if (IOS || edit.making.includes(kind)) {
++    return <pictures.PictureMenu {...props} />;
++  }
++  const label = picture.custom ? Messages.resetToDefault() : Messages.uploadOwn();
++  return (
++    <button
++      type="button"
++      className={styles.pictureEdit}
++      aria-label={label}
++      onClick={() =>
++        picture.custom
++          ? edit.onReset(kind)
++          : void pickFiles(true).then(([file]) => file !== undefined && edit.onUpload(kind, file))
++      }
++      data-testid={`skin-${kind}-edit`}
++    >
++      {picture.custom ? <RestartAltIcon /> : <AddPhotoAlternateOutlinedIcon />}
++    </button>
++  );
++};
++
++/** The page opens this when a fighter has no slot left: the desktop offers a costume's place. */
++export const CostumePicker = (props: ComponentProps<typeof picker.CostumePicker>) =>
++  IOS ? (
++    <picker.CostumePicker {...props} />
++  ) : (
++    <Dialog open={true} onClose={props.onClose} data-testid="no-slot-left">
++      <DialogContent>This fighter has no costume slot left. Turn off another of their skins first.</DialogContent>
++      <DialogActions>
++        <Button onClick={props.onClose}>OK</Button>
++      </DialogActions>
++    </Dialog>
++  );
+diff --git b/launcher/src/android/phone/skins_viewer.test.tsx a/launcher/src/android/phone/skins_viewer.test.tsx
+new file mode 100644
+index 000000000..13383e24e
+--- /dev/null
++++ a/launcher/src/android/phone/skins_viewer.test.tsx
+@@ -0,0 +1,52 @@
++// @vitest-environment jsdom
++// skins_viewer.test.tsx - the live preview runs only while the page is on screen (README.md beside this file).
++import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
++import { afterEach, expect, it, vi } from "vitest";
++
++import { Viewer } from "./skins_parts";
++
++vi.mock("../electron_shim", () => ({ callApp: vi.fn() }));
++
++const preview = vi.fn(async () => ({
++  ok: true,
++  url: "/live/4242/skins-live-1",
++}));
++const stopPreview = vi.fn(async () => undefined);
++Object.assign(window, { launcher: { skins: { preview, stopPreview } } });
++
++afterEach(cleanup);
++
++function screen(shown: boolean) {
++  Object.defineProperty(document, "hidden", {
++    value: !shown,
++    configurable: true,
++  });
++  act(() => {
++    document.dispatchEvent(new Event("visibilitychange"));
++  });
++}
++
++it("closes behind a game or another app, and is started again back on screen", async () => {
++  const pick = { kind: 0, slot: 1 };
++  const page = render(<Viewer stills={[]} placeholder={null} pick={pick} onStill={() => undefined} />);
++  const picture = () => page.container.querySelector("img")?.getAttribute("src");
++  await waitFor(() => expect(picture()).toBe("/live/4242/skins-live-1"));
++  expect(preview).toHaveBeenCalledTimes(1);
++
++  screen(false);
++  expect(stopPreview).toHaveBeenCalledTimes(1);
++  expect(picture()).toBeUndefined();
++
++  screen(true);
++  await waitFor(() => expect(picture()).toBe("/live/4242/skins-live-1"));
++  expect(preview).toHaveBeenCalledTimes(2);
++});
++
++it("starts from the skin's Preview button", () => {
++  const onPreview = vi.fn();
++  const page = render(
++    <Viewer stills={[]} placeholder={null} pick={null} onPreview={onPreview} onStill={() => undefined} />,
++  );
++  fireEvent.click(page.getByRole("button"));
++  expect(onPreview).toHaveBeenCalledTimes(1);
++});
