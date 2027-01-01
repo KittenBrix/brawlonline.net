@@ -170,8 +170,8 @@ private:
 bool JsonDepthOk(std::string_view text, int max_depth = MAX_JSON_DEPTH);
 
 // True when `text` is safe to hand to picojson: at most `max_depth` deep (above), and no number
-// outside a string that overflows a double. Dolphin's picojson calls std::abort() for a number it
-// parses to infinity ("1e999"), so a single such message would end the process.
+// outside a string that overflows a double. picojson aborts the process for a value of infinity; our
+// copy of it (Externals/picojson) also refuses "1e999" as it parses, but not the depth.
 bool JsonSafeToParse(std::string_view text, int max_depth = MAX_JSON_DEPTH);
 
 // Parses `text` (a control message) with the size and depth limits. nullopt if it is too large,
@@ -321,8 +321,8 @@ bool IsPermutation(const std::array<u32, 4>& mine, const std::array<u32, 4>& the
 constexpr size_t PAD_SIZE = 0x40;
 void SanitizePad(u8* pad);
 
-// Port values (ppom.h PortValues, 0x3C bytes) from the peer: only the flag the game knows
-// (PV_TAG) is kept, the rumble byte (local only) is cleared, a picked stock count (stock
+// Port values (ppom.h PortValues, 0x3C bytes) from the peer: only the flags the game knows
+// (PV_TAG, PV_SHOWN_RED) are kept, the rumble byte (local only) is cleared, a picked stock count (stock
 // control) above MAX_PICKED_STOCKS and a slot colour above MAX_SLOT_COLOUR are none, and of the
 // controller byte only PV_WII (the player plays on a Wii Remote: their match controller is it).
 // The controls layout itself is sanitised by the game (online_match.cpp layoutByte), the same on
@@ -334,7 +334,7 @@ template <size_t N>
 void SanitizePortValues(std::array<u8, N>& pv)
 {
   static_assert(N == 0x3C);
-  pv[0] &= 0x01;      // flags: PV_TAG
+  pv[0] &= 0x03;      // flags: PV_TAG, PV_SHOWN_RED
   pv[1] = 0;          // rumble
   // The stock count picked on the STOCKS box (the rules' stock control; 0 none).
   if (pv[0x39] > MAX_PICKED_STOCKS)

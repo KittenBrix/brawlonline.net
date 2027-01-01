@@ -578,6 +578,9 @@ player's own copy) and P+'s `User/Wii/sd.raw`, and writes into them
   it came relocates Master Chief's up-tilt hitbox numbers, so his up-tilt KOd at once in an Other
   Games room of REX or R+ (bug report #772). A room's players all play the host's card, so the
   card's content is in no build hash.
+  Taking an entry off a moveset's table moves the names after it, also the part of the last name that
+  runs past the moveset's stated size (Combo Mode's Roy Ex, stated 4 bytes short): with
+  `statusAnimCmd_Catch` cut to `statusAnimCmd_Ca`, he froze whenever he grabbed (bug report #1199).
 - The fixes read the card's own files, so they are made once per launcher from the card as it came
   (`cardOnlineFiles`: ours come off first) and kept in `<card>.online/files/`.
 - An update makes the next release's card beside the card (`sd.raw.next`) and renames it into its
@@ -664,6 +667,18 @@ waits for good: Cobalt X 1.35.2's Zero has `FitZeroAltZ.pac` and Etc files 00-16
 a Ranked game froze before GO on both machines once Zero's player held Z on the lock-in. `altEtcFix` gives the copy
 the fighter's first Etc file under the missing name. Nothing for a fighter with one `Fit<Name>Etc.pac` for every
 costume, or without the alt costume. Of Cobalt X 1.35.2's fighters only Zero needs it.
+
+**A listed costume without its file** (`dolphin_mods/src/costume_files.rs`, bug report #1113). BrawlEx lists each
+CSS slot's costumes in `BrawlEx/CSSSlotConfig/CSSSlot<id>.dat` (pairs of team colour and file number from +0x20, to
+colour 0x0C), and a match whose `Fit<Name><number>.pac` is neither on the card nor on the disc never finishes loading,
+on every machine. Cobalt X 1.35.2 has one on its roster: Lucario's 24th, the white one (`FitLucario40.pac`).
+`costume_file_fix` gives the copy the character's nearest costume of the same team colour (else the nearest) under the
+missing name; the costume keeps its number, so the setup the machines compare is the same as on a copy without the fix.
+A CSS id under 0x3F plays the kind at +0x10 of its
+config; from 0x3F on it is the kind itself, unless +0x0C is not 0. Only the ids on `CSSRoster.dat`. The match takes a
+costume from the first slot that plays the kind, not from the one picked: Bayonetta (0x6B) and Mythra (0x6D) list files
+the card has not, but load by slots 0x39 and 0x3B, whose files are there. REX, Raturdays and Combo Mode need nothing
+(REX has no `CSSRoster.dat`; checked by hand).
 
 **Break the Targets without a list per fighter** (`dolphin_mods/src/target_stages.rs`, bug reports #672, #937 and
 #938). `StageFiles.asm` reads a stage's list from `stageslot/<kind>.asl`, but for Break the Targets (kind 0x38) from
@@ -848,11 +863,13 @@ from P+'s Netplay Launcher) and the Brawl save template, read out of the pinned 
 Range requests (about 17 MB of its 1.85 GB; `dolphin_install/src/pplus_boot_files.rs`, each file checked
 against a SHA-256 pinned there, since the zip's own can't be checked without all of it). Then the
 mod comes from Other Games' catalog (mm's table names its entry, `catalogId`: `cobalt-x`, `rex`),
-as soon as it is picked (or the launcher starts in it), unless one of the player's games already is
-a supported release of it (`mods_hasOnlineGame`); the sidebar shows "Downloading Cobalt 1.34".
-Play while it comes down waits for it. Switching back to Project+ gets P+'s card, and anything of
-Project+'s own (its Play, its replays) still gets the whole release. A catalog entry is not updated
-by the switch: mm's table names the release that plays, so a newer one is published there first.
+on a click of the player's: its chip on Home, the Games page, or Play, which waits for it, unless one
+of the player's games already is a supported release of it (`mods_hasOnlineGame`); the sidebar shows
+"Downloading Cobalt 1.34". The switch itself, and a start of the launcher in the mod, only update a
+mod that is here in an older release. Until 2026-12-30 they downloaded one that was not here too, so
+a mod the player had deleted came back at every start (bug report #1171). Switching back to Project+
+gets P+'s card, and anything of Project+'s own (its Play, its replays) still gets the whole release.
+mm's table names the release that plays, so a newer one is published there first.
 
 **Not yet.** The room list, the online count and the queue counts are every game's together (mm
 counts a connection's game but the lists do not say it), and the Ranked card's rating line and the

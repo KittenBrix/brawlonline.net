@@ -4,6 +4,7 @@ import HistoryIcon from "@mui/icons-material/History";
 import LeaderboardOutlinedIcon from "@mui/icons-material/LeaderboardOutlined";
 import LiveTvIcon from "@mui/icons-material/LiveTv";
 import RuleOutlinedIcon from "@mui/icons-material/RuleOutlined";
+import SdCardOutlinedIcon from "@mui/icons-material/SdCardOutlined";
 import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
@@ -19,6 +20,9 @@ import { usePageRequestListeners } from "@/lib/hooks/use_page_request_listeners"
 import { usePageNavigationShortcuts } from "@/lib/hooks/use_shortcuts";
 import { useLauncherQuietWake } from "@/lib/launcher_quiet";
 import { PlayLinks, useBrawlLinks } from "@/lib/rulesets/use_brawl_links";
+import { DojoPage } from "@/pages/dojo/dojo_page";
+import { DojoMessages } from "@/pages/dojo/dojo_page.messages";
+import { FrameDataIcon } from "@/pages/dojo/frame_data_icon";
 import { ModsTab } from "@/pages/home/mods/mods_tab";
 import { Spectate } from "@/pages/home/spectate/spectate";
 import { LeaderboardPage } from "@/pages/leaderboard/leaderboard_page";
@@ -32,6 +36,7 @@ import { useHighlightNavigation } from "@/pages/replays/replay_file_stats/highli
 import { RulesetsPage } from "@/pages/rulesets/rulesets_page";
 import { createSettingsPage } from "@/pages/settings/create";
 import { SkinsPage } from "@/pages/skins/skins_page";
+import { WiiPage } from "@/pages/wii/wii_page";
 import { createServiceProvider } from "@/services";
 import type { Services } from "@/services/types";
 
@@ -100,6 +105,21 @@ export function createApp({ services }: { services: Services }): {
       Component: SkinsRoute,
       Icon: CheckroomOutlinedIcon,
       Badge: BetaBadge,
+    },
+    {
+      // docs/wii.md: an SD card for a real Wii.
+      subpath: "wii",
+      title: () => Messages.wii(),
+      Component: WiiPage,
+      Icon: SdCardOutlinedIcon,
+    },
+    {
+      // Opened by the Project+ chip's frame data part on Play (game_chips_view.tsx).
+      subpath: "dojo",
+      title: () => DojoMessages.title(),
+      Component: DojoPage,
+      Icon: FrameDataIcon,
+      hidden: true,
     },
   ];
 

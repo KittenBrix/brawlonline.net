@@ -287,6 +287,61 @@ async fn global_chat_lets_the_streams_copy_of_the_players_own_line_take_the_pend
     fx.finish().await;
 }
 
+/// The server's answer to a line and the stream's copy of it come in either order, among other players' lines: once
+/// shown, the player's line is in every list the page gets, once, and the page gets the last one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn global_chat_keeps_the_players_own_line_in_every_list_whichever_copy_comes_first() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let fx = Fixture::new().await;
+    welcome(&fx, vec![], None).await;
+    let told: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
+    let seen = told.clone();
+    let _ = fx.client.on_state(move |s| {
+        let lines = s.global_chat.as_ref().map(|g| g.lines.clone()).unwrap_or_default();
+        seen.lock().unwrap().push(lines.iter().map(|l| l.text.clone()).collect());
+    });
+    let ids = Arc::new(AtomicI64::new(1));
+    let server = fx.server.clone();
+    fx.server.route("POST /v1/social/chat", move |body| {
+        let text = body["text"].as_str().unwrap().to_owned();
+        let n: u64 = text.rsplit(' ').next().unwrap().parse().unwrap();
+        let id = ids.fetch_add(2, Ordering::Relaxed);
+        let line = chat_line(id, ME, "me", &text);
+        let (server, copy) = (server.clone(), json!({ "type": "chat", "line": line }));
+        let other = json!({ "type": "chat", "line": chat_line(id + 1, BOB, "bob", &format!("other {n}")) });
+        let wait = std::time::Duration::from_millis(n % 4 * 3);
+        if n % 2 == 0 {
+            server.send_now(&copy);
+            server.send_now(&other);
+            std::thread::sleep(wait);
+        } else {
+            std::thread::spawn(move || {
+                server.send_now(&other);
+                std::thread::sleep(wait);
+                server.send_now(&copy);
+            });
+        }
+        json!({ "line": line })
+    });
+    const SENDS: usize = 120;
+    for batch in 0..SENDS / 4 {
+        let texts: Vec<String> = (0..4).map(|i| format!("mine {}", batch * 4 + i)).collect();
+        futures::future::join_all(texts.iter().map(|t| fx.client.send_global(t))).await;
+    }
+    fx.until(|s| s.global_chat.as_ref().is_some_and(|g| g.lines.len() == 2 * SENDS && g.lines.iter().all(|l| l.id > 0))).await;
+    until(|| told.lock().unwrap().last() == Some(&texts(&fx))).await;
+    let told = told.lock().unwrap();
+    for n in 0..SENDS {
+        let mine = format!("mine {n}");
+        let first = told.iter().position(|lines| lines.contains(&mine)).unwrap();
+        for (i, lines) in told.iter().enumerate().skip(first) {
+            assert_eq!(lines.iter().filter(|l| **l == mine).count(), 1, "{mine} in list {i}, first in {first}");
+        }
+    }
+    drop(told);
+    fx.finish().await;
+}
+
 #[tokio::test]
 async fn global_chat_drops_a_line_the_filter_flags_without_a_word_and_one_the_server_refuses_with_its_reason() {
     let fx = Fixture::new().await;
@@ -336,6 +391,66 @@ async fn global_chat_deletes_a_line_for_an_admin() {
     fx.server.route("DELETE /v1/admin/chat/1", |_| Value::Null);
     assert_eq!(fx.client.delete_global(Some(1)).await, SendResult::Ok);
     assert_eq!(texts(&fx), ["second"]);
+    fx.finish().await;
+}
+
+#[tokio::test]
+async fn notices_come_with_the_welcome_and_live_and_go_when_withdrawn() {
+    let notice = |id: i64, text: &str, until: &str, sound: bool| {
+        json!({ "id": id, "text": text, "sound": sound, "at": "2020-01-01T00:00:00Z", "until": until })
+    };
+    let (old, later) = ("2020-01-01T12:00:00Z", "2999-01-01T00:00:00Z");
+    let hello = |notices: Value| {
+        json!({
+            "type": "welcome", "you": ME, "online": [], "room": null, "chat": [],
+            "self": { "uid": ME, "displayName": "me", "connectCode": "ME#1" }, "notices": notices,
+        })
+    };
+    let ids = |fx: &Fixture| fx.state().notices.map(|l| l.iter().map(|n| n.id).collect::<Vec<_>>());
+    let fx = Fixture::new().await;
+    // Nothing yet: the state has no `notices` (as from an older server).
+    fx.server.welcome(hello(json!([]))).await;
+    fx.until(|s| s.status == SocialStatus::Online).await;
+    assert_eq!(ids(&fx), None);
+
+    // Live, with its sound told; the same one again is not a new one.
+    let first = notice(1, "Bracket at 6!\nhttps://brawlonline.net/r/KFQBTR", old, true);
+    fx.server.send(json!({ "type": "notice", "notice": first })).await;
+    fx.server.send(json!({ "type": "notice", "notice": first })).await;
+    fx.server.send(json!({ "type": "notice", "notice": notice(2, "Second", later, false) })).await;
+    fx.server.send(json!({ "type": "notice", "notice": notice(3, "  ", later, true) })).await;
+    until(|| ids(&fx) == Some(vec![1, 2])).await;
+    ppo_common::assert_json_eq!(
+        fx.events_of("notice"),
+        json!([{ "type": "notice", "sound": true }, { "type": "notice", "sound": false }])
+    );
+    ppo_common::assert_json_eq!(
+        fx.json()["notices"][0],
+        json!({ "id": 1, "text": "Bracket at 6!\nhttps://brawlonline.net/r/KFQBTR", "at": 1577836800000_i64 })
+    );
+
+    // A new welcome: 1 was only past its time (it stays), 2 was withdrawn while the stream was away.
+    fx.server.welcome(hello(json!([notice(4, "Fourth", later, true)]))).await;
+    until(|| ids(&fx) == Some(vec![1, 4])).await;
+    assert_eq!(fx.events_of("notice").len(), 2);
+
+    fx.server.send(json!({ "type": "notice-gone", "id": 1 })).await;
+    until(|| ids(&fx) == Some(vec![4])).await;
+    fx.finish().await;
+}
+
+#[tokio::test]
+async fn an_admin_sends_a_notice() {
+    let fx = Fixture::new().await;
+    welcome(&fx, vec![], None).await;
+    for (to, body) in [
+        (None, json!({ "text": "Bracket at 6!", "sound": true })),
+        (Some(BOB), json!({ "text": "Bracket at 6!", "sound": true, "to": BOB })),
+    ] {
+        assert_eq!(fx.client.send_notice("Bracket at 6!", true, to).await, SendResult::Ok);
+        let last = fx.server.posts().pop().unwrap();
+        ppo_common::assert_json_eq!((last.path.as_str(), last.body), ("/v1/admin/notices", Some(body)));
+    }
     fx.finish().await;
 }
 
@@ -864,6 +979,19 @@ async fn asks_again_as_a_resume_after_another_launcher_took_over_and_answers_che
     fx.server.welcome(json!({ "type": "welcome", "you": ME, "online": [], "room": null, "resume": true })).await;
     fx.until(|s| s.status == SocialStatus::Online).await;
     assert_eq!(asks(), [false, true, true, true]);
+    fx.finish().await;
+}
+
+#[tokio::test]
+async fn knows_the_player_is_on_a_real_wii_while_they_are() {
+    let fx = Fixture::new().await;
+    assert!(fx.json().get("wii").is_none());
+    fx.server.send(json!({ "type": "wii", "on": true })).await;
+    fx.until(|s| s.wii).await;
+    ppo_common::assert_json_eq!(fx.json()["wii"], json!(true));
+    fx.server.send(json!({ "type": "wii", "on": false })).await;
+    fx.until(|s| !s.wii).await;
+    assert!(fx.json().get("wii").is_none());
     fx.finish().await;
 }
 

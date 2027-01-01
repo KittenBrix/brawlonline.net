@@ -330,6 +330,9 @@ pub struct ChatMember {
     /// their name. Left out for a computer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mobile: bool,
+    /// Plays on a real Wii (docs/wii.md): the chat window shows a small Wii before the name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wii: bool,
 }
 
 /// `chat-group`, server → every member after every change; `group: null` (and nothing else) to a
@@ -1001,6 +1004,7 @@ mod tests {
                 kx: None,
                 kx_sig: None,
                 mobile: false,
+                wii: false,
             }]),
         };
         let v = serde_json::to_value(&g).unwrap();
@@ -1009,6 +1013,7 @@ mod tests {
         assert!(v["members"][0]["kx"].is_null() && v["members"][0].get("kxSig").is_some());
         // A computer's member says nothing of its device; a phone's says `mobile`.
         assert!(v["members"][0].get("mobile").is_none());
+        assert!(v["members"][0].get("wii").is_none());
         assert_eq!(serde_json::from_value::<ChatGroup>(v).unwrap(), g);
         let mut phone = g.clone();
         phone.members.as_mut().unwrap()[0].mobile = true;

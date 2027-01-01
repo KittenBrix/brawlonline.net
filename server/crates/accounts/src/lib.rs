@@ -22,6 +22,7 @@ pub mod leaderboard;
 pub mod live;
 pub mod mail;
 pub mod mentions;
+pub mod notices;
 pub mod pages;
 pub mod password;
 pub mod profile;
@@ -39,6 +40,7 @@ pub mod store;
 pub mod twitch;
 pub mod twos;
 pub mod unranked;
+pub mod wii_signin;
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -51,7 +53,7 @@ use common::ratelimit::{
     LEADERBOARD_IP_WINDOWS, MAIL_RECIPIENT_WINDOWS, PROFILE_EDIT_WINDOWS, PROFILE_IP_WINDOWS, ROOMS_WINDOWS,
     ROOM_NAME_WINDOWS, RULESET_EDIT_WINDOWS, RULESET_LOOKUP_IP_WINDOWS, RULESET_PUBLISH_WINDOWS,
     ROOM_SAVE_FETCH_WINDOWS, ROOM_SAVE_UPLOAD_WINDOWS, SD_LISTING_FETCH_WINDOWS, SD_LISTING_UPLOAD_WINDOWS,
-    SIGNUP_IP_WINDOWS, TAG_CHECK_WINDOWS, FRIEND_REQUEST_WINDOWS, COIN_PAY_WINDOWS,
+    SIGNUP_IP_WINDOWS, TAG_CHECK_WINDOWS, FRIEND_REQUEST_WINDOWS, COIN_PAY_WINDOWS, WII_CODE_IP_WINDOWS,
 };
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -121,6 +123,8 @@ pub struct Limits {
     pub auth: RateLimiter<String>,
     /// Accounts created per client IP (IPv6 per /64): [`SIGNUP_IP_WINDOWS`].
     pub signup_ip: RateLimiter<IpAddr>,
+    /// Wii sign-in codes per client IP (IPv6 per /64): [`WII_CODE_IP_WINDOWS`].
+    pub wii_code_ip: RateLimiter<IpAddr>,
     /// Emails to one recipient: [`MAIL_RECIPIENT_WINDOWS`], keyed `verify:<uid>` or `reset:<email>`.
     pub mail_to: RateLimiter<String>,
     /// Verification emails (sign-ups and resends) from all clients together.
@@ -178,6 +182,7 @@ impl Limits {
         Limits {
             auth: RateLimiter::new(&AUTH_WINDOWS),
             signup_ip: RateLimiter::new(&SIGNUP_IP_WINDOWS),
+            wii_code_ip: RateLimiter::new(&WII_CODE_IP_WINDOWS),
             mail_to: RateLimiter::new(&MAIL_RECIPIENT_WINDOWS),
             verify_mail: RateLimiter::new(&[Window::new(verify, DAY)]),
             reset_mail: RateLimiter::new(&[Window::new(reset, DAY)]),
@@ -250,6 +255,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/auth/password-reset/confirm", post(api::password_reset_confirm))
         .route("/v1/auth/change-password", post(api::change_password))
         .route("/v1/auth/change-email", post(api::change_email))
+        .route("/v1/auth/wii/start", post(wii_signin::start))
+        .route("/v1/auth/wii/approve", post(wii_signin::approve))
+        .route("/v1/auth/wii/poll", post(wii_signin::poll))
         .route("/v1/me", get(api::get_me))
         .route("/v1/me/netplay", post(api::init_netplay))
         .route("/v1/me/rename", post(api::rename))
@@ -281,6 +289,8 @@ pub fn router(state: AppState) -> Router {
         .route("/login/", get(profile::site_file))
         .route("/login/{file}", get(profile::site_file))
         .route("/auth/{file}", get(profile::site_file))
+        .route("/wii/signin/", get(profile::site_file))
+        .route("/wii/signin/{file}", get(profile::site_file))
         .route("/v1/ranked/report-game", post(ranked::report_game))
         .route("/v1/ranked/report-leave", post(ranked::report_leave))
         .route("/v1/ranked/result", get(ranked::result))
@@ -309,6 +319,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/admin/codes", get(admin::code_owner))
         .route("/v1/admin/rooms/{code}/name", put(admin::rename_room))
         .route("/v1/admin/chat/{id}", delete(global_chat::delete))
+        .route("/v1/admin/notices", post(notices::post))
         .route("/v1/bot/chat", get(global_chat::bot_feed))
         .route("/v1/bot/bug-reports", get(bug_reports::bot_list))
         .route("/v1/bot/bug-reports/{id}/logs", get(bug_reports::bot_logs))
@@ -406,6 +417,7 @@ pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> anyhow
         std::time::Duration::from_secs(state.cfg.ranked_sweep_secs),
     );
     global_chat::restore(&state).await;
+    notices::restore(&state).await;
     let chat_pruner = global_chat::pruner(state.pool.clone());
     let room_watcher = social::room_watcher(state.clone());
     let account_watcher = social::account_watcher(state.clone());
@@ -413,6 +425,7 @@ pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> anyhow
     let eta_watcher = queue_stats::eta_watcher(state.pool.clone(), state.queue_eta.clone());
     let twitch_poller = twitch::poller(state.clone());
     let search_ticker = search::ticker(state.clone());
+    let notice_watcher = notices::watcher(state.clone());
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     tokio::select! {
         r = axum::serve(listener, app) => r?,
@@ -424,6 +437,7 @@ pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> anyhow
         () = twitch_poller => {}
         () = search_ticker => {}
         () = chat_pruner => {}
+        () = notice_watcher => {}
     }
     Ok(())
 }

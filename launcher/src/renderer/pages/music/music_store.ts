@@ -1,3 +1,4 @@
+import { withoutIpcPrefix } from "@common/disk_space";
 import type {
   MusicArt,
   MusicChange,
@@ -9,6 +10,7 @@ import type {
 } from "@music/types";
 import { create } from "zustand";
 
+import { mayRemove } from "../skins/profiles/profiles_store";
 import { useSkinsView } from "../skins/skins_store";
 import { MusicMessages as Messages } from "./music_page.messages";
 import { placesOf } from "./stages";
@@ -49,9 +51,10 @@ export const useMusic = create<Store>(() => ({
   error: null,
 }));
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** A failed call's message as the page shows it. */
+const errorText = (e: unknown) => withoutIpcPrefix(e instanceof Error ? e.message : String(e));
 
-export const setMusicError = (error: unknown) => useMusic.setState({ error: error === null ? null : text(error) });
+export const setMusicError = (error: unknown) => useMusic.setState({ error: error === null ? null : errorText(error) });
 
 /** The changes answered so far: what was read before one is older than its answer. */
 let changed = 0;
@@ -129,12 +132,21 @@ export const undoMusic = () => {
 export const withSongs = async <T>(run: () => Promise<T>): Promise<T | null> => {
   try {
     const got = await run();
+    changed++;
     useMusic.setState({ pending: true, error: null });
     await loadMusic();
     return got;
   } catch (e) {
     setMusicError(e);
     return null;
+  }
+};
+
+/** Removes a song of the player's, once they said so if another profile plays it too; `first` is run before. */
+export const removeSong = async (id: string, first?: () => void) => {
+  if (await mayRemove("songs", [id])) {
+    first?.();
+    await withSongs(() => window.launcher.music.removeSong(id));
   }
 };
 
