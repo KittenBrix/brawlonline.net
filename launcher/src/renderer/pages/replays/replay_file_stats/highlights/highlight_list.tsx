@@ -387,15 +387,20 @@ export const HighlightRows = ({
   const cursor = mine && current ? playing : selected;
   const keys = useMemo(() => entries.map((e) => e.key), [entries]);
   const shown = useWindowedRows(keys, listRef);
-  const { scrollToRow } = shown;
-  // (Below the top bar and above the bottom one, both staying as the rows scroll under them.)
-  useEffect(() => {
-    if (cursor != null) {
-      // (In a short window .top has no box, and the bar alone stays.)
+  // The row playing comes into view once, as it starts (Dolphin's buttons go to another): `scrollToRow` changes with
+  // every row measured on the way, and the scroll is the player's (bug report #1209: each turn of the wheel ended back
+  // at the row playing).
+  const showPlaying = useRef<() => void>(() => undefined);
+  showPlaying.current = () => {
+    if (playing != null) {
+      // (Below the top bar and above the bottom one, both staying as the rows scroll under them. In a short window .top
+      // has no box, and the bar alone stays.)
       const top = topRef.current?.offsetHeight || headerRef.current?.offsetHeight || 0;
-      scrollToRow(cursor, top, footerRef.current?.offsetHeight ?? 0);
+      shown.scrollToRow(playing, top, footerRef.current?.offsetHeight ?? 0);
     }
-  }, [cursor, scrollToRow]);
+  };
+  const playingKey = playing != null ? entries[playing].key : null;
+  useEffect(() => showPlaying.current(), [playingKey]);
 
   const step = (delta: number) => {
     if (!entries.length) {
@@ -450,7 +455,7 @@ export const HighlightRows = ({
       {emptyNote && <div className={styles.note}>{emptyNote}</div>}
       {!hideRows && (
         <div className={styles.list} ref={listRef}>
-          <div style={{ height: shown.before }} aria-hidden={true} />
+          <div className={styles.space} style={{ height: shown.before }} aria-hidden={true} />
           {entries.slice(shown.start, shown.end).map((entry, j) => {
             const i = shown.start + j;
             const { row, game } = entry;
@@ -477,6 +482,7 @@ export const HighlightRows = ({
                   <button
                     type="button"
                     data-row={i}
+                    data-double-click=""
                     className={`${styles.row} ${showDates ? styles.withStage : ""}`}
                     onClick={(e) => clickRow(i, e)}
                     onDoubleClick={() => void play(i)}
@@ -572,7 +578,7 @@ export const HighlightRows = ({
               </div>
             );
           })}
-          <div style={{ height: shown.after }} aria-hidden={true} />
+          <div className={styles.space} style={{ height: shown.after }} aria-hidden={true} />
         </div>
       )}
       {/* Only with rows selected (a click selects one): rendering is what to do with them. */}

@@ -40,7 +40,7 @@ namespace RandomFilter {
     static u8 s_lookLeft[4];   // frames it still is after that
     static int s_lookPort = 0;   // the last port that asked: one filter is shown at a time
 
-    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
+    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < MEM2_END); }
 
     static u8* padSystem()
     {
@@ -333,6 +333,7 @@ namespace RandomFilter {
                 continue;
             }
 
+            const bool padBlocked = blocked || OnlineMenu::padHeldFromBefore(pad);
             u8* hand = *(u8**)(area + 0x1A8);
             const bool handOk = isPtr((u32)hand);
             const bool coinMoving = area[0x1F8] != 0 || area[0x1F9] != 0;
@@ -357,10 +358,10 @@ namespace RandomFilter {
             s_prevChar[port] = hovered;
 
             tickTap(port, pad, area, ps,
-                    !blocked && handFree && coinHeld && *(const int*)(hand + 0x80) == HAND_GRID_HOLDING, hovered);
+                    !padBlocked && handFree && coinHeld && *(const int*)(hand + 0x80) == HAND_GRID_HOLDING, hovered);
             for (int css = 0; css < Build::CSS_IDS; css++) counts[port] += isSelected(pad, css) ? 1 : 0;
             colours[port] = (int)(*(const u32*)(area + 0x1B0) & 3);
-            tickLook(port, ps + 0x244 + 0x40 * pad, !blocked && coinHeld);
+            tickLook(port, ps + 0x244 + 0x40 * pad, !padBlocked && coinHeld);
             if (s_lookLeft[port] && (!shown || port == s_lookPort)) {
                 shown = g_randomFilter.pools[pad];
                 shownVersion = g_randomFilter.toggles + g_randomFilter.clears + ((u32)(pad + 1) << 24);

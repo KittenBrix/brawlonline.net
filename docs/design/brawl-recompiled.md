@@ -164,6 +164,8 @@ The recomp and Dolphin must simulate identically and speak the same protocol, so
 
 Done already (2026-11-12): the read-only SD card (`BRAWL_SD_VOLATILE_WRITES=1` in PR #2: the image is opened read-only, the game's writes stay in memory); the stage-start hook (fixed differently in PR #2); the launcher's `join-room.json` / `game-status.json` (kalomaze's companion speaks them, Direct and Unranked only). The launcher sets up the rest itself (`launcher/src-tauri/crates/emissary/src/launch.rs`): the card as `UserData/sd.raw` (a hard link), `NETPLAY.GCT` + `gc.txt` from the card as `UserData/Codes/`, the netplay save as `UserData/NAND` with the netplay Dolphin's own Brawl save linked in (below), `dvd_root` and the 16:9 mode in `Config.toml`.
 
+On a drive without links (exFAT, bug report #1208) the launcher names the files instead, to a release that reads them (feature `cardInPlace`): `BRAWL_SD_IMAGE`, the card itself, and `BRAWL_SAVE_DIR`, the netplay Dolphin's Brawl save folder. Nothing is copied. An older release can't play there, and the error says the drive must be NTFS. Replays there play without the HD texture packs.
+
 Still needed:
 
 1. **The online companion as part of the release, native** (§8.2): today it is Python (`tools/online` on `rollback-dolphin-crossplay`) plus our `mmclient`, which the launcher can't ship. Until then Play with EmissaryRecomp starts the game without online play.
@@ -2176,3 +2178,103 @@ The driver's own files were warm in all of them. After a driver update the drive
 - The `[controller]` lines are shared by every pad. On a pad where joystick button N has a name, a `button_N` line is skipped and that pad keeps its own binding.
 
 **Checked** on Windows with an SDL virtual joystick that has the Leonardo's button order and the names SDL's Linux code gives it, against the options menu's own prompt code: binding, reading, the saved line, a new start, and the PlayStation L2 case. The whole program builds with it. Not run on Linux or with the player's controller.
+
+## 95. A match's music waited for a busy drive (bug report #1116, 2026-12-27)
+
+**Report:** TST#67 (launcher 0.2.77, v0.7.40, Windows 11, Ryzen 9 7900X, RTX 5070): stutters playing offline. The game folder is on a second drive (F:), the disc on C:. Their log has matches that stop for 50 to 450 ms at a time, `slow frame 447.2 ms: game 446.42 (gx 0.00, disc 0.00 in 0 reads)`.
+
+**Cause (from the log, not reproduced here):** Project+'s songs are read from the SD card a piece at a time, on the thread the whole game runs on, so a drive that is slow to answer stops the game. The slow-frame line did not count card reads. Two things point to them: the matches whose song came from the disc, which is read into memory whole, had 0 and 1 stops, and those with a song from the card up to 16. The game also added to that drive's work itself. The Vulkan pipeline cache (§62, 200 MB for this player) was written whole for every few new pipelines, 1 to 5 times a match; in the match with 16 stops, two of those writes took 9 s instead of 1.6.
+
+**Fix (recomp `brawlonline/windows-build` 2f4ecfc):**
+
+- A song on the card is read ahead on a worker thread, up to 8 MB (`sd_read_ahead.h`), the launcher's custom songs too. The bytes are dropped: the system keeps them in memory, and the game's own read finds them there. Only reads at a pace count, so loading is unchanged. `[sd] read ahead:` in the log.
+- The Vulkan pipeline cache is written once 64 new pipelines are built. Fewer than that are built again at the next start, and saved then.
+- The slow-frame line has `card N in N reads`.
+
+**Checked:** `mkw_sd_read_ahead_tests`, and an offline Project+ match on Bowser's Castle, whose song was read ahead whole. Not checked: a slow drive, the reporter's PC. A song's first second and the files of a loading screen are still read on the game's thread.
+
+## 96. A GameCube controller did nothing with an XInput pad connected (bug report #1130, 2026-12-28)
+
+**Report:** LUNA#152 (launcher 0.2.77, v0.7.40, Windows 11): Emissary doesn't pick up the controller's inputs, "insufficient permissions or something". Their controller is in socket 1 of a GameCube adapter, and an XInput pad is there too. Dolphin.ini has the adapter on ports 1 and 3 and a standard controller (`XInput/0/Gamepad`) on port 2.
+
+**Cause:** all three logs have `[pad] controllers: P1=XInput Controller #1 P2=Nintendo GameCube Controller`. SDL's adapter driver gives a controller its socket's port, but SDL's XInput driver then asks for the port of its own pad number (XInput pad 0: port 1), and SDL moves whoever has it to a free one. So the GameCube controller became port 2, where the recomp reads Dolphin's standard controller instead, and port 1 was the XInput pad.
+
+The permissions message is most likely Dolphin's Controllers window, which they opened over the game in two of the three runs: it says so about the adapter while the game has it open. It is not the cause.
+
+**Fix (recomp `brawlonline/windows-build` 1b0caa3, `AuroraSDL3Patches.cmake`):** a controller that is not the adapter's takes a free port instead of an adapter controller's. A port picked in the options still counts.
+
+**Checked:** SDL built with and without the patch, with virtual controllers asking for the ports the two drivers ask for. Without it the adapter's controller lands on port 2, as in the report; with it, on its socket's port. Without an adapter nothing changes. Not checked: a real adapter, and a full build of the game.
+
+## 97. The B0XX layout and a keyboard set up in Dolphin (bug report #1136, 2026-12-28)
+
+**Report:** ANGE#858 (launcher 0.2.77, v0.7.40, Windows 10): the B0XX keyboard setting doesn't work properly and conflicts with a keyboard already set up in Dolphin. Dolphin.ini has a standard controller on `DInput/0/Keyboard Mouse` on ports 1 and 3 and the adapter on port 4; Config.toml has `[gc_keyboard] layout = "b0xx"`.
+
+**Cause:** on a port Dolphin's settings play, Options > Controls left out the recomp's own keys, the B0XX layout with them (§15). A keyboard player's own port is such a port, so B0XX could only be turned on for another one. The reporter's last log gains `P4=keyboard/script` during the run. Dolphin's keys still played port 1, so one key press moved both players.
+
+**Fix (recomp `brawlonline/windows-build` 06cdc17):**
+
+- A port whose device in Dolphin is the keyboard has the "Keyboard layout" row too: STOCK is its keys in Dolphin, B0XX plays the port with the B0XX keys, whose rows follow. It is saved per port (`[gc_keyboard] b0xx_port_1` to `_4`), apart from `layout`, so nobody's controls change by themselves. It counts only while Dolphin has the keyboard on that port. No new words in the menu.
+- While the B0XX keys play any port, Dolphin's keyboard and mouse bindings rest on the others (`ciface::Core::SetKeyboardMouseBlocked`, the chat box's switch). Controllers play on. The log says `Dolphin's controls: keyboard and mouse rest, the B0XX keys play`.
+- STOCK keys on an adapter port still play beside Dolphin's: two players can share a keyboard that way.
+
+**Checked** on Windows with the reporter's ports, through the program's own pad read (`PAD_HLE_SampleLocalPads`) and menu rows, with a real key press: before, one key gave B on port 1 and A on port 4; now only the B0XX port. Also the look between reads, the chat box, the setting read back, and the port moved to a controller in Dolphin. The whole program links, and the rows were looked at in Brawl's menu. Not checked: a match, macOS and Linux.
+
+## 98. Binding L or R changed the options menu's tab (a post on X, 2026-12-29)
+
+**Report:** a player on X: while remapping their controls, "every time i'd press a button like L or R it would change tabs". They also say it "completely remapped how my controller works"; no build, controller or log.
+
+**Cause:** Options > Controls binds a button as it goes down. While a row waited for one, the menu did not read the controllers, so on the next frame the button bound looked newly pressed. L and R changed the tab, START closed the menu, B went back to the tabs and the D-pad moved to another row. The binding itself was saved.
+
+**Fix (recomp `brawlonline/windows-build` 119118f):** the menu reads the controllers while a row waits, and hears nothing until the button is let go (a second at most, for a trigger that never rests). Home (guide), or Back and START, do not close the menu while a row waits.
+
+**Checked** with the real menu and prompt code and virtual controllers, an Xbox pad and a GameCube controller: 12 of 17 bindings moved or closed the menu before, none now, and L and R still change the tab otherwise. The whole program links. Not checked: a real controller, keyboard bindings, macOS and Linux. The "completely remapped" part is not explained.
+
+## 99. Freezes in a match that the log left out (bug report #1179, 2026-12-30)
+
+**Report:** BEDB#847 (launcher 0.2.78, v0.7.41, Windows 11, i5-12450H with an RTX 3050 Laptop, Vulkan): lag in matches. Their first day on EmissaryRecomp.
+
+**What the logs show:** eight Unranked matches, all at 59.3-59.9 fps. The two played to the end have no late frame. They quit the other six within 5-29 s: one was a bad line (112 ms ping, jitter 19-22 ms on both sides, 5 and 7 waits), one was clean, and the other four each have one freeze of about 90-137 ms. What the game did in them (card, disc, drawing) is not known: none of the four is in console.log.
+
+**Not found:** what the freezes are. The first suspect is shaders seen for the first time (400 built in that run at 10-17 ms on average, the longest 168 ms), but only one freeze sits next to such a line. Of 826 matches in other recent reports' logs, 84 have a freeze over 90 ms.
+
+**Why the log could not say:** console.log takes 30 `slow frame` lines a minute. Frames of 20-25 ms, most of them in the menus, used all 30 in each of 16 minutes (480 lines, 420 of them under 25 ms), so four freezes have no line.
+
+**Change (recomp `brawlonline/windows-build` 1df0d8a, `vi.cpp`):** frames over 50 ms have 30 lines a minute of their own, and each line ends with `pipelines N built, N queued`. The freezes themselves are not changed.
+
+**Checked:** compiles with the build's flags. Not linked or run.
+
+## 100. Stutter at 60 fps in Exclusive on a fast laptop screen (bug report #1189, 2026-12-30)
+
+**Report:** ZZZZ#481 (launcher 0.2.78, v0.7.41, Windows 11, RTX 5060 Laptop, 2560x1600 at 165 Hz): hitching, lag and stuttering with the frame rate at 60; higher frame rates were fine.
+
+**Cause:** Exclusive takes the fastest mode that is a whole multiple of the frame rate. This screen has no 120 Hz mode, so 60 frames switched it from 165 to 60 Hz, while 180 kept 165 (console.log has both, switched back and forth just before the report). At 60 Hz the frames come exactly as fast as the screen refreshes: one that is a hair late misses its refresh, and the picture before it stays for two. A G-Sync / FreeSync screen cannot follow the frames there either (as #419). The game was not slow: their full online match ran at 59.9 fps with 4 late frames of 13,437.
+
+**Fix (recomp `brawlonline/windows-build` 08bea60, `exclusive_mode.hpp`):** a desktop at least twice as fast as the frames is left only for a mode at twice the frames or more. 165 Hz without a 120 Hz mode now stays at 165 for 60 frames, as in borderless. Unchanged: 144 Hz with a 120 Hz mode takes 120 for 60 and for 120, 240 Hz stays, and 75 Hz takes 60.
+
+On a fixed-rate 165 Hz screen, 60 frames are shown for 2 or 3 refreshes each (12 or 18 ms), a little uneven but without whole-frame hitches.
+
+**Checked:** `exclusive_mode_test.cpp` has the case (it fails with the old rule), and `window.cpp` compiles with the build's flags. Not checked: the whole program, and a real 165 Hz screen; the stutter was not reproduced here.
+
+## 101. A drive that stopped answering cost a Ranked set (bug report #1193, 2026-12-31)
+
+**Report:** REIN#636 (launcher 0.2.78, v0.7.41, Windows 10, i5-7500, GTX 1660 SUPER; #768 in §74 was the same PC): "laggy player disconnected but somehow i lost? i was up 1-0".
+
+**What the logs show:** it was the reporter's own game that stopped. Game 2 passed the start barrier at 43:45.6, then its window did not respond for about 18 s. The opponent's game gave up after 10 s ("the countdown's input never came"), and the server heard nothing from the reporter's game for 8 s, so the set counted as theirs to lose. The stack logged during the stop is `IsoDisc::Read` under `DVDReadPrio_HLE`; the file is `item/littlemac/ItmLittlemacParam.pac`, 13 KB. The disc image is on C:. The same drive took 16.1 s for one line of dolphin.log in the session before, with nothing waiting for it that time.
+
+**Cause:** the drive stops answering for about 16 s at a time, which is not ours. But the game should not have needed it then. Brawl picks an Assist Trophy and Pokemon for each match and reads their files from the disc in the match's first frames, on the thread the game runs on. In 23 matches in the report's logs, `item/` and `info/portrite/` are all the game read from the disc once a match ran, beside songs already in memory (§68). The read cache (§43) never had them: it fills its 1 GiB in disc order, 397 MiB of it with `dummy1.dat`, `dummy2.dat` and `border.dat`, the disc's padding, and ends inside `fighter/`.
+
+**Fix (recomp `brawlonline/windows-build` 91d5d72, `dvd.cpp` `PreloadRank`):** the cache takes `item/` and `info/portrite/` first (977 files, 20 MB) and leaves the padding out, so all of `fighter/` and the menus fit too. A PC with little free memory, whose cache is small, has the items as well. Windows only, as the cache is.
+
+**Checked:** built with rbuild.cmd and booted with a Rev 1 ISO: `read cache: 2901 file(s), 1023 MiB`, the number worked out from the disc's file list for the new order (1216 before, as in the report's logs). Not checked: a match, a drive that stalls, the reporter's PC. A song or a mod's file on the SD card still waits for the drive, and so does the thread that talks to the server (its silences count against a player in Ranked).
+
+## 102. The GameCube adapter set in game stopped working in the match (bug report #1206, 2026-12-31)
+
+**Report:** TEQ#951 (launcher 0.2.78, Windows 11): "had gamecube controller, turned on in settings, went to match, once in match controller stopped working. next game i go to type to my opponent and my controller dc's again".
+
+**What the logs show:** the game started with port 1 a standard controller on an Xbox 360 pad (`SIDevice 6`). The player set the GameCube adapter in Dolphin's Controllers window over the game, and `[pad] controllers: P1=Nintendo GameCube Controller` followed. Then `Dolphin's controls: loaded again (on)` came twice with no Controllers window open (as a match started, and later in a match), each time with `[pad] controllers: none` next. The report's Dolphin.ini has `SIDevice0 = 6` again. The adapter and the controller were fine.
+
+**Cause:** the core in the recomp reads Dolphin.ini once at start, and its save (core/compat `IniLayerLoader`) wrote every setting back as read then. Dolphin's window is another program, so its change was only in the file, and the core's next save undid it: the chat box moved, opened or closed, its text size, Options > Screen. The recomp saw the file change and took port 1 away from the adapter.
+
+**Fix:** a save writes only the settings the game itself changed since it last read or wrote the files. If a file is gone, empty or unreadable, everything is written as before. Dolphin itself is unaffected: there the Controllers window is part of the game's own program.
+
+**Checked:** `brawl_online_core_smoke --configtest <scratch folder>` (core/standalone) goes through the report: port 1 set to the adapter by another program, then a save of the chat box's place. It fails on the code before (`SIDevice0 = 6`) and passes now. Not checked: the whole recomp in a match, a real adapter.

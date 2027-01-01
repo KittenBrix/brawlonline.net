@@ -79,6 +79,8 @@ struct TestFrame
   bool shown = false;  // the window was drawn
   std::vector<Name> names;  // the clickable names
   std::vector<std::string> phones;  // whose names a phone was drawn by (mobile players), in order
+  // The small Wii before the name of each member on a real Wii (x0, y0, x1, y1).
+  std::vector<std::array<float, 4>> wii_icons;
   // The lines' text the mouse can select, one piece per row drawn ("bob:", then the message's
   // rows), what is selected (as Copy takes it), and the lines' right-click menu's Copy item.
   struct Text

@@ -5,6 +5,10 @@ import { boxOf, firstControl, isTextBox, nextControl, topOverlay } from "./spati
 
 /** A name whose right-click menu is the player menu (UserName): the menu button opens it for the row it is in. */
 const PLAYER_MENU = "[data-player-menu]";
+/** A row with a right-click menu of its own (a replay's): the menu button opens that one, but on a name in it. */
+const ROW_MENU = "[data-row-menu]";
+/** A row that a click only selects and a double click plays (the highlights'): the confirm button does both. */
+const DOUBLE_CLICK = "[data-double-click]";
 
 type Place = { left: number; right: number; top: number; bottom: number };
 /** The last control a press went to, and where it was: the start again when a list drew it anew or it is gone. */
@@ -214,8 +218,12 @@ export const move = (dir: PadDirection) => {
     stepSlider(from, dir === "right");
     return;
   }
+  if (grabbed === from && from.matches("[data-color-wheel]")) {
+    // It follows the stick itself, smoothly (theme_color_picker.tsx).
+    return;
+  }
   if (from.matches("[role=slider]") && (grabbed === from || dir === "left" || dir === "right")) {
-    // One of our own (the theme's colour wheel): it hears the arrow keys itself, up and down once A has hold of it.
+    // One of our own (the theme's colour wheel): it hears the arrow keys itself, left and right before A has hold of it.
     const [key, code] = ARROWS[dir];
     pressKey(from, key, code);
     return;
@@ -262,15 +270,11 @@ const confirm = (scope: HTMLElement, overlay: boolean) => {
   } else if (!isTextBox(el) && !isSlider(el)) {
     remember(el);
     const { left, top, width, height } = boxOf(el).getBoundingClientRect();
-    el.dispatchEvent(
-      new MouseEvent("click", {
-        bubbles: true,
-        cancelable: true,
-        detail: 1,
-        clientX: left + width / 2,
-        clientY: top + height / 2,
-      }),
-    );
+    const at = { bubbles: true, cancelable: true, clientX: left + width / 2, clientY: top + height / 2 };
+    el.dispatchEvent(new MouseEvent("click", { ...at, detail: 1 }));
+    if (el.matches(DOUBLE_CLICK)) {
+      el.dispatchEvent(new MouseEvent("dblclick", { ...at, detail: 2 }));
+    }
   }
   // (A text box keeps the focus: it is typed in with the keyboard.)
 };
@@ -303,14 +307,15 @@ const back = (scope: HTMLElement, overlay: boolean) => {
   }
 };
 
-/** The right click of what has the focus: the player menu of its row, or its own menu. */
+/** The right click of what has the focus: its row's own menu, the player menu of its row, or its own menu. */
 const openMenu = (scope: HTMLElement) => {
   const el = focused(scope);
   if (!el) {
     return;
   }
   remember(el);
-  const target = el.closest(PLAYER_MENU) ?? el.querySelector(PLAYER_MENU) ?? el;
+  const name = el.closest(PLAYER_MENU) ?? el.querySelector(PLAYER_MENU);
+  const target = (el.matches(ROW_MENU) ? el : name ?? el.closest(ROW_MENU)) ?? el;
   const { left, bottom, height, width } = boxOf(target).getBoundingClientRect();
   target.dispatchEvent(
     new MouseEvent("contextmenu", {

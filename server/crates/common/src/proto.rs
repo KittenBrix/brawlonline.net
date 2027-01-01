@@ -403,6 +403,10 @@ pub enum ClientMessage {
     GameAlive {
         ranked: bool,
     },
+    /// `wii-signin`: a real Wii with no account wants a code to show (`crate::wii_signin`; no `hello`).
+    WiiSignin(crate::wii_signin::WiiSignin),
+    /// `account-call`: a real Wii's call to accounts (`crate::account_call`), or why it could not be read.
+    AccountCall(Result<crate::account_call::AccountCall, String>),
     /// Valid JSON object with a `type` we do not handle.
     Unknown(String),
 }
@@ -462,6 +466,12 @@ pub fn parse_client_message(data: &[u8]) -> Result<ClientMessage, ParseError> {
         crate::speed::SPEED_CHECK => Ok(ClientMessage::SpeedCheck(crate::speed::SpeedCheck::parse(&value))),
         GAME_ALIVE => {
             Ok(ClientMessage::GameAlive { ranked: value.get("ranked").and_then(|r| r.as_bool()).unwrap_or(false) })
+        }
+        crate::wii_signin::WII_SIGNIN => serde_json::from_value::<crate::wii_signin::WiiSignin>(value)
+            .map(ClientMessage::WiiSignin)
+            .map_err(|e| ParseError::Malformed(crate::wii_signin::WII_SIGNIN, e.to_string())),
+        crate::account_call::ACCOUNT_CALL => {
+            Ok(ClientMessage::AccountCall(crate::account_call::AccountCall::parse(&value)))
         }
         _ => Ok(ClientMessage::Unknown(kind)),
     }

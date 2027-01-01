@@ -39,6 +39,7 @@ const Info<int> ONLINE_NETPLAY_PORT{{System::Main, "Online", "NetplayPort"}, 262
 const Info<bool> ONLINE_FORCE_LAN_IP{{System::Main, "Online", "ForceLanIP"}, false};
 const Info<std::string> ONLINE_LAN_IP{{System::Main, "Online", "LanIP"}, ""};
 const Info<bool> ONLINE_UPNP{{System::Main, "Online", "UPnP"}, true};
+const Info<std::string> ONLINE_UPNP_LOSING_ROUTER{{System::Main, "Online", "UPnPLosingRouter"}, ""};
 const Info<bool> ONLINE_IPV6{{System::Main, "Online", "IPv6"}, true};
 const Info<std::string> ONLINE_MM_HOST6{{System::Main, "Online", "MatchmakingHost6"}, ""};
 
@@ -155,6 +156,14 @@ ChosenNetwork GetChosenNetwork()
   n.mask = ~u32{0} << (32 - prefix);
   n.network = *ip & n.mask;
   return n;
+}
+
+std::string GetChosenAdapterAddress()
+{
+  if (!Get(ONLINE_FORCE_LAN_IP))
+    return {};
+  const auto parts = SplitString(Get(ONLINE_LAN_IP), '/');
+  return parts.size() == 2 && ParseIpv4(parts[0]) ? parts[0] : std::string();
 }
 
 ChosenNetwork GetChosenNetwork(const std::string& internet_address)

@@ -31,7 +31,11 @@
 
 namespace PPOM {
 
+#if defined(WII_LOCAL) || defined(WII_BENCH)
+    const u32 MAGIC = 0x50504F57; // "PPOW": the test's "Wii" is our Dolphin, whose GameBridge must not answer it
+#else
     const u32 MAGIC = 0x50504F4D; // "PPOM"
+#endif
     // 4: 3-4 player matches (docs/nplayer/setup.md): each player's team, the stage pickers, the
     // elimination order, the per-port "gone" flags and the teams switch in SESSION (0x220), the
     // lock-in's team in LOCAL.
@@ -419,7 +423,14 @@ namespace PPOM {
     // Each player's own values travel with their lock-in; the match applies each port's layout on
     // both machines (online_match.cpp, the ipPadConfig hook), so everyone keeps their own buttons.
     const int LAYOUT_SIZE = 0x2D;
-    enum PortValueFlags { PV_TAG = 1 };   // the values are a tag's (else: the game's defaults)
+    enum PortValueFlags {
+        PV_TAG = 1,       // the values are a tag's (else: the game's defaults)
+        // Locked in on a CSS that shows a player without a slot colour pick in red (any but a
+        // room's, whose panels show each slot's own colour). When every player has it, those
+        // without a pick get red first in the match too (online_match.cpp slotColours). Still v15:
+        // an older Dolphin clears it, and the match is then coloured as before on every machine.
+        PV_SHOWN_RED = 2
+    };
 
     // The most stocks a pick on the STOCKS box can say (stock control; Dolphin's PeerData
     // MAX_PICKED_STOCKS, the server's rules.rs).
@@ -670,6 +681,8 @@ namespace PPOM {
                           // eliminated (1 = first out; ports out on the same frame share it),
                           // 0 = still in. Dolphin reads it at the game's end for the placings.
         // Rooms (Dolphin, while in a room and no match runs): the room's view of this slot.
+        // Direct, until the next game is set up: only SLOT_READY, roomChar and roomCostume of the
+        // players locked in for it (the stage select's player strip, OnlineMatch::sssRecords).
         u8 roomSlot;      // RoomSlotBits
         u8 roomTeam;      // the player's colour (TEAM_*), TEAM_NONE empty
         u8 roomChar;      // gmCharacterKind of the player's lock-in while SLOT_READY, else 0xFF
@@ -1081,12 +1094,15 @@ namespace PPOM {
         u8 looks[SESSION_PLAYERS];    // +0x0C per in-game port, the match: the skin of this machine's that
                                       // the port shows here, 0 none: two ports with the same one look the
                                       // same, whatever their costumes (online_match.cpp, colour clash)
-        u32 _reserved0;       // +0x10
+        u32 songWanted;       // +0x10 Dolphin: the song a replay's game played (songPicked, as recorded),
+                              // 0 none (training_room.cpp hkPickBgm)
         u8 offlineSlot;       // +0x14
         u8 ownSlot;           // +0x15
         u8 count;             // +0x16, entries of map
         u8 _pad;
-        u32 _reserved2[2];    // +0x18
+        u32 songPicked;       // +0x18 game: the song last drawn from a tracklist, by what it is in any
+                              // list: a card song's file name, hashed (bit 31), else its id; 0 none
+        u32 _reserved2;       // +0x1C
         SkinSlot map[SKIN_MAP];   // +0x20
         // Pictures (skins.cpp):
         u32 picsBase;         // +0x220 game: its four 64 KB picture buffers (port p's at + p * 64 KB), 0 none
@@ -1121,7 +1137,11 @@ namespace PPOM {
         Debug debug;
         Build build;
         Layout layout;
+#ifndef WII_PLAYER
         Skins skins;
+#else
+        struct { u8 ownSlot, looks[SESSION_PLAYERS], _pad[3]; } skins;   // never set: a console has none
+#endif
     };
 
     // The lock-in (LOCAL): write it and bump its sequence.

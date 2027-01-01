@@ -20,6 +20,9 @@
 #include "online_menu.h"
 #include "training_room.h"
 #include "ppom.h"
+#ifdef WII_NATIVE
+#include "wii/menu.h"
+#endif
 #include "netmenu.h"
 #include "room_play.h"
 #include "special_box.h"
@@ -59,7 +62,9 @@ extern "C" {
     u8 g_cssTeamColours = 0;
     u8 g_cssTeamStep = 0;
     // SKINS panels (cssCostumeTaken): the CSS slots of the other panels that show a skin.
+#ifndef WII_NATIVE
     const u8* g_cssSkinPanels = PPOM::g_block.skins.panels;
+#endif
     // Tests (harness, through PPOnlineMain.map): Ranked's ping check popup (tickPingPopup).
     struct PingPopupDebug {
         u32 shown;      // frames it was up
@@ -115,10 +120,8 @@ namespace OnlineMenu {
         u8 quitNoticePort;                  // whose quit it is
         bool quitHold;                      // Ranked / a room's set: on the CSS after a quit until
                                             // every player pressed START (quitHolding)
-        u32 lastButtons;
         u32 startGuard;         // frames START presses are dropped after the keypad (see codeEntered)
         bool cssSeen;           // the online CSS was up last frame (holdBGuard)
-        bool bGuard;            // B still held from before this CSS: taken out until released
         bool sssStartHeld;      // START is down since before the stage select opened (sssStartGuard)
         bool startOnLanding;    // START pressed while the coin flew to its place (startWithCoinUp)
         bool startDropHeld;     // the START that put the coin down is still held
@@ -217,7 +220,6 @@ namespace OnlineMenu {
         u8 pingChoice;
         s8 pingStick;
         u32 pingButtons;    // the controllers' buttons last frame (the popup's own presses)
-        bool pingRelease;
         char pingNotice[PPOM::ERROR_LEN];
         u32 pingNoticeFrames;
         bool pingRequeue;
@@ -266,7 +268,7 @@ namespace OnlineMenu {
     static const u32 SEL_CHAR_TEXT = 0x806828C4;
     static const u32 SEL_CHAR_TEXT_END = 0x806A07F0;
 
-    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
+    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < MEM2_END); }
 
     // gfPadSystem (g_gfPadSystem 0x805A0040, BrawlHeaders gf_pad_system.h): gfPadStatus arrays
     // of 8 pads at +0x244 (debug = "sys", what getSysPadStatus returns), +0x444 (game), +0x644
@@ -333,14 +335,52 @@ namespace OnlineMenu {
         return (u16)(out & ((PPOM::ASL_HIGH << 8) | 0x7F) & ~0x100u);   // (A: 0x100)
     }
 
+    // Buttons held from before: each controller's own, each until that controller lets it go. Never
+    // "until no controller holds anything": a second controller plugged in with a trigger or button
+    // that reads as held kept START dead on the online CSS until the adapter was unplugged (bug
+    // report #1134).
+    struct HeldBefore {
+        u32 pads[PADS];
+
+        void arm(u32 mask)
+        {
+            for (int p = 0; p < PADS; p++) pads[p] = mask;
+        }
+        void tick()
+        {
+            u8* ps = padSystem();
+            if (!ps) return;
+            for (int p = 0; p < PADS; p++) {
+                const volatile u32* f = (const volatile u32*)(ps + 0x244 + 0x40 * p);
+                pads[p] &= f[0] | f[2] | f[3];
+            }
+        }
+    };
+    static HeldBefore s_heldPress;   // no press of these counts for the plugin (heldPresses)
+    static HeldBefore s_heldB;       // taken out of the pads (holdBGuard)
+    static HeldBefore s_heldPing;    // A and B still down as the ping popup closed: taken out too
+
+    // This frame's presses of every controller, without what each holds from before.
+    static u32 heldPresses()
+    {
+        s_heldPress.tick();
+        u8* ps = padSystem();
+        if (!ps) return 0;
+        u32 b = 0;
+        for (int p = 0; p < PADS; p++) {
+            b |= *(volatile u32*)(ps + 0x244 + 0x40 * p + 0xC) & ~s_heldPress.pads[p];
+        }
+        return b;
+    }
+
     // The lowest pad whose pressed field (0xC) has `mask` this frame (GameCube ports first, then
-    // the Wii Remotes), -1 none.
+    // the Wii Remotes), -1 none. A press heldPresses leaves out is none here either.
     static int pressedPort(u32 mask)
     {
         u8* ps = padSystem();
         if (!ps) return -1;
         for (int p = 0; p < PADS; p++) {
-            if (*(volatile u32*)(ps + 0x244 + 0x40 * p + 0xC) & mask) return p;
+            if (*(volatile u32*)(ps + 0x244 + 0x40 * p + 0xC) & mask & ~s_heldPress.pads[p]) return p;
         }
         return -1;
     }
@@ -360,23 +400,44 @@ namespace OnlineMenu {
     }
     static void maskStart() { maskButtons(BTN_START); }
 
+    // Takes what `held` still has out of the pad statuses of the controller that holds it, and out
+    // of the merged pads (+0x844 on).
+    static void maskHeld(HeldBefore& held)
+    {
+        u8* ps = padSystem();
+        if (!ps) return;
+        held.tick();
+        u32 all = 0;
+        for (int p = 0; p < PADS; p++) {
+            const u32 mask = held.pads[p];
+            if (!mask) continue;
+            all |= mask;
+            for (u32 off = 0x244; off < 0x844; off += 0x200) {
+                u32* f = (u32*)(ps + off + 0x40 * p);
+                for (int i = 0; i < 6; i++) f[i] &= ~mask;
+            }
+        }
+        if (!all) return;
+        for (u32 off = 0x844; off < 0x944; off += 0x40) {
+            u32* f = (u32*)(ps + off);
+            for (int i = 0; i < 6; i++) f[i] &= ~all;
+        }
+    }
+
     // Holding B on the CSS is Brawl's own way out (the hand's counter, see cssBPressed): back to
     // the ONLINE page, which leaves a set or a room. A B still held from the scene before must not
     // count: a ranked stage select takes B out (it never leaves before the steps are done), and
     // a player who held it there while the opponent picked was on the CSS with B held when the
     // stage select left by itself, and the counter took them out of the set (harness, 2026-10-12).
-    // So a B down when the online CSS comes up is taken out of every pad until it is released;
-    // a new hold leaves as before. The current field (+0x0) is the fresh read, before any mask.
+    // So a B down when the online CSS comes up is taken out of its controller's pads until it is
+    // released; a new hold leaves as before.
     static void holdBGuard()
     {
-        const bool down = (padButtons(0x0) & BTN_B) != 0;
         if (!s.cssSeen) {
             s.cssSeen = true;
-            s.bGuard = down;
-        } else if (!down) {
-            s.bGuard = false;
+            s_heldB.arm(BTN_B);
         }
-        if (s.bGuard) maskButtons(BTN_B);
+        maskHeld(s_heldB);
     }
 
     // The same for START on the online stage select, where it is a random stage: the CSS takes it
@@ -863,6 +924,7 @@ namespace OnlineMenu {
         // player's port on every machine (online_match.cpp).
         noteOwnSlotColour();
         pv.slotColour = lockSlotColour();
+        if (!roomCss()) pv.flags |= PPOM::PV_SHOWN_RED;
         // The coin's CSS id (RANDOM's when on it, which Dolphin shows the others instead of the
         // character drawn: COSTUME_RANDOM), the character drawn.
         // The special modes' picks (v9): the panel's stamina HP, the All-Star roster.
@@ -1101,6 +1163,47 @@ namespace OnlineMenu {
         if (s.mode >= 0) cssSlotColours();   // the match's colours out of the lines
     }
 
+    static void endCss(int code)
+    {
+        u32 mgr = *(u32*)0x805A0060;
+        if (!isPtr(mgr)) return;
+        *(int*)(mgr + 0x284) = code;
+        *(int*)(mgr + 0x288) = 2;
+    }
+
+#ifdef WII_NATIVE
+    // A console reads the CSS's files for about 0.6 s, and the CSS that a set's last strike comes back
+    // to is left on its first frames. A scene that ends gives its file requests back
+    // (gfFileIOHandle's release, 0x80021FAC), and one the file thread is reading for goes to the pool
+    // at once: the next request is made in it, and the read that ends then writes its size, address and
+    // "ready" there (board card 2758: the match's ft_fox.rel was sc_selcharacter.pac, and Ranked's game
+    // 1 hung while it loaded). So the CSS is left once it is up and nothing is being read.
+    static const int LEAVE_MAX_FRAMES = 600;
+    static int s_leaveCode;           // the exit code that waits, 0 = none
+    static int s_leaveFrames;
+    static bool cssReads()
+    {
+        if (!cssTask()) return true;  // made once sc_selcharacter.pac and sc_selcharacter2.pac are read
+        // gfFileIOManager+8: the queue of the requests still to be read, the one being read included;
+        // its list at +0x18, the number at the list's +2.
+        const u32 files = *(u32*)0x8059FFF4;
+        const u32 queue = isPtr(files) ? *(u32*)(files + 8) : 0;
+        const u32 list = isPtr(queue) ? *(u32*)(queue + 0x18) : 0;
+        return isPtr(list) && *(volatile u16*)(list + 2);
+    }
+
+    // True while the CSS waits to be left: nothing else happens on it.
+    static bool tickLeave()
+    {
+        if (!s_leaveCode) return false;
+        if (cssReads() && ++s_leaveFrames < LEAVE_MAX_FRAMES) return true;
+        const int code = s_leaveCode;
+        s_leaveCode = s_leaveFrames = 0;
+        endCss(code);
+        return true;
+    }
+#endif
+
     // Leave the CSS scene with an exit code (the scene manager's own mechanism, as every scene
     // does): 1 = go on, which sqNetAnyOkiraku turns into the stage select (state 3), where
     // online_match.cpp takes over.
@@ -1111,10 +1214,14 @@ namespace OnlineMenu {
         // out watches the room's game, whose match setup writes the tables too).
         const PPOM::Session& se = PPOM::g_block.session;
         if (roomCss() && allStarOn(se)) saveAllStarTables(true);
-        u32 mgr = *(u32*)0x805A0060;
-        if (!isPtr(mgr)) return;
-        *(int*)(mgr + 0x284) = code;
-        *(int*)(mgr + 0x288) = 2;
+#ifdef WII_NATIVE
+        if (cssReads()) {
+            s_leaveCode = code;   // tickLeave
+            return;
+        }
+        s_leaveCode = 0;
+#endif
+        endCss(code);
     }
 
     static int sessionGame()
@@ -1463,13 +1570,18 @@ namespace OnlineMenu {
     }
 
     // P+'s "Reset Tag when Unplugged" (standardtoaster, HOOK @ $80695264) sets the panel's tag
-    // (+0x1C8) to -1 every frame its controller is unplugged, and the plate goes on printing the
-    // tag. Plugged in again, the panel showed the tag and the match had none: a recomp's P1 goes
-    // to another controller a few seconds into its first CSS (its GameCube controller after a
-    // pad found first), and that player's set started without the tag on the plate (bug report
-    // #452). Online the tag stays: while the local panel's controller is away the tag noted is
-    // kept, and once it is back (a few frames, until P+'s code has stopped) the panel gets it
-    // again unless the player picked another. True while it does: not the player's choice.
+    // (+0x1C8) to the pad's error, -1, every frame its controller is unplugged, and the plate goes
+    // on printing the tag. Plugged in again, the panel showed the tag and the match had none: a
+    // recomp's P1 goes to another controller a few seconds into its first CSS (its GameCube
+    // controller after a pad found first), and that player's set started without the tag on the
+    // plate (bug report #452). Online the tag stays: while the local panel's controller is away the
+    // tag noted is kept, and once it is back (a few frames, until P+'s code has stopped) the panel
+    // gets it again unless the player picked another. True while it does: not the player's choice.
+    // Away is any error of the pad's (gfPadStatus+0x38), as P+'s hook has it, not only -1 (no
+    // controller): a GameCube adapter's port whose controller is pulled out goes on answering with
+    // the error bit set (GCAdapter.cpp PAD_ERR_STATUS), which PADRead gives as -3 (transfer) for as
+    // long as it is away. The panel's tag (-3) was then noted as none, the player's choice (bug
+    // report #1151).
     static const int TAG_REPLUG_FRAMES = 10;
     static int s_tagReplug = 0;
     static bool keepTagThroughUnplug()
@@ -1478,7 +1590,7 @@ namespace OnlineMenu {
         const int pad = panelPad(area);
         u8* ps = padSystem();
         if (pad < 0 || !ps) return false;
-        if (*(volatile s8*)(ps + 0x244 + 0x40 * pad + 0x38) == -1) {
+        if (*(volatile s8*)(ps + 0x244 + 0x40 * pad + 0x38) != 0) {
             s_tagReplug = TAG_REPLUG_FRAMES;
             return true;
         }
@@ -2363,6 +2475,9 @@ namespace OnlineMenu {
     extern "C" float g_rankLook[2] = {16.69f, 16.16f};
     static bool badgeWanted(const char* text)
     {
+#ifdef WII_NATIVE
+        return false;
+#endif
         return s.mode == PPOM::MODE_RANKED && s.rankBadge != 0 && text == s.rankText && !roomCss() &&
                !gamesButtonShown();
     }
@@ -2729,6 +2844,7 @@ namespace OnlineMenu {
             "bctr\n\t");
     }
 
+#ifndef WII_NATIVE   // (skins: a console has none)
     // incCharColorNo / decCharColorNo (sel_char+0x17968 / +0x17A7C) step over a costume that another
     // panel shows of the same character. Not when that panel shows a skin (SKINS panels, 1 + the slot): the
     // slot is this machine's own for it, and this player picks the same skin there (the later of the two
@@ -2763,6 +2879,7 @@ namespace OnlineMenu {
     __attribute__((naked)) void cssNextCostumeTaken() { CSS_COSTUME_TAKEN("0xA2DC"); }
     __attribute__((naked)) void cssPrevCostumeTaken() { CSS_COSTUME_TAKEN("0xA3EC"); }
 
+#endif
     // setCharPic(area, css, kind, costume, isTeam, team, teamSet), sel_char+0x14B68 (0x8069742C)
     // `stwu r1,-0x80(r1)`, its first instruction: online, isTeam (r7) 0, so the portrait is the
     // costume's (with isTeam it is findCharTeamColorNo's, the team's). Back at +0x14B6C.
@@ -2873,8 +2990,12 @@ namespace OnlineMenu {
     bool randomFilterBlocked()
     {
         if (!g_onlineCss || s.mode < 0) return false;
-        return g_onlineCssLock != 0 || s.playback || s.pingUp || s.lastButtons == 0xFFFFFFFF ||
-               CodeEntry::active() || RoomRules::isOpen();
+        return g_onlineCssLock != 0 || s.playback || s.pingUp || CodeEntry::active() || RoomRules::isOpen();
+    }
+
+    bool padHeldFromBefore(int pad)
+    {
+        return g_onlineCss && s.mode >= 0 && pad >= 0 && pad < PADS && s_heldPress.pads[pad] != 0;
     }
 
     void install(CoreApi* api)
@@ -2889,8 +3010,10 @@ namespace OnlineMenu {
         api->sySimpleHookRel(0x7CCC, reinterpret_cast<void*>(cssSwitchButtons), 10);
         api->sySimpleHookRel(0x88B4, reinterpret_cast<void*>(cssPanelClick), 10);
         api->sySimpleHookRel(0x14B68, reinterpret_cast<void*>(cssCharPic), 10);
+#ifndef WII_NATIVE
         api->sySimpleHookRel(0x17A14, reinterpret_cast<void*>(cssNextCostumeTaken), 10);
         api->sySimpleHookRel(0x17B24, reinterpret_cast<void*>(cssPrevCostumeTaken), 10);
+#endif
         api->sySimpleHookRel(0x6D24, reinterpret_cast<void*>(cssCoinTile), 10);
         api->sySimpleHookRel(0xA2E0, reinterpret_cast<void*>(cssCoinHome), 10);
         api->sySimpleHookRel(0xDDB0, reinterpret_cast<void*>(cssReadyBanner), 10);
@@ -2916,7 +3039,7 @@ namespace OnlineMenu {
         s.codePreset = false;
         s.startPad = 0;
         s.startAlt = 0;
-        s.lastButtons = 0xFFFFFFFF;   // ignore buttons held from the menu
+        s_heldPress.arm(0xFFFFFFFF);   // ignore buttons held from the menu
         s.searchSeq = 0;
         s.pollPending = false;
         s.status[0] = 0;
@@ -2945,6 +3068,8 @@ namespace OnlineMenu {
         // after Unranked, Ranked and 2v2 (2026-11-02), on the mode's button (B: WITH ANYONE).
         bool friends = mode == PPOM::MODE_DIRECT || mode == PPOM::MODE_TEAMS;
         g_onlineReturnPage = 0;
+        s.quitHold = false;   // (nor the last visit's quit)
+        s.quitNoticeFrames = 0;
         g_onlineFriendsCursor = friends ? 1 : 0;
         g_anyoneReturn = friends ? 0 : 1;
         if (!friends) NetMenu::setReturnButton(mode == PPOM::MODE_UNRANKED ? 0 : mode == PPOM::MODE_RANKED ? 1 : 2);
@@ -2971,6 +3096,7 @@ namespace OnlineMenu {
         // on the menus anyway).
         if ((roomCss() || s.mode == PPOM::MODE_TWOS) && roomActive()) postRoom(PPOM::ROOM_LEAVE, 0, 0, NULL);
         undoRestore();   // the offline CSSs start as without the remembered pick (PR #79)
+        RoomCss::releaseRecords();   // ... and without the room's four players
         s.roomEntry = ROOM_ENTRY_NONE;
         s.mode = -1;
         s.codePreset = false;
@@ -3114,7 +3240,7 @@ namespace OnlineMenu {
             // bad one comes back as the room's error ("Ruleset not found.").
             postRoom(PPOM::ROOM_RULESET, 0, 0, code);
             s.roomError = false;
-            s.lastButtons = 0xFFFFFFFF;   // as a room code's START, below
+            s_heldPress.arm(0xFFFFFFFF);   // as a room code's START, below
             s.startGuard = START_GUARD_FRAMES;
             return;
         }
@@ -3123,12 +3249,12 @@ namespace OnlineMenu {
             postRoom(PPOM::ROOM_JOIN, 0, 0, code);
             s.roomError = false;
             s.roomText[0] = 0;
-            // The keypad's START is still down: no press counts until every button is up (or it
+            // The keypad's START is still down: it is no press until it is let go (or it
             // opens the keypad again before Dolphin's answer is in). The pad system can also
             // report the keypad's START press again a few frames after the keypad closed, with
             // START already up (seen in harness/tests/test_rooms_game.py: the joiner locked in
             // on arriving), so START presses are dropped for a short while as well.
-            s.lastButtons = 0xFFFFFFFF;
+            s_heldPress.arm(0xFFFFFFFF);
             s.startGuard = START_GUARD_FRAMES;
             return;
         }
@@ -3220,6 +3346,17 @@ namespace OnlineMenu {
     // game), a set's quit game from its first step. Dolphin is asked no step meanwhile (pollStep),
     // so no step's timer runs. True while holding.
     static bool stepSession();
+
+    // The hold is its own session's: gone with it, whoever ended it. quitHolding below runs only
+    // while connected, so an opponent who quit and then left kept the hold on into the next set.
+    // No step is asked for under it, and Dolphin measures Ranked's ping check on those: the new
+    // opponent waited for the check, never got to ready up, and no set started until the game was
+    // restarted; leaving them lost points (bug report #1213).
+    static void dropQuitHold()
+    {
+        if (s.quitHold && !stepSession()) s.quitHold = false;
+    }
+
     static bool quitHolding(u32 pressed, int game, bool locked)
     {
         if (!s.quitHold) return false;
@@ -3370,6 +3507,15 @@ namespace OnlineMenu {
     {
         return s.mode == PPOM::MODE_RANKED || (roomCss() && s.roomStepSss) ? &s.step : NULL;
     }
+
+#ifdef WII_NATIVE
+    bool rankedMatchReady()
+    {
+        const PPOM::Session& se = PPOM::g_block.session;
+        return s.mode == PPOM::MODE_RANKED && s.phase == PH_CONNECTED && !s.quitHold && !g_onlineMatchGame &&
+               se.state == PPOM::SS_MATCH_READY && se.game && s.lockedGame == se.game;
+    }
+#endif
 
     bool stepsDecideStage() { return s.mode == PPOM::MODE_RANKED || (roomCss() && s.roomStepSss); }
 
@@ -5551,12 +5697,9 @@ namespace OnlineMenu {
         if (!pingPopupStep()) {
             if (s.pingUp) {
                 s.pingUp = false;
-                s.pingRelease = true;
+                s_heldPing.arm(BTN_A | BTN_B);
             }
-            if (s.pingRelease) {
-                if (padButtons(0x0) & (BTN_A | BTN_B)) maskButtons(BTN_A | BTN_B);
-                else s.pingRelease = false;
-            }
+            maskHeld(s_heldPing);
             return false;
         }
         const u32 buttons = padButtons(0x0);
@@ -5657,6 +5800,7 @@ namespace OnlineMenu {
         }
     }
 
+#ifndef WII_NATIVE
     // The hand that does not obey, written to the log (bug report #966, SAPH#72: "cursor can
     // sometimes lock making you unable to change characters", in a room, back from a game: the
     // token went up and came down on the same character 3.3 s later, the hand over no other one in
@@ -5740,6 +5884,8 @@ namespace OnlineMenu {
         if (handLasts(apart, s_handApart, 45, HAND_APART)) reportHand("apart", area, hand, coin, at);
     }
 
+#endif
+
     bool pingPopup(PingPopup* out)
     {
         if (!s.pingUp || !pingPopupStep() || !g_onlineCss) return false;
@@ -5789,6 +5935,15 @@ namespace OnlineMenu {
         // In a match: nothing that differs between the machines may change the game while the
         // match runs under rollback, so no mailbox here (OnlineMatch::tickMatch only reacts to
         // a disconnect, which Dolphin reports after the rollback session has ended).
+#ifdef WII_STAGING
+        // Playback seats never enter Nintendo WFC. Use the ordinary Versus
+        // selection data while the menu constructs the fighter panels.
+        if (s.playback && strcmp(scene, "scSelctCharacter") == 0) {
+            u32 gg = *(u32*)0x805A00E0;
+            u32 sel = isPtr(gg) ? *(u32*)(gg+0x10) : 0;
+            if (isPtr(sel)) *(u8*)(sel+4)=0;
+        }
+#endif
         if (strcmp(scene, "scMelee") == 0) {
             s.stepFloor = s.stepSeq;
             // The Code Menu's activation is OFF online (codeMenuOff), so it does not open; this
@@ -5900,10 +6055,19 @@ namespace OnlineMenu {
             s.startOnLanding = false;
             s_tagReplug = 0;
             s_padTiltKnown = false;
+#ifndef WII_NATIVE
             s_handStill = s_handBusy = s_handApart = s_handTold = 0;
+#endif
             PPOM::g_block.debug.scratch[1] = 0;
+#ifdef WII_NATIVE
+            s_leaveCode = s_leaveFrames = 0;
+#endif
             return;
         }
+#ifdef WII_NATIVE
+        if (tickLeave()) return;
+#endif
+        dropQuitHold();
         holdBGuard();
         tickRoomLeave();
 
@@ -5915,12 +6079,7 @@ namespace OnlineMenu {
             s.tagChosen = true;
         }
         u32 b = padButtons(0x8);
-        u32 pressed = padButtons(0xC);
-        if (s.lastButtons == 0xFFFFFFFF) {
-            // ignore buttons still held from the menu until they are released
-            pressed = 0;
-            if (!b) s.lastButtons = 0;
-        }
+        u32 pressed = heldPresses();   // (without the buttons still held from the menu)
         if (s.startGuard) {
             s.startGuard--;
             pressed &= ~BTN_START;
@@ -5959,6 +6118,9 @@ namespace OnlineMenu {
             // Z would leave). Its match starts once SESSION has it, as a connected game's does.
             maskButtons(BTN_START | BTN_B | BTN_Z);
             const PPOM::Session& se = PPOM::g_block.session;
+#ifdef WII_STAGING
+            if (se.game == 2 && se.state == PPOM::SS_LOBBY) s.playbackPending = true;
+#endif
             if (s.playbackPending && se.state == PPOM::SS_MATCH_READY && se.game) {
                 s.playbackPending = false;
                 g_onlineMatchGame = se.game;
@@ -5973,7 +6135,18 @@ namespace OnlineMenu {
             }
             return;
         }
+#ifndef WII_NATIVE   // (notes for a bug report's log, which a Wii has not)
         watchHand();
+#endif
+#if defined(WII_STAGING) && defined(WII_TRAINING_TEST)
+        // Private controller script. Drive the normal coin and search handlers
+        // only on the idle or unlocked rematch grid for Direct and Unranked.
+        static unsigned gridTicks;
+        if ((s.mode == PPOM::MODE_UNRANKED || s.mode == PPOM::MODE_DIRECT) && (s.phase == PH_IDLE || (s.phase == PH_CONNECTED && sessionGame() && !lockedIn())) &&
+            !CodeEntry::active() && !TrainingRoom::active() && playerArea()) {
+            if (++gridTicks % 36 == 0) pressed |= BTN_START;
+        } else gridTicks = 0;
+#endif
         startWithCoinUp(pressed, b);
         // After a pair room whose search goes on (searching again): back to the waiting room, as
         // after the search's START.
@@ -6007,7 +6180,16 @@ namespace OnlineMenu {
         }
         // 2v2: the group ended on the plain CSS: search again (once SESSION has the party's code
         // back), or back to the party's CSS (built again, as for a launcher join).
+#ifdef WII_NATIVE
+        // When somebody leaves in-game, prepareCss can already have
+        // rebuilt the party panels before the end notice is delivered.
+        // Requeue from either layout. A return-only notice still needs
+        // a reload solely when the party panels are absent.
+        const bool twosBack = !twosParty() || s.twosRequeue;
+        if (s.mode == PPOM::MODE_TWOS && twosBack && s.phase == PH_IDLE && !CodeEntry::active()) {
+#else
         if (s.mode == PPOM::MODE_TWOS && !twosParty() && s.phase == PH_IDLE && !CodeEntry::active()) {
+#endif
             const bool partyBack = !roomActive() || (PPOM::g_block.session.roomFlags & PPOM::RF_IN);
             if (s.twosRequeue && partyBack) {
                 startTwosSearch();
@@ -6090,7 +6272,7 @@ namespace OnlineMenu {
         s.quitHold = s.mode == PPOM::MODE_RANKED ||
                      (roomCss() && play.valid && play.setOn && !(play.setFlags & PPOM::SET_FINISHED));
         // The quit's own START may still be held when the CSS comes: no ready until it is let go.
-        if (s.quitHold) s.lastButtons = 0xFFFFFFFF;
+        if (s.quitHold) s_heldPress.arm(0xFFFFFFFF);
         s.quitNoticePort = (u8)port;
     }
 

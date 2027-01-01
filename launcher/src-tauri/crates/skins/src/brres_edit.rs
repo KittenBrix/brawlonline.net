@@ -11,8 +11,12 @@
 //! The game finds a texture by name through the group's Patricia tree (NW4R ResDic), so the groups
 //! get real trees ([`dict_tree`], as wszst's lib-brres.c `calc_brres_entry` builds them).
 
-use ppo_brawl_assets::formats::gx::{gx_format, palette_format};
+use crate::extra_slots::Image;
+use crate::texture_encode::{encode, scaled};
+use ppo_brawl_assets::formats::brres::parse_tex0;
+use ppo_brawl_assets::formats::gx::{decode_gx, gx_format, gx_image_size, is_paletted, palette_format};
 use ppo_brawl_assets::js::{put_i32be, put_u16be, put_u32be, read_i32be, read_u16be, read_u32be};
+use std::collections::BTreeMap;
 
 /// A texture to add: its name and where its pixels come from.
 pub struct NewTexture {
@@ -214,6 +218,7 @@ fn write_group(out: &mut [u8], at: usize, entries: &[(Vec<u8>, usize, usize)]) {
 
 const TEXTURES: &[u8] = b"Textures(NW4R)";
 const PALETTES: &[u8] = b"Palettes(NW4R)";
+const MODELS: &[u8] = b"3DModels(NW4R)";
 
 /// `brres` with `adds` added to its textures (a name it already has is replaced).
 pub fn add_textures(brres: &[u8], adds: &[NewTexture]) -> Result<Vec<u8>, String> {
@@ -572,6 +577,84 @@ pub fn sizes(brres: &[u8]) -> Option<Vec<(String, usize)>> {
     Some(apart(brres)?.into_iter().map(size).collect())
 }
 
+/// How often a texture may be halved, and how small a side of it may get.
+const HALVED: usize = 2;
+const SMALLEST: u32 = 32;
+
+/// The sub-file `tex` at half its width and height: its own next level where it has more of them, otherwise made from the
+/// first. None for a palette's (an average of two colours is none of it), and one that is small or no power of two.
+fn halved(tex: &[u8]) -> Option<Vec<u8>> {
+    let (from, size) = half_of(tex)?;
+    let t = parse_tex0(tex, "").ok()?;
+    let mut out = tex[..0x40].to_vec();
+    if t.mip_count > 1 {
+        out.extend_from_slice(tex.get(0x40 + from..0x40 + from + size)?);
+    } else {
+        let mut rgba = decode_gx(t.format, &t.pixels, t.width as usize, t.height as usize, None).ok()?;
+        if matches!(t.format, gx_format::I4 | gx_format::I8) {
+            // (Read as see-through where they are dark.)
+            rgba.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+        }
+        let img = Image { width: t.width, height: t.height, rgba };
+        out.extend(encode(t.format, &scaled(&img, t.width / 2, t.height / 2))?);
+    }
+    put_u16be(&mut out, (t.width / 2) as u16, 0x1C);
+    put_u16be(&mut out, (t.height / 2) as u16, 0x1E);
+    let levels = (t.mip_count - 1).max(1);
+    put_i32be(&mut out, levels, 0x24);
+    put_u32be(&mut out, ((levels - 1) as f32).to_bits(), 0x2C);
+    let size = out.len() as i32;
+    put_i32be(&mut out, size, 4);
+    Some(out)
+}
+
+/// By a texture's head: how long its first level is, and all that is left of it at half its size ([`halved`]).
+fn half_of(tex: &[u8]) -> Option<(usize, usize)> {
+    let (w, h) = (u32::from(read_u16be(tex, 0x1C).ok()?), u32::from(read_u16be(tex, 0x1E).ok()?));
+    let (format, levels) = (read_u32be(tex, 0x20).ok()?, rd32(tex, 0x24).ok()?);
+    if !tex.starts_with(b"TEX0") || rd32(tex, 0x10).ok()? != 0x40 || is_paletted(format) || rd32(tex, 0x18).ok()? != 0 {
+        return None;
+    }
+    if !w.is_power_of_two() || !h.is_power_of_two() || w.min(h) < 2 * SMALLEST || !(0..=11).contains(&levels) {
+        return None;
+    }
+    let level = |n: i32| gx_image_size(format, (w >> n).max(1) as usize, (h >> n).max(1) as usize).ok();
+    let left = (1..levels.max(2)).map(level).sum::<Option<usize>>()?;
+    let first = level(0)?;
+    let there = tex.len() - 0x40;
+    (there >= first && (levels < 2 || there >= first + left)).then_some((first, left))
+}
+
+/// The textures of `brres` that [`with_halved`] can make smaller, each with its size as it is, halved once, twice.
+pub fn halves(brres: &[u8]) -> Vec<(String, Vec<usize>)> {
+    let sizes = |tex: &[u8]| {
+        let mut head = tex.to_vec();
+        let mut out = vec![tex.len()];
+        while let Some((_, left)) = half_of(&head).filter(|_| out.len() <= HALVED) {
+            out.push(0x40 + left);
+            let (w, h, levels) = (read_u16be(&head, 0x1C).ok()?, read_u16be(&head, 0x1E).ok()?, rd32(&head, 0x24).ok()?);
+            put_u16be(&mut head, w / 2, 0x1C);
+            put_u16be(&mut head, h / 2, 0x1E);
+            put_i32be(&mut head, (levels - 1).max(1), 0x24);
+            head.truncate(0x40 + left);
+        }
+        Some(out).filter(|o| o.len() > 1)
+    };
+    let one = |(name, tex, _): NewSub| Some((String::from_utf8(name).ok()?, sizes(&tex?)?));
+    apart(brres).unwrap_or_default().into_iter().filter_map(one).collect()
+}
+
+/// `brres` with each texture in `times` halved that often.
+pub fn with_halved(brres: &[u8], times: &BTreeMap<String, usize>) -> Option<Vec<u8>> {
+    let mut subs = apart(brres)?;
+    for (name, tex, _) in &mut subs {
+        for _ in 0..times.get(&*String::from_utf8_lossy(name)).copied().unwrap_or(0) {
+            *tex = Some(halved(tex.as_ref()?)?);
+        }
+    }
+    Some(of_subs(&subs))
+}
+
 /// What a BRRES of textures takes besides them, at most.
 pub const AROUND: usize = 0x100;
 
@@ -580,6 +663,136 @@ pub fn only(brres: &[u8], is_kept: impl Fn(&str) -> bool) -> Option<Vec<u8>> {
     let mut subs = apart(brres)?;
     subs.retain(|(name, ..)| is_kept(&String::from_utf8_lossy(name)));
     Some(of_subs(&subs))
+}
+
+/// The textures and palettes of a BRRES that has nothing but models and those: where each file is, and what its name
+/// becomes. None when it has other files too, or has them mixed: only what lies behind the last model and before the names
+/// can be made shorter.
+fn own_textures(brres: &[u8]) -> Option<BTreeMap<usize, Vec<u8>>> {
+    if !brres.starts_with(b"bres") {
+        return None;
+    }
+    let (mut out, mut models, mut behind) = (BTreeMap::new(), 0, 0);
+    for (folder, at) in read_group(brres, usize::from(read_u16be(brres, 0x0C).ok()?) + 8).ok()? {
+        for (_, file) in read_group(brres, at).ok()? {
+            let end = file.checked_add(usize::try_from(rd32(brres, file + 4).ok()?).ok()?)?;
+            let bytes = brres.get(file..end).filter(|b| b.len() >= 0x40);
+            match folder.as_slice() {
+                MODELS => models = models.max(end),
+                PALETTES => _ = out.insert(file, bytes?.to_vec()),
+                TEXTURES => _ = out.insert(file, smallest(bytes?)?),
+                _ => return None,
+            }
+            behind = behind.max(end);
+        }
+    }
+    let first = *out.keys().next()?;
+    (models <= first && first % 0x20 == 0 && behind <= brres.len()).then_some(out)
+}
+
+/// A texture of the same name and format that is one block large.
+fn smallest(tex: &[u8]) -> Option<Vec<u8>> {
+    let data = 0x40;
+    if !tex.starts_with(b"TEX0") || rd32(tex, 0x10).ok()? != data as i32 {
+        return None;
+    }
+    let block = if rd32(tex, 0x20).ok()? == gx_format::RGBA8 as i32 { 0x40 } else { 0x20 };
+    let mut out = tex.get(..data + block)?.to_vec();
+    out[data..].fill(0);
+    put_i32be(&mut out, (data + block) as i32, 4);
+    put_u16be(&mut out, 4, 0x1C);
+    put_u16be(&mut out, 4, 0x1E);
+    put_i32be(&mut out, 1, 0x24);
+    // (How far its smaller sizes go, and where its maker had it.)
+    out[0x28..data].fill(0);
+    Some(out)
+}
+
+/// How many bytes [`small_textures`] saves of `brres`.
+pub fn textures_take(brres: &[u8]) -> usize {
+    small_textures(brres).map_or(0, |out| brres.len() - out.len())
+}
+
+/// `brres` with its textures as small as they can be, for models that aren't seen. None when that saves nothing, or
+/// something in it isn't known. Each stays by its name: Smashville's code looks for the villagers' eyes and mouths (`e.0`,
+/// `m.0`), and draws other random numbers without them.
+pub fn small_textures(brres: &[u8]) -> Option<Vec<u8>> {
+    let files = own_textures(brres)?;
+    let from = *files.keys().next()?;
+    let to = files.keys().map(|at| Some(at + usize::try_from(rd32(brres, at + 4).ok()?).ok()?)).max()?? / 0x20 * 0x20;
+    let mut small: Vec<u8> = Vec::new();
+    let mut now: BTreeMap<usize, usize> = BTreeMap::new();
+    for (at, file) in &files {
+        now.insert(*at, from + small.len());
+        small.extend(file);
+        small.resize(small.len().next_multiple_of(0x20), 0);
+    }
+    let cut = to.checked_sub(from + small.len()).filter(|cut| *cut > 0)?;
+    let word = |at: usize| rd32(brres, at).ok();
+    let offset = |base: usize, at: usize| base.checked_add_signed(word(at)? as isize);
+    // Every place that says where a name is, with where that is counted from.
+    let mut named: Vec<(usize, usize)> = Vec::new();
+    let list = |at: usize, named: &mut Vec<(usize, usize)>| -> Option<Vec<usize>> {
+        let items = read_group(brres, at).ok()?;
+        named.extend((1..=items.len()).map(|n| (at, at + 8 + n * 16 + 8)));
+        Some(items.into_iter().map(|(_, item)| item).collect())
+    };
+    let root = usize::from(read_u16be(brres, 0x0C).ok()?) + 8;
+    let folders = read_group(brres, root).ok()?;
+    let (_, models) = folders.iter().find(|(name, _)| name == MODELS)?;
+    for model in list(*models, &mut named)? {
+        // (Two more lists, for furs, since version 10.)
+        let furs = if word(model + 8)? >= 10 { 2 } else { 0 };
+        named.push((model, model + 0x3C + furs * 6));
+        for n in 0..11 + furs {
+            if word(model + 0x10 + n * 4)? == 0 {
+                continue;
+            }
+            for item in list(offset(model, model + 0x10 + n * 4)?, &mut named)? {
+                match n {
+                    // The lists of commands, and the shaders, have no names in them.
+                    0 => {}
+                    1 => named.push((item, item + 8)),
+                    _ if n < 6 + furs => named.push((item, item + 0x0C)),
+                    _ if n == 6 + furs => {
+                        named.push((item, item + 8));
+                        let count = usize::try_from(word(item + 0x2C)?).ok().filter(|n| *n <= 8)?;
+                        let first = if count > 0 { offset(item, item + 0x30)? } else { 0 };
+                        for used in (0..count).map(|n| first + n * 0x34) {
+                            named.extend((0..2).filter(|k| word(used + k * 4).is_some_and(|v| v != 0)).map(|k| (used, used + k * 4)));
+                        }
+                    }
+                    _ if n == 8 + furs => named.push((item, item + 0x38)),
+                    _ => {}
+                }
+            }
+        }
+    }
+    for folder in folders.iter().filter(|(name, _)| name != MODELS) {
+        for file in list(folder.1, &mut named)? {
+            named.push((file, file + 0x14));
+        }
+    }
+    named.extend((1..=folders.len()).map(|n| (root, root + 8 + n * 16 + 8)));
+    let mut out = [&brres[..from], &small, &brres[to..]].concat();
+    for (base, at) in named {
+        // (Each is a name, behind the textures: where it isn't, this isn't the file it is taken for.)
+        let name = offset(base, at)?;
+        name_at(brres, name).ok().filter(|n| name >= to && rd32(brres, name - 4).ok() == i32::try_from(n.len()).ok())?;
+        let moved = now.get(&base).copied().or((at + 4 <= from).then_some(base))?;
+        put_i32be(&mut out, (name - cut) as i32 - moved as i32, moved + (at - base));
+    }
+    for (_, group) in folders.iter().filter(|(name, _)| name != MODELS) {
+        for (n, (_, file)) in read_group(brres, *group).ok()?.iter().enumerate() {
+            put_i32be(&mut out, now[file] as i32 - *group as i32, group + 8 + (n + 1) * 16 + 12);
+        }
+    }
+    for at in now.values() {
+        put_i32be(&mut out, -(*at as i32), at + 0x0C);
+    }
+    let size = out.len() as u32;
+    put_u32be(&mut out, size, 8);
+    Some(out)
 }
 
 fn of_subs(subs: &[NewSub]) -> Vec<u8> {
@@ -822,6 +1035,117 @@ mod tests {
         assert_eq!(got, EXPECTED_FACE_TREE.to_vec());
     }
 
+    /// A model with a bone, points, a material that is drawn with `Skin`, and an object; then the textures, then all names.
+    fn model_with_textures(textures: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut out = vec![0u8; 0x18];
+        let mut names: Vec<(usize, usize, String)> = Vec::new();
+        out[..4].copy_from_slice(b"bres");
+        put_u16be(&mut out, 0x10, 0x0C);
+        put_u16be(&mut out, 2 + textures.len() as u16, 0x0E);
+        fn group(out: &mut Vec<u8>, names: &mut Vec<(usize, usize, String)>, items: &[&str]) -> usize {
+            let at = out.len();
+            out.resize(at + group_size(items.len()), 0);
+            put_i32be(out, items.len() as i32, at + 4);
+            names.extend(items.iter().enumerate().map(|(n, name)| (at, at + 8 + (n + 1) * 16 + 8, (*name).to_owned())));
+            at
+        }
+        let points_at = |out: &mut Vec<u8>, group: usize, n: usize| {
+            let here = (out.len() - group) as i32;
+            put_i32be(out, here, group + 8 + (n + 1) * 16 + 12);
+        };
+        let root = group(&mut out, &mut names, &["3DModels(NW4R)", "Textures(NW4R)"]);
+        points_at(&mut out, root, 0);
+        let models = group(&mut out, &mut names, &["StgMan"]);
+        points_at(&mut out, root, 1);
+        let folder = group(&mut out, &mut names, &textures.iter().map(|t| t.0).collect::<Vec<_>>());
+        out.resize(out.len().next_multiple_of(0x20), 0);
+        points_at(&mut out, models, 0);
+        let model = out.len();
+        out.resize(model + 0x60, 0);
+        out[model..model + 4].copy_from_slice(b"MDL0");
+        put_i32be(&mut out, 11, model + 8);
+        names.push((model, model + 0x48, "StgMan".into()));
+        for (list, item, size, name_at) in [(1, "TopN", 0xD0, 8), (2, "points", 0x40, 0x0C), (8, "skin", 0x100, 8), (10, "polygon0", 0x68, 0x38), (11, "Skin", 0x10, usize::MAX)] {
+            let here = (out.len() - model) as i32;
+            put_i32be(&mut out, here, model + 0x10 + list * 4);
+            let g = group(&mut out, &mut names, &[item]);
+            points_at(&mut out, g, 0);
+            let at = out.len();
+            out.resize(at + size, 0);
+            if name_at < size {
+                names.push((at, at + name_at, item.into()));
+            }
+            if list == 8 {
+                put_i32be(&mut out, 1, at + 0x2C);
+                put_i32be(&mut out, 0x40, at + 0x30);
+                names.push((at + 0x40, at + 0x40, "Skin".into()));
+            }
+        }
+        out.resize(out.len().next_multiple_of(0x20), 0);
+        let size = (out.len() - model) as i32;
+        put_i32be(&mut out, size, model + 4);
+        for (n, (name, tex)) in textures.iter().enumerate() {
+            points_at(&mut out, folder, n);
+            names.push((out.len(), out.len() + 0x14, (*name).to_owned()));
+            out.extend_from_slice(tex);
+            out.resize(out.len().next_multiple_of(0x20), 0);
+        }
+        for (base, at, name) in names {
+            out.extend((name.len() as u32).to_be_bytes());
+            let here = (out.len() - base) as i32;
+            put_i32be(&mut out, here, at);
+            out.extend(name.as_bytes());
+            out.push(0);
+            out.resize(out.len().next_multiple_of(4), 0);
+        }
+        let size = out.len() as i32;
+        put_i32be(&mut out, size, 8);
+        out
+    }
+
+    #[test]
+    fn a_model_that_is_not_seen_needs_only_small_textures() {
+        let tex = |fill: u8| build_tex0(gx_format::C8, 32, 32, &vec![fill; 32 * 32]);
+        let file = model_with_textures(&[("Skin", tex(1)), ("Eyes", tex(2))]);
+        let out = small_textures(&file).unwrap();
+        assert_eq!((textures_take(&file), rd32(&out, 8).unwrap() as usize), (file.len() - out.len(), out.len()));
+        assert_eq!(file.len() - out.len(), 2 * (32 * 32 - 0x20));
+        // All is as it was but for where the names are, and the code of a stage still finds each texture.
+        let root = |b: &[u8]| read_group(b, 0x18).unwrap();
+        assert_eq!(root(&out), root(&file));
+        let left = read_group(&out, root(&out)[1].1).unwrap();
+        assert_eq!(left.iter().map(|t| t.0.as_slice()).collect::<Vec<_>>(), [b"Skin", b"Eyes"]);
+        for (name, at) in &left {
+            assert_eq!((&out[*at..at + 4], rd32(&out, at + 4), rd32(&out, at + 0x20)), (&b"TEX0"[..], Ok(0x60), Ok(gx_format::C8 as i32)));
+            assert_eq!((rd32(&out, at + 0x0C), read_u16be(&out, *at as i64 + 0x1C).ok()), (Ok(-(*at as i32)), Some(4)));
+            assert_eq!(&name_at(&out, at + rd32(&out, at + 0x14).unwrap() as usize).unwrap(), name);
+        }
+        let model = read_group(&out, root(&out)[0].1).unwrap();
+        assert_eq!(model, read_group(&file, root(&file)[0].1).unwrap());
+        let at = model[0].1;
+        let named = |b: &[u8], base: usize, by: usize| name_at(b, base + rd32(b, base + by).unwrap() as usize).unwrap();
+        assert_eq!(named(&out, at, 0x48), b"StgMan");
+        for (list, by) in [(1, 8), (2, 0x0C), (8, 8), (10, 0x38)] {
+            let group = |b: &[u8]| read_group(b, at + rd32(b, at + 0x10 + list * 4).unwrap() as usize).unwrap();
+            assert_eq!(group(&out), group(&file));
+            let (name, item) = &group(&out)[0];
+            assert_eq!(&named(&out, *item, by), name);
+            if list == 8 {
+                assert_eq!(named(&out, item + 0x40, 0), b"Skin");
+            }
+        }
+        // Nothing to take out, or not in the order the game's own files have: left alone.
+        assert_eq!((small_textures(&out), small_textures(&shared_file()), textures_take(b"no")), (None, None, 0));
+        let mut other = file.clone();
+        let man = other.windows(6).rposition(|w| w == b"StgMan").unwrap();
+        put_i32be(&mut other, 9, man - 4);
+        assert_eq!(small_textures(&other), None);
+        // Cut short anywhere, it is refused or read, never a panic.
+        for n in (0..file.len()).step_by(7) {
+            let _ = small_textures(&file[..n]);
+        }
+    }
+
     const EXPECTED_FACE_TREE: [(u16, u16, u16); 19] = [
         (0xFFFF, 1, 0),
         (0x008D, 0, 8),
@@ -941,6 +1265,44 @@ mod tests {
         // One whose pixels are another's can't be.
         let copy = NewTexture { name: "d".into(), source: TextureSource::CopyOf("a".into()) };
         assert_eq!((sizes(&add_textures(&file, &[copy]).unwrap()), sizes(b"bres")), (None, None));
+    }
+
+    #[test]
+    fn a_files_textures_are_halved() {
+        let decode = |file: &[u8], name: &str| {
+            let t = list_brres_textures(&parse_brres(file).unwrap()).unwrap().into_iter().find(|t| t.tex.name == name).unwrap();
+            let img = ppo_brawl_assets::formats::brres::decode_tex0(&t.tex, None).unwrap();
+            (img.width, img.height, t.tex.mip_count, img.rgba[..4].to_vec())
+        };
+        // Two halves of one colour each, with and without smaller levels.
+        let two: Vec<u8> = (0..128 * 64).flat_map(|i| if i % 128 < 64 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
+        let img = |w: u32, h: u32| scaled(&Image { width: 128, height: 64, rgba: two.clone() }, w, h);
+        let plain = |f: u32| build_tex0(f, 128, 64, &encode(f, &img(128, 64)).unwrap());
+        let grey = build_tex0(gx_format::I8, 128, 64, &[60; 128 * 64]);
+        let mut levels = build_tex0(gx_format::CMPR, 128, 64, &[encode(gx_format::CMPR, &img(128, 64)).unwrap(), encode(gx_format::CMPR, &img(64, 32)).unwrap()].concat());
+        put_i32be(&mut levels, 2, 0x24);
+        let indexed = build_tex0(gx_format::C8, 128, 64, &[1; 128 * 64]);
+        let small = build_tex0(gx_format::I8, 32, 64, &[1; 32 * 64]);
+        let texs = [("cmpr", plain(gx_format::CMPR)), ("grey", grey), ("indexed", indexed), ("levels", levels), ("rgba", plain(gx_format::RGBA8)), ("small", small)];
+        let file = ppo_brawl_assets::formats::brres::build_brres(&texs, &[("indexed", build_plt0(2, &[3; 4]))]);
+        let can = halves(&file);
+        assert_eq!(can, [("cmpr", 4096), ("grey", 8192), ("levels", 5120), ("rgba", 32768)].map(|(n, first)| {
+            (n.to_string(), vec![0x40 + first, 0x40 + if n == "levels" { 1024 } else { first / 4 }])
+        }));
+        let times = |of: &[&str]| of.iter().map(|n| (n.to_string(), 1)).collect::<BTreeMap<_, _>>();
+        let out = with_halved(&file, &times(&["cmpr", "grey", "levels", "rgba"])).unwrap();
+        for name in ["cmpr", "levels", "rgba"] {
+            assert_eq!(decode(&out, name), (64, 32, 1, vec![255, 0, 0, 255]), "{name}");
+        }
+        assert_eq!(decode(&out, "grey"), (64, 32, 1, vec![60; 4]));
+        assert_eq!(decode(&out, "small"), decode(&file, "small"));
+        assert_eq!(file.len() - out.len(), can.iter().map(|(_, s)| s[0] - s[1]).sum::<usize>());
+        // A palette's stays as it is, and one that is halved twice is a quarter as wide.
+        assert!(with_halved(&file, &times(&["indexed"])).is_none());
+        let large = ppo_brawl_assets::formats::brres::build_brres(&[("a", build_tex0(gx_format::I8, 256, 256, &[7; 256 * 256]))], &[]);
+        assert_eq!(halves(&large), [("a".to_string(), vec![0x40 + 65536, 0x40 + 16384, 0x40 + 4096])]);
+        let twice = with_halved(&large, &BTreeMap::from([("a".to_string(), 2)])).unwrap();
+        assert_eq!(decode(&twice, "a"), (64, 64, 1, vec![7; 4]));
     }
 
     #[test]

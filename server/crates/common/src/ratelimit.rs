@@ -31,6 +31,12 @@ pub const DAY: Duration = Duration::from_secs(24 * 3600);
 /// (per IP), password changes (per account).
 pub const AUTH_WINDOWS: [Window; 2] = [Window::new(5, MINUTE), Window::new(20, HOUR)];
 
+/// Codes for signing a Wii in (`POST /v1/auth/wii/start` for the app, `wii-signin` at mm for the game, counted apart)
+/// per client IP (IPv6 per /64): 10 per minute and 60 per hour.
+/// A Wii asks for one when its player opens the screen and every 10 minutes it stays open; a venue's Wiis share an
+/// address.
+pub const WII_CODE_IP_WINDOWS: [Window; 2] = [Window::new(10, MINUTE), Window::new(60, HOUR)];
+
 /// Accounts created per client IP (an IPv6 /64 counts as one): 3 per hour and
 /// 10 per day. Each new account sends one verification email.
 pub const SIGNUP_IP_WINDOWS: [Window; 2] = [Window::new(3, HOUR), Window::new(10, DAY)];
@@ -40,7 +46,7 @@ pub const SIGNUP_IP_WINDOWS: [Window; 2] = [Window::new(3, HOUR), Window::new(10
 pub const MAIL_RECIPIENT_WINDOWS: [Window; 3] = [Window::new(1, MINUTE), Window::new(3, HOUR), Window::new(5, DAY)];
 
 /// Leaderboard pages per client IP (IPv6 per /64), searches included: 30 per minute and 600 per
-/// hour. The launcher loads a page of 50 as the player scrolls, so this is 1,500 rows a minute;
+/// hour. The launcher loads the pages of 100 the player stops at, so this is 3,000 rows a minute;
 /// its search box waits for a pause in typing and sends at most one search a second.
 pub const LEADERBOARD_IP_WINDOWS: [Window; 2] = [Window::new(30, MINUTE), Window::new(600, HOUR)];
 

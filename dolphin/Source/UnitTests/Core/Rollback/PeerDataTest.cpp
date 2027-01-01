@@ -125,6 +125,18 @@ TEST(PeerData, NumbersThatOverflowAreRefusedBeforeParsing)
   EXPECT_TRUE(ParseControl(R"({"name":"1e999 \\ 2e999"})").has_value());
 }
 
+TEST(PeerData, PicojsonRefusesNumbersThatOverflow)
+{
+  // Without JsonSafeToParse too: Externals/picojson takes one as a parse error, not an abort.
+  for (const char* text : {R"({"a":1e999})", R"([1,-1e999])", "1e999"})
+  {
+    picojson::value v;
+    EXPECT_FALSE(picojson::parse(v, std::string(text)).empty()) << text;
+  }
+  picojson::value v;
+  EXPECT_TRUE(picojson::parse(v, std::string("[1e308,-0.5,7]")).empty());
+}
+
 TEST(PeerData, Whitelists)
 {
   // P+'s CSS: Mario 0x00, Fox 0x07, Falco 0x15, Sonic 0x2B, Roy 0x32, Mewtwo 0x33,
@@ -422,7 +434,7 @@ TEST(PeerData, PortValuesAndNames)
   std::array<u8, 0x3C> pv;
   pv.fill(0xFF);
   SanitizePortValues(pv);
-  EXPECT_EQ(pv[0], 0x01);
+  EXPECT_EQ(pv[0], 0x03);  // PV_TAG and PV_SHOWN_RED
   EXPECT_EQ(pv[1], 0x00);
   EXPECT_EQ(pv[0x39] | pv[0x3A], 0);
   EXPECT_EQ(pv[0x3B], 0x01);  // the controller: only its Wii bit
