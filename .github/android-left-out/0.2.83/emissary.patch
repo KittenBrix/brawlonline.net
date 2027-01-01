@@ -1,0 +1,214 @@
+diff --git a/wiicompiled/runtime/src/hle/storage/sd_card.cpp b/wiicompiled/runtime/src/hle/storage/sd_card.cpp
+index 36c12dbcdb735d6bf7feb67104008321afa9048e..262851ab540da5bb84be4d53a7e705124ef57c3c 100644
+--- a/wiicompiled/runtime/src/hle/storage/sd_card.cpp
++++ b/wiicompiled/runtime/src/hle/storage/sd_card.cpp
+@@ -575,6 +575,15 @@ void SyncBack(const fs::path& relative, const Manifest& built, int& copied) {
+     f_closedir(&dir);
+ }
+ 
++// BRAWL_SD_IMAGE: the card's image named by whoever starts the program, in place of UserData/sd.raw. The Android app
++// plays a mod of Project+ on its own card (files/games/<id>/sd.raw) where the desktop launcher hard-links that card as
++// UserData/sd.raw: Android's shared storage takes no links, and a copy is 700 MB to 2 GB. Empty when not set.
++fs::path NamedImage() {
++    const char* named = std::getenv("BRAWL_SD_IMAGE");
++    if (!named || !*named) return {};
++    return FromUtf8(named);
++}
++
+ // The skins the launcher has for the card at `card` (its path in BRAWL_SD_CARD_LIST), whose image is `image`. Only with
+ // volatile writes: the game would write the overlay's file tables on the card otherwise.
+ std::shared_ptr<const SdOverlay::Overlay> OverlayFor(const std::string& card, const std::string& image) {
+@@ -604,7 +613,13 @@ bool OpenLocked() {
+     }
+     const fs::path userData = RuntimeConfigFile::ApplicationDataDirectory();
+     std::error_code ec;
+-    if (fs::is_directory(userData / "SD", ec)) {
++    if (const fs::path named = NamedImage(); !named.empty()) {
++        if (!fs::is_regular_file(named, ec)) {
++            RT_LOGF(RT_TAG_NAND, "[sd] BRAWL_SD_IMAGE '%s' is not a file: no SD card\n", Utf8(named).c_str());
++            return false;
++        }
++        g_imagePath = named;
++    } else if (fs::is_directory(userData / "SD", ec)) {
+         if (g_volatileWrites) throw std::runtime_error("Volatile SD writes require an existing sd.raw image, not an SD folder");
+         g_folder = userData / "SD";
+         g_imagePath = userData / "Cache" / "sd_card.raw";
+@@ -808,13 +823,14 @@ std::string OverlayStamp(const std::string& card) {
+ std::string PlainImagePath() {
+     std::lock_guard<std::mutex> lock(g_mutex);
+     if (g_tried) return g_image && g_folder.empty() ? Utf8(g_imagePath) : std::string();
+-    const fs::path userData = RuntimeConfigFile::ApplicationDataDirectory();
+     std::error_code ec;
++    if (const fs::path named = NamedImage(); !named.empty()) return fs::is_regular_file(named, ec) ? Utf8(named) : std::string();
++    const fs::path userData = RuntimeConfigFile::ApplicationDataDirectory();
+     if (fs::is_directory(userData / "SD", ec) || !fs::exists(userData / "sd.raw", ec)) return {};
+     return Utf8(userData / "sd.raw");
+ }
+ 
+-void Shutdown() {
++static void ShutdownImpl() {
+     std::lock_guard<std::mutex> lock(g_mutex);
+     if (!g_image) return;
+     std::fclose(g_image);
+@@ -840,4 +856,15 @@ void Shutdown() {
+     if (copied) RT_LOGF(RT_TAG_NAND, "[sd] copied %d file(s) the game wrote back to '%s'\n", copied, Utf8(g_folder).c_str());
+ }
+ 
++// What the game wrote is back in the folder; the card is closed and a later start (the iOS app's next session in this
++// process) opens it again, as a first one does.
++void Shutdown() {
++    ShutdownImpl();
++    std::lock_guard<std::mutex> lock(g_mutex);
++    g_tried = false;
++    g_size = 0;
++    g_folder.clear();
++    g_extents.clear();
++}
++
+ } // namespace SdCard
+diff --git a/wiicompiled/runtime/src/settings_menu.inc b/wiicompiled/runtime/src/settings_menu.inc
+index 3df698bbea92d49052f33963fc7f20bbd340d24b..851aceb24c4f3bd5696eff4f2e4389d70519507a 100644
+--- a/wiicompiled/runtime/src/settings_menu.inc
++++ b/wiicompiled/runtime/src/settings_menu.inc
+@@ -107,6 +107,7 @@ void GraphicsRows(std::vector<MenuRow>& rows) {
+     // wrong come last.
+     static constexpr const char* kModes[] = {"WINDOW", "BORDERLESS", "FULLSCREEN"};
+     g_displayMode = static_cast<int>(aurora_get_display_mode());
++#if !defined(__ANDROID__)  // a phone's game is always the whole screen: no window to switch to
+     rows.push_back({"Display", kModes[std::clamp(g_displayMode, 0, 2)], "F11 also switches between a window and fullscreen.",
+                     [](int step) {
+                         aurora_set_display_mode(static_cast<AuroraDisplayMode>(Cycle(g_displayMode, step, 3)));
+@@ -114,6 +115,7 @@ void GraphicsRows(std::vector<MenuRow>& rows) {
+                         RuntimeConfigFile::SetDisplayMode(std::string(kDisplayModeConfigNames[static_cast<size_t>(g_displayMode)]));
+                     }});
+     MonitorRow(rows);
++#endif
+     QualityRow(rows);
+     int res = 0;
+     for (size_t i = 0; i < kResolutions.size(); ++i) if (std::fabs(kResolutions[i].scale - g_resolutionScale) < 0.001f) res = static_cast<int>(i);
+@@ -203,6 +205,28 @@ void GraphicsRows(std::vector<MenuRow>& rows) {
+                         RuntimeConfigFile::SetGpuCompat(Cycle(compat, step, 3));
+                         g_menu.restartNeeded = true;
+                     }});
++#if defined(__ANDROID__)
++    // Only builds that carry Turnip (arm64) offer it, and only on Qualcomm Adreno GPUs (the only ones it drives), unless
++    // it is already chosen, so it can always be switched back.
++    {
++        std::error_code turnipError;
++        const auto runtimeDirectory = RuntimeConfigFile::ExecutableDirectory();
++        std::string gpuName = GraphicsInfo::Name();
++        std::transform(gpuName.begin(), gpuName.end(), gpuName.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++        const bool turnipChosen = RuntimeConfigFile::GpuDriver() == "turnip";
++        if (runtimeDirectory && (turnipChosen || gpuName.find("adreno") != std::string::npos) &&
++            std::filesystem::exists(*runtimeDirectory / "gpu_drivers" / "turnip" / "libvulkan_turnip.so", turnipError)) {
++            const bool turnip = turnipChosen;
++            rows.push_back({"GPU driver", turnip ? "TURNIP (MESA)" : "SYSTEM",
++                            "Snapdragon (Adreno) phones only. Turnip, Mesa's open-source driver, can draw what the "
++                            "phone's own driver gets wrong (such as missing character icons). Takes effect after a restart.",
++                            [turnip](int) {
++                                RuntimeConfigFile::SetGpuDriver(turnip ? "system" : "turnip");
++                                g_menu.restartNeeded = true;
++                            }});
++        }
++    }
++#endif
+     rows.push_back({"HD texture packs", "OPEN FOLDER", "Put a pack's RSBE01 folder (Dolphin's layout) in here, then restart.",
+                     [](int step) { if (step == 0) OpenFolder(RuntimeConfigFile::ApplicationDataDirectory() / "texture_replacements"); }});
+ }
+@@ -222,7 +246,8 @@ void FunRows(std::vector<MenuRow>& rows) {
+     if (outlines != 0) {
+         const int profile = RuntimeConfigFile::Outline3dsProfile();
+         rows.push_back({"3DS Outline Profile", aurora_get_outline_3ds_profile_name(profile),
+-                        "Color, blending and distance response from the selected 3DS stage profile.",
++                        "Color, blending and distance response from the selected 3DS stage profile. Minimal (made for Minimal and "
++                        "Anime shading) draws each edge in a darker shade of the color under it.",
+                         [profile](int step) {
+                             const int next = Cycle(profile, step, aurora_get_outline_3ds_profile_count());
+                             RuntimeConfigFile::SetOutline3dsProfile(next);
+@@ -234,14 +259,17 @@ void FunRows(std::vector<MenuRow>& rows) {
+     static constexpr ShadingChoice kShading[] = {
+         {0, "NORMAL", "How the characters are shaded."},
+         {1, "WIREFRAME", "Shows the characters' triangles as lines."},
++        {2, "ANIME", "Cel shading with lines where colors meet; pairs well with 3DS Outlines. Choose it before a match: it takes a few seconds."},
+         {3, "POLYGONAL", "Faceted flat color."},
+         {4, "INVISIBLE", "Hides the characters but for their 3DS Outlines."},
++        {5, "MINIMAL", "Flat vector art. Choose it before a match: it takes a few seconds."},
+     };
++    constexpr int kShadingCount = static_cast<int>(std::size(kShading));
+     int choice = 0;
+-    while (choice < 3 && kShading[choice].mode != RuntimeConfigFile::Shading()) ++choice;
++    while (choice < kShadingCount - 1 && kShading[choice].mode != RuntimeConfigFile::Shading()) ++choice;
+     if (kShading[choice].mode != RuntimeConfigFile::Shading()) choice = 0;
+     rows.push_back({"Shading", kShading[choice].name, kShading[choice].hint, [choice](int step) {
+-                        const int next = kShading[Cycle(choice, step, 4)].mode;
++                        const int next = kShading[Cycle(choice, step, kShadingCount)].mode;
+                         RuntimeConfigFile::SetShading(next);
+                         aurora_set_shading(static_cast<uint32_t>(next));
+                     }});
+@@ -299,6 +327,16 @@ void ControlsRows(std::vector<MenuRow>& rows) {
+                         },
+                         !showing});
+     }
++#endif
++#if defined(__ANDROID__)
++    // A phone: the on-screen GameCube controller (TouchControls.java, touch_pad.cpp) or a real one plays player 1.
++    {
++        const bool touch = TouchPad::IsSelected();
++        rows.push_back({"Control device", touch ? "TOUCH" : "CONTROLLER",
++                        touch ? "The on-screen controller plays player 1. Choose Controller to play with a pad and hide it."
++                              : "A connected controller plays. Choose Touch for the on-screen controller.",
++                        [touch](int) { TouchPad::SetSelected(!touch); }});
++    }
+ #endif
+     rows.push_back({"Player", "PLAYER " + std::to_string(port + 1), playerHint,
+                     [](int step) { g_controllerPort = Cycle(g_controllerPort, step, PAD_MAX_CONTROLLERS); }});
+@@ -899,7 +937,12 @@ void FooterDraw(const MK::Canvas& c) {
+     const bool pad = MK::LastInputController();
+     const Prompt controller[] = {{0, "A", 0x1FA88AFFu, "choose"}, {1, "<>", 0x4A5272FFu, "change"},
+                                  {0, "B", 0xD8392BFFu, "back"}, {1, "START", 0x6A7090FFu, "close"}};
++#if defined(__ANDROID__)
++    // A phone: touch and the system Back (settings_overlay.cpp HandleEvents), not a keyboard's keys.
++    const Prompt keyboard[] = {{2, "TAP", 0, "choose"}, {2, "<>", 0, "change"}, {2, "BACK", 0, "back"}, {2, "RESUME", 0, "close"}};
++#else
+     const Prompt keyboard[] = {{2, "ENTER", 0, "choose"}, {2, "<>", 0, "change"}, {2, "ESC", 0, "back"}, {2, "F10", 0, "close"}};
++#endif
+     const Prompt* list = pad ? controller : keyboard;
+     constexpr float kWordSize = 15, kGap = 7, kSpace = 30;
+     float total = 0;
+@@ -1092,17 +1135,22 @@ void DrawOptionsMenu() {
+         // The game stays visible behind a dark veil, as in its own pause menu.
+         c.list->AddRectFilledMultiColor(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(10, 12, 26, 228),
+                                         IM_COL32(10, 12, 26, 228), IM_COL32(34, 12, 8, 238), IM_COL32(34, 12, 8, 238));
+-        const bool capturing = g_rebind.active;
+-        MK::Nav nav = capturing ? MK::Nav{} : MK::ReadNav();
++        // While a binding waits for its input, and until that input is let go, the menu takes none: the controller is
++        // still read, so a button held through the capture is not a fresh press when it ends.
++        const bool capturing = RebindSettling();
++        MK::Nav nav = MK::ReadNav();
++        if (capturing) nav = {};
+         // Escape opens the menu as it goes down (HandleEvents): that press, and its repeats, are not also Back. ImGui
+         // may take the press a frame or two later (its input queue), so it counts as done once ImGui saw it go down
+         // and up again (or never saw it within half a second).
++        // Android's Back comes as both Escape and AppBack (SDL's AC_BACK), one after the other: the second is that same
++        // press, not Back in the menu (it closed the menu as it opened, in a watched game).
+         if (g_menu.escapeHeld) {
+-            const bool down = ImGui::IsKeyDown(ImGuiKey_Escape);
++            const bool down = ImGui::IsKeyDown(ImGuiKey_Escape) || ImGui::IsKeyDown(ImGuiKey_AppBack);
+             if (down) g_menu.escapeSeenDown = true;
+             if ((g_menu.escapeSeenDown && !down) || (!g_menu.escapeSeenDown && ImGui::GetTime() - g_menu.escapeAt > 0.5)) {
+                 g_menu.escapeHeld = false;
+-            } else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
++            } else if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_AppBack)) {
+                 nav.back = false;
+             }
+         }
+@@ -1145,7 +1193,8 @@ void DrawOptionsMenu() {
+             const uint32_t color = i == kTabQuit ? MK::kPlayer[0] : i == g_menu.tab ? 0x3A4670FFu : 0x232A42FFu;
+             const std::string label = i == kTabQuit && g_menu.quitArmed ? "QUIT? PRESS AGAIN" : kTabNames[i];
+             int focus = tabFocus;
+-            if (MK::Button(c, i, focus, false, kTabX0, y - half, kTabX1, y + half, label, color, true, 21.0f)) {
++            // A mouse button being bound is not also a click on a tab.
++            if (MK::Button(c, i, focus, false, kTabX0, y - half, kTabX1, y + half, label, color, true, 21.0f) && !capturing) {
+                 g_menu.tab = i;
+                 g_menu.inRows = i != kTabResume && i != kTabOnline && i != kTabQuit;
+                 g_menu.row = 0;

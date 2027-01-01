@@ -1,0 +1,356 @@
+diff --git a/core/include/BrawlOnline/Online/Chat.h b/core/include/BrawlOnline/Online/Chat.h
+index 90118705552c42d31356a7dd859ba8111033beb0..444e7e92ead790f5ee329e7adebdbca2d3a13307 100644
+--- a/core/include/BrawlOnline/Online/Chat.h
++++ b/core/include/BrawlOnline/Online/Chat.h
+@@ -68,6 +68,7 @@ struct Member
+   bool is_me = false;
+   bool has_key = false;  // can read what is sent (its group key checked out)
+   bool hidden = false;   // ignored: their lines are covered
++  bool mobile = false;   // plays on a phone or tablet (mm's `mobile`): a phone by their name
+   int color = 0;  // 0-3, by joining order
+ };
+ 
+diff --git a/core/ui/src/OnlineChatUI.cpp b/core/ui/src/OnlineChatUI.cpp
+index 469a53dda0e82f47661a10f09c8f40e0010d7043..5b9d7bbdb5ee299b4666fcfaf65c79f9e54f0dc1 100644
+--- a/core/ui/src/OnlineChatUI.cpp
++++ b/core/ui/src/OnlineChatUI.cpp
+@@ -478,6 +478,38 @@ void NameButton(std::string_view text, ImU32 color, const std::string& uid, bool
+   }
+ }
+ 
++// A phone drawn from shapes (no icon font) before a mobile player's name (Chat::Member::mobile), in
++// the name's colour, `y_offset` down as NameButton's; hovering it says what it means.
++void PhoneIcon(const std::string& uid, ImU32 color, float y_offset = 0.0f)
++{
++  const float h = ImGui::GetTextLineHeight();
++  const float w = 0.55f * h;
++  const ImVec2 item = ImGui::GetCursorScreenPos();
++  ImGui::InvisibleButton("##phone", ImVec2(w, h + y_offset));
++  if (ImGui::IsItemHovered())
++  {
++    ImGui::BeginTooltip();
++    ImGui::TextUnformatted("Playing on a mobile device.");
++    ImGui::EndTooltip();
++  }
++  if (s_recording)
++    s_frame.phones.push_back(uid);
++  const ImU32 col = ImGui::GetColorU32(color);
++  ImDrawList* draw = ImGui::GetWindowDrawList();
++  // The body (0.8 of the line, centred), its screen, and the button under it.
++  const float body_h = 0.8f * h;
++  const float x0 = std::round(item.x);
++  const float y0 = std::round(item.y + y_offset + 0.5f * (h - body_h));
++  const float x1 = x0 + std::round(w);
++  const float y1 = y0 + std::round(body_h);
++  const float thick = std::max(1.0f, std::round(0.08f * h));
++  draw->AddRect({x0, y0}, {x1, y1}, col, 0.18f * w, ImDrawFlags_None, thick);
++  draw->AddRectFilled({x0 + 2.0f * thick, y0 + 2.5f * thick}, {x1 - 2.0f * thick, y1 - 4.0f * thick},
++                      col, 0.0f);
++  draw->AddCircleFilled({0.5f * (x0 + x1), y1 - 2.2f * thick}, 0.7f * thick, col);
++}
++
++
+ // A line's text as it is copied: "bob: hello", "bob:" for an ignored player's hidden message, a
+ // system line's own text.
+ std::string CopyText(const Line& line)
+@@ -558,11 +590,16 @@ void DrawLine(const Line& line, size_t index, float scale)
+   }
+   ImGui::PushID(static_cast<int>(line.id));
+   const bool own = line.kind == Line::Kind::Own;
++  // A sender who has left the group is no member any more: ask Chat (rare).
++  const Online::Chat::Member* m = FindMember(line.uid);
++  if (m && m->mobile)
++  {
++    PhoneIcon(line.uid, ColorOf(line.color));
++    ImGui::SameLine(0.0f, 0.25f * ImGui::CalcTextSize(" ").x);
++  }
+   NameButton(line.name + ":", ColorOf(line.color), line.uid, !own, 0.0f, index);
+   ImGui::SameLine(0.0f, ImGui::CalcTextSize(" ").x);
+ 
+-  // A sender who has left the group is no member any more: ask Chat (rare).
+-  const Online::Chat::Member* m = FindMember(line.uid);
+   const bool ignored = !own && (m ? m->hidden : Online::Chat::IsHidden(line.uid)) &&
+                        !s.revealed.contains(line.id);
+   if (ignored)
+@@ -1169,6 +1206,8 @@ void DrawMenuBarPlayers(float scale)
+     anyone = true;
+     ImGui::PushID(m.uid.c_str());
+     // On the menu bar's text line (Options' label sits FramePadding.y below the item's top).
++    if (m.mobile)
++      PhoneIcon(m.uid, ColorOf(m.color), ImGui::GetStyle().FramePadding.y);
+     NameButton(m.name, ColorOf(m.color), m.uid, true, ImGui::GetStyle().FramePadding.y);
+     if (m.hidden || !m.has_key)
+     {
+diff --git a/docs/chat-protocol.md b/docs/chat-protocol.md
+index fbff7fc8632de985434b25377142a2e3e71864d5..fba25ffda422f5b8c2a98ae0a27a24e2ee46a0d0 100644
+--- a/docs/chat-protocol.md
++++ b/docs/chat-protocol.md
+@@ -37,11 +37,11 @@ Sent to every member after every change (a member joins or leaves, a member publ
+    {"uid": "…", "displayName": "alice", "connectCode": "ALIC#4", "idKey": "<64 hex>",
+     "kx": "<64 hex>", "kxSig": "<128 hex>"},
+    {"uid": "…", "displayName": "bob", "connectCode": "BO#77", "idKey": "<64 hex>",
+-    "kx": null, "kxSig": null}
++    "kx": null, "kxSig": null, "mobile": true}
+  ]}
+ ```
+ 
+-`kind` is `room` or `match`. Members are in joining order, at most 4, the receiver included. `kx` and `kxSig` are null until that member has sent `chat-key` for this group.
++`kind` is `room` or `match`. Members are in joining order, at most 4, the receiver included. `kx` and `kxSig` are null until that member has sent `chat-key` for this group. `mobile` (from mm after 2026-12-01; absent for a computer) says the member plays on a phone or tablet (their `hello`'s `device`, `common::client_device`): the chat window draws a phone before their name. Display only.
+ 
+ ### `chat-key` (client → server)
+ 
+diff --git a/launcher/src-tauri/app/src/host.rs b/launcher/src-tauri/app/src/host.rs
+index 18d0a0a77801827ff0377dd8b61f2603c1d2f670..6f297e384087f849314f1b4755e412070c20bd93 100644
+--- a/launcher/src-tauri/app/src/host.rs
++++ b/launcher/src-tauri/app/src/host.rs
+@@ -193,6 +193,9 @@ impl Host {
+                     // Every endpoint's failure is logged on the "ipc" scope before the page gets it.
+                     if endpoint && !is_bridge_channel(channel) {
+                         IPC_LOG.error(endpoint_error_line(&err));
++                        // (iOS, Android: which call, since its failures are this port's to find.)
++                        #[cfg(mobile)]
++                        IPC_LOG.error(format!("(the call above: {channel})"));
+                     }
+                     Err(err.js_string())
+                 }
+@@ -229,7 +232,12 @@ impl Host {
+ 
+     /// The address in the player's browser.
+     pub fn open_external(&self, url: &str) {
+-        if let Err(err) = open::that_detached(url) {
++        // iOS, Android: the system's own call (shell_ops), as `open` starts a program there, which an app can't.
++        #[cfg(mobile)]
++        let opened = shell_ops::open_external_now(url);
++        #[cfg(desktop)]
++        let opened = open::that_detached(url);
++        if let Err(err) = opened {
+             log::warn!("{url} could not be opened: {err}");
+         }
+     }
+diff --git a/launcher/src-tauri/crates/emissary/src/launch.rs b/launcher/src-tauri/crates/emissary/src/launch.rs
+index bfdbe47d650301ee2be037c0d3b897fba517d76f..a38fefa96645f1d00b5a419bf3b2ed36549f16be 100644
+--- a/launcher/src-tauri/crates/emissary/src/launch.rs
++++ b/launcher/src-tauri/crates/emissary/src/launch.rs
+@@ -381,7 +381,12 @@ async fn link_or_replace(target: &str, link: &str) -> EmissaryResult<()> {
+             return Err(EmissaryError::plain("Emissary is already open. Close it first."));
+         }
+     }
+-    if let Err(err) = tokio::fs::hard_link(target, link).await {
++    // (Android lets no app make a hard link.)
++    #[cfg(not(target_os = "android"))]
++    use tokio::fs::hard_link;
++    #[cfg(target_os = "android")]
++    use tokio::fs::symlink as hard_link;
++    if let Err(err) = hard_link(target, link).await {
+         let node = ppo_common::node_error::NodeError::from_io_dest(&err, "link", target, link);
+         return Err(EmissaryError::plain(format!(
+             "Could not link the SD card into EmissaryRecomp's folder ({}). It must be on the same drive as the game files.",
+diff --git a/launcher/src-tauri/crates/skins/src/library_setup.rs b/launcher/src-tauri/crates/skins/src/library_setup.rs
+index da6201d79d6c85266ec0755b47b3b6b3652a46b0..82a154cde29305a10e6070e088b8713c40b2e27b 100644
+--- a/launcher/src-tauri/crates/skins/src/library_setup.rs
++++ b/launcher/src-tauri/crates/skins/src/library_setup.rs
+@@ -45,6 +45,12 @@ pub fn skins_in_game() -> bool {
+     std::env::var("PPO_SKINS_IN_GAME").map_or(true, |v| v != "0")
+ }
+ 
++/// `PPO_SKINS_ONLINE=0` (the Android app): no skin reaches an online match. The extra slots play their stock costume
++/// there, and no skin takes the place of one of the game's costumes, which online games load.
++pub fn skins_online() -> bool {
++    std::env::var("PPO_SKINS_ONLINE").map_or(true, |v| v != "0")
++}
++
+ /// Writes the list of `builds`' cards a Dolphin starts with, for `use_` (card_list.rs), and answers its
+ /// file. `more`: the player's other files for a build's card (their music).
+ pub fn card_list(
+@@ -154,7 +160,7 @@ fn skins_overlay(
+         files = overlay_files(&vol, PPLUS_ROOT, &fighters, &skins, disc_of_settings().as_ref())?;
+         LOG.info(format!("Play: {} skins in extra slots ({} files)", skins.len(), files.len()));
+     }
+-    let replaced = replace_costumes(&library, &vol, &mut files)?;
++    let replaced = if skins_online() { replace_costumes(&library, &vol, &mut files)? } else { Vec::new() };
+     if files.is_empty() && placements.is_empty() {
+         return without_skins(card, out, more);
+     }
+@@ -163,6 +169,7 @@ fn skins_overlay(
+     let free = play_room(card)?;
+     let extra: u64 = files.iter().map(|f| f.data.len() as u64).sum();
+     let room = free.saturating_sub(extra + more.size() + play_files::CARD_MARGIN.min(free / 4));
++    let room = if skins_online() { room } else { 0 };
+     let dir = pictures::pictures_dir(user_data);
+     library_pictures(&library, &dir);
+     let placed: Vec<_> = placements.into_iter().filter_map(|p| library.get(&p.sha256).cloned().map(|s| (p, with_fallback(&library, &vol, s)))).collect();
+diff --git a/launcher/src/renderer/lib/social/sounds.ts b/launcher/src/renderer/lib/social/sounds.ts
+index a1dd7a8b8a24f48191a261daa6cea928fbc2af70..5758d700c7bec11ff3f5c737fec8fbcdf53d3373 100644
+--- a/launcher/src/renderer/lib/social/sounds.ts
++++ b/launcher/src/renderer/lib/social/sounds.ts
+@@ -1,5 +1,6 @@
+ import log from "electron-log";
+ 
++import { gameOpenNow } from "@/lib/dolphin/use_dolphin_store";
+ import { useSettingsStore } from "@/lib/hooks/use_settings";
+ import { assetUrl, useGameAssets } from "@/styles/game_theme";
+ 
+@@ -11,13 +12,14 @@ export type SoundRole = "chat-message" | "invite" | "match-found" | "room-joined
+ const players = new Map<string, HTMLAudioElement>();
+ 
+ /**
+- * Plays a notification sound at the volume from the settings, unless the bell in the header turned
++ * Plays a notification sound at the volume from the settings, unless a game is open, the bell in the header turned
+  * them off or the sound isn't extracted (no disc yet, or a cache from before sounds). `preview`
+  * (the settings slider) plays even with the bell off, at `volume`.
+  */
+ export function playSound(role: SoundRole, opts: { preview?: boolean; volume?: number } = {}) {
+   const settings = useSettingsStore.getState().settings;
+-  if (!opts.preview && !settings.notificationSounds) {
++  // None while a game is open either: they'd play over the game's own sound.
++  if (!opts.preview && (!settings.notificationSounds || gameOpenNow())) {
+     return;
+   }
+   const entry = useGameAssets.getState().state?.manifest?.sounds?.[role];
+diff --git a/launcher/src/renderer/listeners/install_social_listeners.ts b/launcher/src/renderer/listeners/install_social_listeners.ts
+index 588477baf953612b875467469db1611028982b0a..ac77306fba0634318879f53d0a955ed677f2b60f 100644
+--- a/launcher/src/renderer/listeners/install_social_listeners.ts
++++ b/launcher/src/renderer/listeners/install_social_listeners.ts
+@@ -2,6 +2,7 @@ import type { SocialState } from "@social/types";
+ import log from "electron-log";
+ 
+ import { useAccount } from "@/lib/hooks/use_account";
++import { androidAlert, androidAlertsOn, androidAskNotifications, setAndroidAlerts } from "@/lib/social/android_alerts";
+ import { awayFromGame, matchAlert } from "@/lib/social/match_alert";
+ import { installSavedTabs } from "@/lib/social/saved_tabs";
+ import { playSound } from "@/lib/social/sounds";
+@@ -42,10 +43,31 @@ export function installSocialListeners() {
+     }
+     connected = uid;
+     void (uid ? social.connect(uid) : social.disconnect());
++    if (uid) {
++      androidAskNotifications();
++      // Signed in: stay online in the background unless the bell menu's switch is off (Android only).
++      setAndroidAlerts(androidAlertsOn());
++    }
+   };
+   useAccount.subscribe(follow);
+   follow();
+ 
++  // Android: a search that turns into a match (Unranked, Ranked, 2v2) is a phone notification too.
++  let queueState: string | undefined;
++  useSocial.subscribe((s) => {
++    const queue = s.state.queue;
++    if (queue?.state === "playing" && queueState === "searching") {
++      const who = queue.opponents.map((p) => p.displayName).join(", ");
++      androidAlert({
++        channel: "match",
++        title: "Match found",
++        body: who ? `Against ${who}` : "Your game is starting",
++        tag: "match",
++      });
++    }
++    queueState = queue?.state;
++  });
++
+   useSocial.subscribe((now, before) => {
+     const sound = now.state === before.state ? null : matchAlert(before.state, now.state);
+     if (sound) {
+@@ -67,11 +89,41 @@ export function installSocialListeners() {
+         if (!tab?.open || !document.hasFocus()) {
+           playSound("chat-message");
+         }
++        const conversation = useSocial.getState().state.conversations[event.uid];
++        const line = conversation?.lines.filter((l) => !l.own).slice(-1)[0];
++        androidAlert({
++          channel: "chat",
++          title: conversation?.player.displayName ?? "New message",
++          body: line?.text ?? "Sent you a message",
++          tag: `dm-${event.uid}`,
++        });
+         break;
+       }
+       case "invite":
++        playSound("invite");
++        androidAlert({
++          channel: "invites",
++          title: `${event.invite.from.displayName} invited you`,
++          body: event.invite.kind === "direct" ? "To a Direct 1v1" : "To their room",
++          tag: `invite-${event.invite.id}`,
++        });
++        break;
+       case "friend-request":
+         playSound("invite");
++        androidAlert({
++          channel: "invites",
++          title: "Friend request",
++          body: `${event.player.displayName} wants to be friends`,
++          tag: `friend-${event.player.uid}`,
++        });
++        break;
++      case "search-found":
++        androidAlert({
++          channel: "match",
++          title: "Match found",
++          body: `Against ${event.opponent.displayName}`,
++          tag: "match",
++        });
+         break;
+     }
+   });
+diff --git a/launcher/src/renderer/pages/leaderboard/leaderboard_page.tsx b/launcher/src/renderer/pages/leaderboard/leaderboard_page.tsx
+index fada5e43f919b85c8dc51d5bca746a877009cb1e..c7c928d758e4fe925a820ed6e4e10c256c6c5169 100644
+--- a/launcher/src/renderer/pages/leaderboard/leaderboard_page.tsx
++++ b/launcher/src/renderer/pages/leaderboard/leaderboard_page.tsx
+@@ -37,6 +37,13 @@ import { GameChipPick } from "@/pages/play/game_chips/game_chips_view";
+ import { useServices } from "@/services";
+ import type { LeaderboardEntry } from "@/services/backend/types";
+ 
++// The Android app's compact rows (leaderboard_compact.tsx): one line in each of the three components below.
++import {
++  LeaderboardCompactColumns,
++  LeaderboardCompactContext,
++  LeaderboardCompactHead,
++  LeaderboardCompactRow,
++} from "./leaderboard_compact";
+ import { LeaderboardPageMessages as Messages } from "./leaderboard_page.messages";
+ import styles from "./leaderboard_page.module.css";
+ import { RankChartHead } from "./rank_chart";
+@@ -321,6 +328,9 @@ export const LeaderboardPage = React.memo(function LeaderboardPage() {
+  * CSS's, which has smaller ones for a narrow page: at the wide ones, a Steam Deck's page left the player none.
+  */
+ export const LeaderboardColumns = React.memo(function LeaderboardColumns() {
++  if (React.useContext(LeaderboardCompactContext)) {
++    return <LeaderboardCompactColumns />;
++  }
+   return (
+     <colgroup>
+       <col className={styles.positionCol} />
+@@ -334,6 +344,9 @@ export const LeaderboardColumns = React.memo(function LeaderboardColumns() {
+ });
+ 
+ export const LeaderboardHead = React.memo(function LeaderboardHead({ game }: { game?: string }) {
++  if (React.useContext(LeaderboardCompactContext)) {
++    return <LeaderboardCompactHead />;
++  }
+   return (
+     <TableHead>
+       <TableRow>
+@@ -366,6 +379,10 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
+   stuck?: "top" | "bottom" | null;
+ }) {
+   const strong = isMe ? { fontWeight: "bold" } : undefined;
++  if (React.useContext(LeaderboardCompactContext)) {
++    const change = <PositionChange change={entry.positionChange} />;
++    return <LeaderboardCompactRow entry={entry} isMe={isMe} stuck={stuck} change={change} />;
++  }
+   return (
+     <TableRow data-me={isMe || undefined} data-stuck={stuck ?? undefined} className={isMe ? styles.meRow : undefined}>
+       <TableCell sx={{ whiteSpace: "nowrap", ...strong }}>
+diff --git a/server/crates/mmclient/src/room.rs b/server/crates/mmclient/src/room.rs
+index 960b5c5088cb11586e4ab2ed8779f5f8abf62b6c..aa829f14a746a965114a77b116f701e57488a1a4 100644
+--- a/server/crates/mmclient/src/room.rs
++++ b/server/crates/mmclient/src/room.rs
+@@ -135,6 +135,7 @@ impl OnlineClient {
+             engine: engine.into(),
+             engine_version: engine_version.into(),
+             netcode: Some(common::client_engine::NETCODE),
++            device: String::new(),
+             chat_key: chat_key.into(),
+             game_alive,
+             pair_room: false,
