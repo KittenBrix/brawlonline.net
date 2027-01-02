@@ -31,6 +31,7 @@ using Clock = std::chrono::steady_clock;
 
 std::atomic<bool> s_hidden{false};
 ImFont* s_font = nullptr;
+float s_top_right_bottom = 0.0f;  // SetTopRightBoxBottom
 ImVec2 s_last_mouse{-1, -1};
 Clock::time_point s_mouse_moved{};
 // The engine's window had the focus at the last frame drawn (UI::Hooks::window_focused), and the
@@ -59,8 +60,9 @@ s64 s_clip_bar_end = 0;
 float s_handle_press_x = 0;
 s64 s_handle_press_frame = 0;
 bool s_handle_moved = false;
-// The session's clip mode end as last set (Session::SetPlaybackStop; -1: none).
+// The session's clip mode end and start as last set (Session::SetPlaybackStop; -1: none).
 s64 s_stop_sent = -1;
+s64 s_stop_start_sent = -1;
 // A render just asked for (its replay and frames, when): until the launcher's overlay file has it,
 // its row says it waits instead of offering Render again.
 std::string s_pending_path;
@@ -157,12 +159,13 @@ void Control(Gprb::Session::PlaybackCommand command, double arg = 0)
   Send([command, arg] { Gprb::Session::PlaybackControl(command, arg); });
 }
 
-void SetStop(s64 end)
+void SetStop(s64 end, s64 start = -1)
 {
-  if (end != s_stop_sent)
+  if (end != s_stop_sent || start != s_stop_start_sent)
   {
     s_stop_sent = end;
-    Send([end] { Gprb::Session::SetPlaybackStop(end); });
+    s_stop_start_sent = start;
+    Send([end, start] { Gprb::Session::SetPlaybackStop(end, start); });
   }
 }
 
@@ -704,7 +707,9 @@ void Toasts(const Gprb::Replay::Playback::OverlayView& view, ImU32 accent, float
   const float h = pad * 2.0f + line + 12.0f * scale;
   const float gap = 8.0f * scale;
   const float total = shown.size() * (h + gap);
-  ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 20.0f * scale - w, 18.0f * scale), ImGuiCond_Always);
+  // Under the FPS box where that corner has it (it covered the folder button).
+  const float top = std::max(18.0f * scale, s_top_right_bottom > 0.0f ? s_top_right_bottom + gap : 0.0f);
+  ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 20.0f * scale - w, top), ImGuiCond_Always);
   ImGui::SetNextWindowSize(ImVec2(w, total), ImGuiCond_Always);
   if (BeginBare("##ReplayOverlayToasts"))
   {
@@ -884,6 +889,11 @@ void SetFont(ImFont* font)
   s_font = font;
 }
 
+void SetTopRightBoxBottom(float bottom)
+{
+  s_top_right_bottom = bottom;
+}
+
 void Display(float scale)
 {
   // On a phone at least a finger's size: the overlay was made for a desktop's window, in pixels.
@@ -997,7 +1007,7 @@ void Display(float scale)
                          fmt::format("Catching up to live ({}%). Click to watch", pct), 600,
                          OSD::Color::CYAN);
   }
-  // Clip mode holds Auto play's countdown at a stream's end.
+  // Clip mode holds a spectated game at its end, and every countdown there.
   Gprb::Replay::Playback::SetClipMode(s_clip_mode);
   const auto next = Gprb::Replay::Playback::GetNextCountdown();
   const auto view = Gprb::Replay::Playback::GetOverlayView();
@@ -1160,7 +1170,7 @@ void Display(float scale)
       s_clip_end = std::clamp(s_clip_end, info.first + MIN_CLIP_FRAMES, std::max(end, info.first + MIN_CLIP_FRAMES));
       s_clip_start = std::clamp(s_clip_start, info.first, s_clip_end - MIN_CLIP_FRAMES);
       // Clip mode's end pauses playing as a highlight's does (the user, 2026-10-24).
-      SetStop(s_clip_end);
+      SetStop(s_clip_end, s_clip_start);
     }
 
     // A star's highlight being watched: reached (not on the way there, while skimming towards it),
@@ -1296,7 +1306,7 @@ void Display(float scale)
         else
         {
           s_clip_end = std::clamp(frame, s_clip_start + MIN_CLIP_FRAMES, std::max(end, s_clip_start + MIN_CLIP_FRAMES));
-          SetStop(s_clip_end);
+          SetStop(s_clip_end, s_clip_start);
         }
       }
     }
@@ -1686,7 +1696,7 @@ void Display(float scale)
           if (!info.paused)
             Control(Gprb::Session::PlaybackCommand::Pause);
           Control(Gprb::Session::PlaybackCommand::Seek, static_cast<double>(s_clip_start));
-          SetStop(s_clip_end);
+          SetStop(s_clip_end, s_clip_start);
         }
         if (ImGui::IsItemHovered())
         {

@@ -26,6 +26,7 @@ export const Credits = ({ groups }: { groups: CreditGroup[] }) => {
         title={<CreditsList groups={groups} />}
         // (The word names the button, not the whole list.)
         describeChild={true}
+        disableInteractive={false}
         disableFocusListener={true}
         arrow={false}
         enterDelay={100}
@@ -68,7 +69,7 @@ const CreditsList = ({ groups }: { groups: CreditGroup[] }) => (
   <div className={styles.list} data-testid="mod-credits">
     {groups.map((group, i) => (
       <section key={i}>
-        <h3>{group.name}</h3>
+        {group.name && <h3>{group.name}</h3>}
         {group.people.map((person, j) => (
           <div key={j} className={styles.person}>
             {person.page ? (

@@ -405,6 +405,18 @@
   font-size: 16px;
 }
 
+/* A site, by its icon alone. */
+.sites .site {
+  width: 34px;
+  padding: 0;
+}
+
+.site img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
 /* On or off, beside the filters. */
 .chip {
   all: unset;
@@ -912,6 +924,23 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
+}
+
+/* A card of one of ours: the mark as far from the card's left edge as from its bottom. A number there is no room for
+   beside it goes to a second line, which doesn't show. */
+.ownStats {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 6px;
+  height: 32px;
+}
+
+.ownStats > :first-child {
+  margin: 11.5px -3px 1.5px;
+}
+
+.ownStats > .stat {
+  height: 32px;
 }
 
 .stat svg {
@@ -1881,6 +1910,20 @@
 
   .buildSelect {
     max-width: 230px;
+  }
+}
+
+/* After the sites it does so as soon as they don't all fit on one line, with the other filters beside it. */
+@container (max-width: 1130px) {
+  .sites + .search {
+    flex-basis: calc(100% - 385px);
+    max-width: none;
+  }
+}
+
+@container (max-width: 590px) {
+  .sites + .search {
+    flex-basis: calc(100% - 190px);
   }
 }
 

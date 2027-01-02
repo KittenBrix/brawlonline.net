@@ -10,12 +10,36 @@ enum : int { KindCount=sizeof kinds/sizeof *kinds, Sessions=4, LogMax=64*1024, R
 static const char gameLog[]="Project+/pf/plugins/bo-log.txt";   // the game's (game-code, wii/game_log.cpp)
 static bool crashed=false;                       // the game's last run ended in a crash
 static const char* drive() { return signin::drive?signin::drive:"sd"; }
+static const char* options();                    // preferences.h
+static char lastPlay[400]="";                    // what Play gave the loader last time, and whether the game came up
+
+// After keep() has looked for the game's log. Each game writes one within seconds (not with Project+ on USB).
+static void readPlay(bool came) {
+    static const char old[]="played.txt";
+    if(FILE* f=fopen(start::played,"rb")) {
+        char args[300];
+        const unsigned n=fread(args,1,sizeof args-1,f);
+        fclose(f);
+        args[n]=0;
+        snprintf(lastPlay,sizeof lastPlay,"%s / %s",args,came?"the game came up":"no log from the game");
+        remove(start::played);
+        if(FILE* to=fopen(old,"wb")) { fputs(lastPlay,to); fclose(to); }
+        if(came) remove("loader.txt");
+        else if(args[0]=='1') { remove("loader.txt"); ::rename(start::loaderLog,"loader.txt"); }
+    } else if(FILE* f=fopen(old,"rb")) {
+        lastPlay[fread(lastPlay,1,sizeof lastPlay-1,f)]=0;
+        fclose(f);
+    }
+    // Every second one of a row of failed starts: if it were the log itself that fails, the game still starts.
+    start::log=!usbAsSd && lastPlay[0]=='0' && strstr(lastPlay,"no log from the game");
+}
 
 // The game's log is from its last run only, and the next one writes over it: kept as logs/game-1.txt, the ones before move up.
 static void keep() {
     char from[80],a[32],b[32];
     snprintf(from,sizeof from,"sd:/%s",gameLog);
     FILE* f=fopen(from,"rb");
+    readPlay(f!=nullptr);
     if(!f) return;
     static char text[16*1024];
     const unsigned n=fread(text,1,sizeof text-1,f);
@@ -66,15 +90,23 @@ static void console(char* out,unsigned n) {
 static void addCard(Zip& zip) {
     unsigned room;
     char* const to=(char*)zip.space(room);
-    if(room<8192) return;
+    if(room<20000) return;
     unsigned n=0;
-    auto say=[&](const char* what,const char* value) { if(n<7000) n+=snprintf(to+n,400,"%s: %.300s\r\n",what,value?value:"-"); };
-    char line[120];
+    auto say=[&](const char* what,const char* value) { if(n<18000) n+=snprintf(to+n,600,"%s: %.500s\r\n",what,value?value:"-"); };
+    char line[400];
     console(line,sizeof line); say("console",line);
-    snprintf(line,sizeof line,"app %u, game %u, signed in: %s",Build,haveGame,signin::linked?"yes":"no"); say("Brawl Online",line);
-    say("drives",ui::sources); say("Project+",start::plan.issue?start::plan.issue:ui::startInfo); say("loader",start::plan.loader);
+    consoleinfo::system(line,sizeof line); say("system",line);
+    consoleinfo::picture(line,sizeof line); say("picture",line);
+    consoleinfo::controllers(line,sizeof line); say("controllers",line);
+    snprintf(line,sizeof line,"app %u, game %u, signed in: %s",Build,haveGame==~0u?0:haveGame,signin::linked?"yes":"no"); say("Brawl Online",line);
+    if(!usbAsSd) { usbdrive::about(line,sizeof line); say("USB drive",line); }
+    consoleinfo::ports(line,sizeof line); say("USB ports",line);
+    consoleinfo::ioses(say);
+    say("Brawl on SD",sdAbout); say("Brawl on USB",usbAbout);
+    say("drives",ui::sources); say("sources",modeLine); say("Project+",start::plan.issue?start::plan.issue:ui::startInfo); say("loader",start::plan.loader);
+    say("last Play",lastPlay[0]?lastPlay:"none");
     say("game files",ui::game); say("updates",ui::pc);
-    snprintf(line,sizeof line,"less lag %d, replays %d, ping %d",ui::lessLag,ui::saveReplays,ui::showPing); say("options",line);
+    say("options",options());
     snprintf(line,sizeof line,"state %d, start %d, link up at %u ms",online::state,online::why,online::linkAt); say("network",line);
     struct statvfs v{};
     if(!statvfs("sd:/",&v)) {
@@ -105,24 +137,42 @@ static unsigned gather() {
     snprintf(path,sizeof path,"%s:/Project+/pf/plugins/bo-net.txt",drive());
     add(zip,"bo-net.txt",path,LogMax);
     add(zip,"start.txt","start.txt",LogMax);
+    add(zip,"loader.txt","loader.txt",LogMax);   // Project+'s loader, after a start that failed
+    snprintf(path,sizeof path,"%s:/Project+/launcher/loader.cfg",drive());
+    add(zip,"loader.cfg",path,LogMax);
     add(zip,"channel.txt","channel.txt",LogMax);
     addReplay(zip);
     return zip.finish();
+}
+
+// The newest log of the game: of a run since this app's start, else the last one kept.
+static bool lastLog(char* out,unsigned cap) {
+    static char text[LogMax/4];
+    char path[80];
+    snprintf(path,sizeof path,"%s:/%s",drive(),gameLog);
+    FILE* f=fopen(path,"rb");
+    if(!f) f=fopen("logs/game-1.txt","rb");
+    if(!f) return false;
+    text[fread(text,1,sizeof text-1,f)]=0;
+    fclose(f);
+    return excerpt(text,out,cap);
 }
 
 static char message[128];
 static long number=0;                            // the report's, as the server answered
 // True: the server has the report. `message`: what there is to say about it.
 static bool send(int kind,const char* text) {
-    static char body[3000],said[1300],token[100];
+    static char body[5000],said[1300],log[1100],logged[1800],token[100];
     static wii::PlayerProfile user;
     char where[64],path[96];
     message[0]=0; number=0;
     // The text was typed on our own keyboard: it always fits.
     if(!signin::jsonEscape(text,said,sizeof said)) said[0]=0;
+    // A crash's own lines go with the text: the zip is a second connection, and a Wii whose network just failed may not get it.
+    if(kind || !lastLog(log,sizeof log) || !signin::jsonEscape(log,logged,sizeof logged)) logged[0]=0;
     console(where,sizeof where);
-    int n=snprintf(body,sizeof body,"{\"description\":\"%s%s%s\",\"launcherVersion\":\"Wii app %u, game %u\",\"platform\":\"%s\"",
-                   kinds[kind],*said?": ":"",said,Build,haveGame==~0u?0:haveGame,where);
+    int n=snprintf(body,sizeof body,"{\"description\":\"%s%s%s%s%s\",\"launcherVersion\":\"Wii app %u, game %u\",\"platform\":\"%s\"",
+                   kinds[kind],*said?": ":"",said,*logged?"\\n\\nFrom the game's log:\\n":"",logged,Build,haveGame==~0u?0:haveGame,where);
     snprintf(path,sizeof path,"%s:/Project+/pf/plugins/bo-player.bin",drive());
     if(readExact(path,(Byte*)&user,sizeof user) && user.valid()) {
         char key[520];
@@ -142,7 +192,13 @@ static bool send(int kind,const char* text) {
     number=strtol(id+5,nullptr,10);
     snprintf(path,sizeof path,"/v1/bug-reports/%ld/logs",number);
     const signin::Upload zip={reply,gather(),token};
-    if(signin::call("PUT",path,nullptr,nullptr,&zip)==204) crashed=false;
+    // Without an answer the server still waits for them (an hour): again, unless the player has had enough (B).
+    int put=0;
+    for(unsigned i=0;i<4 && !put && !Skippable::pressed;++i) {
+        if(i) for(unsigned t=0;t<3000 && !Skippable::ask();t+=20) usleep(20*1000);
+        if(!Skippable::pressed) put=signin::call("PUT",path,nullptr,nullptr,&zip);
+    }
+    if(put==204) crashed=false;
     else snprintf(message,sizeof message,"The logs could not be sent, only your message.");
     signin::wipe(token,sizeof token);
     return true;

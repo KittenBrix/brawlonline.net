@@ -68,7 +68,7 @@ Practice in Training then writes the replay and boots Training Mode, and the rep
 
 ## Shipping a build
 
-`tools/games/training_release.py` (also the board's Builds > Training Mode, Publish per side):
+`tools/games/training_release.py` (also the board's Builds > Training Mode: Push, and Publish per side):
 
 - `build [REF]`: compiles REF (default: the local `brawlonline`) in a throwaway worktree of the checkout, runs
   `make check-host`, and zips `Project+/pf/plugins/TrainingMode.rel` and LICENSE into `run/training/` (about 25 s
@@ -77,6 +77,8 @@ Practice in Training then writes the replay and boots Training Mode, and the rep
   built once (`run/training/builds.json`) and named the next `-boN` of the upstream release it is on (v1.0.1-bo6).
 - `staging [REF]`: the build pinned in staging's games store (the catalog entry also names the `commit`; launchers
   read only version, file, size and sha256).
+- `push [REF]`: the branch's commits to origin/brawlonline, which `prod` asks for. Never forced; refused when origin
+  has commits the branch lacks.
 - `prod [REF] --yes`: only a commit on origin/brawlonline (its source is public) that staging pins (it was tested):
   the zip into the site's `training/` (sudo install), the live catalog backed up to /var/backups/pp-games/, its
   `training` set, both read back over HTTPS. Without `--yes` it says what it would do.
@@ -147,6 +149,12 @@ With the launcher's card, that is one list instead:
   starts `Project+:`, `build.pplus` is the release). The practiced replay is always among them. It keeps 32 MiB
   of the card free (a quarter of what is free, when less); only the practiced replay is refused for room ("Training
   Mode's SD card is full."). What it wrote is in `<folder>/replays.json`: it deletes only those files.
+- **Pauses are left out of the card's copy** (2027-01-01, `without_pauses.rs`). The pack finds a replay's frame by the
+  game's own frame counter, which stands still in a pause while the replay's frames go on: a replay with a pause in it
+  (one of an offline game, Direct or a room) stopped there. The copy lacks those frames and START, its sizes are in
+  `<folder>/replay-sizes.json`, and Play from here's frame is counted without them. The player's own file stays whole.
+- **Offline games** (bug report #1278) are in the list as P1 to P4 and CPU; the pack puts the recorded match setup over
+  its own (`brep_core.h` `applyOfflineSetup`), CPUs and their levels included, and they can be taken over like any other.
 - **List mode.** `/Project+/replays/brawlonline.txt` on the card (`LIST_MARKER_PATH`) turns it on (fork
   `autoplay.h` `listMode`). Replays goes straight to a list of `/Project+/replays` only, without Brawl's Vault strip:
   each row is the players' Brawl Online names (`players[].displayName`), the length and the date the game started
@@ -170,6 +178,49 @@ other user is the recordings (909,064 of 1,153,632 bytes), and which savestates 
 
 A replay now starts on the player who recorded it (INFO `recorder.port`), not on the lowest port, often the opponent.
 D-Pad Up and Down change the player, as does the menu's Take Over row.
+
+## The Input Viewer in a launcher replay
+
+Reported by @dandoesfx on Discord: no C-stick, X or R in replays. Fixed in fork commit e8c7e3c7.
+
+- While a replay was watched, the pack's Input Viewer took no pad and drew one from the fighter's actions: a C-stick
+  attack was the stick and A, every jump Y, every shield L. The .brep has the real pads, old ones too.
+- It now reads the pads the replay player's last step played (`brepPlayerShownPads`, backend op 28), for every player
+  who isn't a CPU in the match setup, and the Input History does too. `display::cpuPlayer` can't be asked in a replay:
+  there it is everyone but the picked player.
+- The DI Display reads the recorded pads too (fork commit 5d78df7a): while a replay was paused it read the
+  controllers of whoever was watching, and drew a hit's path as if its player held nothing.
+- It came with upstream's 608cb784 (2026-12-14), which took the pad away in every watched replay, for the Vault's.
+- Brawl's own Vault replays keep no pads and are still drawn from the actions.
+
+## Alternate stages in a replay
+
+Until fork commit 5a931e30 every replay on one of Project+'s alternate stages (held L, R or Z on the stage select) was
+played on the plain stage and said "Replay Desynced" at frame 96, the first one the pack compares.
+
+- Project+'s stage lookup (`StageFiles.asm`, 0x8053E000) sets the alternate's buttons (0x800B9EA2) to 0 once it has
+  picked. `launchBrepReplay` runs it twice: inside Brawl's match setup, and again itself, forced, after the setup
+  block is patched. The buttons are written before each now.
+- In a log: two `stageinfo/<name>.param` reads before "launched SD .brep", which must name the same file.
+- A replay whose `asl` is 0x1000 had only START held: that matches no alternate, so it tests nothing here.
+- To tell the pack's fault from the file's, play the replay in Brawl Online's own viewer and compare the frames'
+  random numbers and fighters.
+## Launch, speed and Start in a launcher replay (bug report #1279)
+
+RAIN#835, launcher 0.2.84, pack bo11: Practice in Training reached the replay half the time, slowed down after a few
+seconds, and Start flickered without opening the menu. Fixed in fork commit 0c99adac.
+
+- **The launch waits for the Vault.** While it loads its files the Vault looks as it does when it is ready
+  (work +0x1BF4 is 0). Then it sets that word to 2 for its fade-in, which overwrites an exit asked for before: the
+  replay was launched and Brawl's own Replays screen stayed. Auto-play counted 45 idle frames, fewer than the load
+  takes when each disc read needs 250 ms. `followVaultStart` waits for the end of the fade-in (8 seconds at most).
+- **The savestate bank has room for two states with two players**, 12.2 MB instead of 7.0: it also takes what the
+  replay's modules leave of their port's FighterResource (`bankSharesModuleHeap`). A state is 2.7 to 3.9 MB. With
+  one that didn't fit twice, every frame made a copy (57 ms) that was refused: 17 frames a second, and no Retry or
+  Return to Watch near the takeover. A refused one now waits for the next keyframe's time, 3 seconds later.
+- **Start while paused.** Project+'s Debug Start Input writes 4 to the task scheduler's stop bits (+0xA) at every pad
+  read with Start held, when they aren't 0. In a replay paused with Z that looked like someone else's pause
+  (`pausedByOthers`).
 
 ## Takeover controls
 

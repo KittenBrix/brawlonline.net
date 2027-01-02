@@ -20,6 +20,7 @@ mod material;
 mod mesh;
 mod model;
 mod motion;
+pub mod parts;
 mod picture;
 mod pose;
 mod scene;
@@ -35,6 +36,7 @@ mod vec3;
 mod worn;
 
 pub use costume::own_name;
+pub use motion::bones_at_start;
 use costume::Costume;
 use draw::{draw, Box};
 use material::Projection;
