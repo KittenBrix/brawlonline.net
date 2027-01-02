@@ -35,7 +35,7 @@ fn room_error(c: &mut OnlineClient) -> Value {
 }
 
 fn create(c: &mut OnlineClient) -> String {
-    c.send(&RoomRequest::Create { public: true, ruleset: None, remembered: false });
+    c.send(&RoomRequest::Create { public: true, friends: false, invite: false, ruleset: None, remembered: false });
     room_state(c)["code"].as_str().unwrap().to_string()
 }
 
@@ -55,6 +55,39 @@ async fn rooms_until(stack: &Stack, session: &str, pred: impl Fn(&Value) -> bool
         assert!(Instant::now() < deadline, "the room list never matched: {body}");
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+}
+
+/// Bug report #1102: a game whose connection to mm went dead connects again (often before mm has
+/// given the dead one up) and joins its room again. Its slot is still its own, also when it was
+/// alone in the room, which used to close at once ("Room not found.").
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_game_that_connects_again_gets_its_slot_back() {
+    let stack = Stack::start(StackOptions::default()).await.unwrap();
+    let (_, alice) = stack.create_player("alice@example.test", "alice", "alic").await;
+    let (_, bob) = stack.create_player("bob@example.test", "bob", "bo").await;
+    let (_, carol) = stack.create_player("carol@example.test", "carol", "car").await;
+    let mut a = online(&stack, &alice);
+    let code = create(&mut a);
+    // Alone in the room.
+    let mut a2 = online(&stack, &alice);
+    join(&mut a2, &code);
+    let s = room_state(&mut a2);
+    assert_eq!((s["code"].as_str(), s["you"].as_u64(), s["host"].as_u64()), (Some(code.as_str()), Some(1), Some(1)));
+
+    let (mut b, mut c) = (online(&stack, &bob), online(&stack, &carol));
+    join(&mut b, &code);
+    room_state(&mut b);
+    let mut b2 = online(&stack, &bob);
+    let s = room_state_where(&mut a2, |s| s["statusText"] == msg::waiting_on(&["bob"]));
+    assert_eq!(s["slots"][1]["player"]["displayName"], "bob");
+    join(&mut c, &code);
+    assert_eq!(room_error(&mut c)["error"], msg::ROOM_FULL);
+    join(&mut b2, &code);
+    assert_eq!(room_state(&mut b2)["you"], 2);
+    // Leaving on purpose still leaves at once.
+    b2.send(&RoomRequest::Leave);
+    room_state_where(&mut a2, |s| s["slots"][1]["player"].is_null());
+    stack.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -151,7 +184,7 @@ async fn public_list_private_rooms_and_online_count() {
     let mut b = online(&stack, &bob);
     let c = online(&stack, &carol);
     let public = create(&mut a);
-    b.send(&RoomRequest::Create { public: false, ruleset: None, remembered: false });
+    b.send(&RoomRequest::Create { public: false, friends: false, invite: false, ruleset: None, remembered: false });
     let private = room_state(&mut b)["code"].as_str().unwrap().to_string();
     // The private room shows as private to its members.
     b.send(&RoomRequest::Public { public: false, friends: false, invite: false });

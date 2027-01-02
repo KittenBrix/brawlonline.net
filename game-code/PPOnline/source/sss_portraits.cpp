@@ -68,7 +68,9 @@
 #include "ppom.h"
 #include "sss_cursors.h"
 #include "sss_strike_hint.h"
-#include "rank_badge_art.h"
+#ifndef WII_NATIVE
+#include "room_bar.h"
+#endif
 #include "sss_portraits.h"
 #include "skins.h"
 
@@ -111,7 +113,7 @@ extern "C" struct SssPortraitsDebug {
 
 namespace SssPortraits {
 
-    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
+    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < MEM2_END); }
 
     // ---- The players ------------------------------------------------------------------------
     static PPOM::GameStep::PreviewPlayer s_pv[2];   // kept for this stage select
@@ -560,6 +562,10 @@ namespace SssPortraits {
         }
     }
 
+#ifdef WII_NATIVE   // (a Wii refuses Ranked: no badges, their memory for the match)
+    u8 hiddenNames() { return 0; }
+    static void deleteBadgeModel() {}
+#else
     // ---- The rank badges (card 2177) ---------------------------------------------------------
     // Drawn as room_bar.cpp draws the CSS's badge: from the draw callback (timing C, translucent
     // pass) of a model of our own over the cards, each badge in its card's units (the card base's
@@ -572,18 +578,11 @@ namespace SssPortraits {
     typedef void (*U32Fn)(u32);
     typedef void (*VoidFn)();
     typedef void (*ZModeFn)(u8 enable, u32 func, u8 update);
-    typedef void (*InitTexFn)(void* obj, const void* image, u16 w, u16 h, u32 fmt, u32 s, u32 t, u8 mip);
-    typedef void (*InitLodFn)(void* obj, u32 minF, u32 magF, float minLod, float maxLod, float bias, u8 clamp,
-                              u8 edge, u32 aniso);
-    typedef void (*LoadTexFn)(void* obj, u32 map);
     typedef void (*BeginFn)(u32 prim, u32 fmt, u16 n);
     static const LoadMtxFn LOAD_POS_MTX = (LoadMtxFn)0x801F51DC;     // GXLoadPosMtxImm
     static const U32Fn SET_CURRENT_MTX = (U32Fn)0x801F52E4;          // GXSetCurrentMtx
     static const U32Fn SET_CULL = (U32Fn)0x801F136C;                 // GXSetCullMode
     static const ZModeFn SET_Z_MODE = (ZModeFn)0x801F4774;           // GXSetZMode
-    static const InitTexFn INIT_TEX = (InitTexFn)0x801F28F0;         // GXInitTexObj
-    static const InitLodFn INIT_LOD = (InitLodFn)0x801F2B44;         // GXInitTexObjLOD
-    static const LoadTexFn LOAD_TEX = (LoadTexFn)0x801F2FB0;         // GXLoadTexObj
     static const BeginFn GX_BEGIN = (BeginFn)0x801F1088;             // GXBegin
     static const U32Fn G3D_INVALIDATE = (U32Fn)0x801A12AC;           // nw4r::g3d::G3DState::Invalidate
     typedef void (*IntFn)(int);
@@ -649,7 +648,6 @@ namespace SssPortraits {
     static const u8 BADGE_PRIORITY = 0x16;   // over every part of the cards (Cchareff4's 0x15 the last)
     static u8 s_hiddenNames = 0;
     static u8* s_badgeObj = NULL;          // our model, its draws the badges' (off the screen)
-    static bool s_badgesFlushed = false;
 
     u8 hiddenNames() { return s_hiddenNames; }
 
@@ -662,7 +660,7 @@ namespace SssPortraits {
     static void drawBadge(int side)
     {
         int b = g_sssPortraits.badge[side];
-        if (b < 1 || b > RankBadgeArt::COUNT) return;
+        if (!b) return;
         u8* base = s_obj[side][0] ? *(u8**)(s_obj[side][0] + 0x10) : NULL;
         if (!isPtr((u32)base)) return;
         // the unit square (y down: the picture's top row at y 0) to the badge's place on the card:
@@ -679,11 +677,7 @@ namespace SssPortraits {
         }
         LOAD_POS_MTX(m, BADGE_MTX);
         SET_CURRENT_MTX(BADGE_MTX);
-        u32 obj[8];
-        INIT_TEX(obj, RankBadgeArt::BADGES[b - 1], RankBadgeArt::SIZE, RankBadgeArt::SIZE, 5 /* GX_TF_RGB5A3 */,
-                 0, 0, 0);
-        INIT_LOD(obj, 1, 1, 0.0f, 0.0f, 0.0f, 0, 0, 0);
-        LOAD_TEX(obj, 0);
+        if (!RoomBar::loadRankBadge(b)) return;
         static const float px[4] = {0, 1, 1, 0}, py[4] = {0, 0, 1, 1};
         GX_BEGIN(0x80 /* GX_QUADS */, 0 /* GX_VTXFMT0 */, 4);
         for (int i = 0; i < 4; i++) {
@@ -698,10 +692,6 @@ namespace SssPortraits {
     static void drawBadges()
     {
         if (!g_sssPortraits.badge[0] && !g_sssPortraits.badge[1]) return;
-        if (!s_badgesFlushed) {   // (GX reads the pictures from memory)
-            DCFlushRange((void*)RankBadgeArt::BADGES, sizeof(RankBadgeArt::BADGES));
-            s_badgesFlushed = true;
-        }
         texQuadSetup();
         drawBadge(0);
         drawBadge(1);
@@ -762,6 +752,7 @@ namespace SssPortraits {
         s_badgeObj = NULL;
     }
 
+#endif
     static const u32 SLICE = 0x10000;   // compressed bytes decompressed per frame
     static const u32 CSS_FRONT = 0x480000;   // of a CSS file too big to unpack whole (the portraits need the rest)
 
@@ -786,15 +777,17 @@ namespace SssPortraits {
             if (!st) return;
             memcpy(s_pv, st->pv, sizeof(s_pv));
             for (int k = 0; k < 2; k++) s_pvPort[k] = st->pvPortOf(k);
+#ifndef WII_NATIVE
             // Ranked's badges by side (this player's entry on the left) and the hidden names.
             g_sssPortraits.badge[0] = g_sssPortraits.badge[1] = 0;
             for (int k = 0; k < 2; k++) {
                 u8 b = st->pvBadge[k];
-                if (s_pv[k].present == 1 && b >= 1 && b <= RankBadgeArt::COUNT)
+                if (s_pv[k].present == 1 && b >= 1 && b <= RoomBar::RANK_BADGES)
                     g_sssPortraits.badge[s_pv[k].local ? 0 : 1] = b;
             }
             s_hiddenNames = st->hiddenNames & 0x0F;
             g_sssPortraits.hiddenNames = s_hiddenNames;
+#endif
             s_havePreview = true;
             s_task = NULL;
             start();
@@ -903,8 +896,10 @@ namespace SssPortraits {
             // The badges over the plate's pencil: at its left end on P+'s card, its right end on
             // Brawl's own (Cobalt, Brawl Minus: layout.cardPlates' plate ends left of the pencil,
             // narrower than P+'s 6.0), whose left end has the controller's icon.
+#ifndef WII_NATIVE
             memcpy(g_sssPortraits.badgeAt, g_cardPlates[2] < 5.9f ? BRAWL_BADGE_AT : PPLUS_BADGE_AT,
                    sizeof(g_sssPortraits.badgeAt));
+#endif
             makeCard(task, 0);
             makeCard(task, 1);
             g_sssPortraits.state = 4;
@@ -912,7 +907,9 @@ namespace SssPortraits {
         case 4:
             place(0);
             place(1);
+#ifndef WII_NATIVE
             makeBadgeModel(s_task);   // (once a badge is set: tests set them here)
+#endif
             return;
         default:
             return;

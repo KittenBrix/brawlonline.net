@@ -3,6 +3,7 @@ import type { HighlightListView, HighlightPlayItem } from "@replays/highlights/t
 
 import type { SyncedDolphinSettings } from "./config/config";
 import type { EmissaryFallback } from "./emissary/types";
+import type { RoomVisibility } from "./hand_off_target";
 import type { DolphinVersionResponse } from "./install/fetch_latest_version";
 import type { RoomHandOffResult } from "./room_handoff";
 
@@ -76,6 +77,8 @@ export type PlaybackOverlayFile = {
   /** "#rrggbb": clip mode's colour, opposite the accent (theme_color.ts clipColorOf). */
   clip?: string;
   toasts: PlaybackOverlayToast[];
+  /** The replay Training Mode can play: while it is the one playing, the bar has Play from here. */
+  training?: string;
 };
 export type PlaybackOverlayToast = {
   /** The render job; the replay (as Dolphin asked for it) and its frames: a star's row shows its state. */
@@ -152,6 +155,13 @@ export type ReplayPlaybackStatus = {
   }[];
   /** A finished render's folder button, the last one clicked (`seq` from 1 for the Dolphin's run). */
   showRender?: { seq: number; id: string };
+  /** The replay playing, and the build it was played on (INFO's `gameBuild`, "" for none). */
+  armedReplay?: { path: string; gameBuild: string };
+  /**
+   * Play from here, the last one clicked (`seq` from 1 for the Dolphin's run): Training Mode at `frame` (from the
+   * replay's first), playing as `port` (1-4).
+   */
+  trainingRequest?: { seq: number; path: string; frame: number; port: number };
   /** Auto play's countdown at a spectated stream's end: the seconds left. */
   nextIn?: number;
   /**
@@ -507,6 +517,13 @@ export type MainFolderMoveOutcome =
   | { action: "cancelled" }
   | { action: "error"; message: string };
 
+export type NetplayFocus = {
+  /** The game's window is the one in front: false with no game open, null when it doesn't say. */
+  focused: boolean | null;
+  /** An Unranked or Ranked search runs in it: until it is connected to the opponent the server found. */
+  searching: boolean;
+};
+
 export interface DolphinService {
   installRosetta(): Promise<{ exitCode: number }>;
   downloadDolphin(dolphinType: DolphinLaunchType): Promise<void>;
@@ -579,9 +596,15 @@ export interface DolphinService {
   replaceProjectPlusCard(): Promise<void>;
   /**
    * Hands a room code to the running game; `not-running` when no netplay Dolphin is open. `ruleset`:
-   * a create request's ruleset code; `isPrivate`: the create makes a private room.
+   * a create request's ruleset code; `visibility`: who can join its room (default: public). `replaceGame`: another
+   * main game that is open and idle closes (`not-running` then), instead of `other-game` (a tournament's set).
    */
-  joinRoomInGame(code: string, ruleset?: string, isPrivate?: boolean): Promise<RoomHandOffResult>;
+  joinRoomInGame(
+    code: string,
+    ruleset?: string,
+    visibility?: RoomVisibility,
+    replaceGame?: boolean,
+  ): Promise<RoomHandOffResult>;
   /** Closes the netplay Dolphin if it is open without a game; true when none is open now. */
   closeNetplayIfIdle(): Promise<boolean>;
   /**
@@ -594,10 +617,10 @@ export interface DolphinService {
   gameSwitchRequest(): Promise<{ gameId: string; mode: "unranked" | "ranked"; at: string } | null>;
   /** Closes the netplay game for that switch. */
   closeNetplayForSwitch(): Promise<void>;
-  /** Whether the netplay game's window is the one in front: false with no game open, null when it doesn't say. */
-  netplayFocused(): Promise<boolean | null>;
+  /** Whether the player is at the netplay game, and whether it still searches. */
+  netplayFocused(): Promise<NetplayFocus>;
   /** Leaves a room request (a create with its ruleset code, if any) for the game that Play is about to start. */
-  prepareRoomLaunch(code: string, ruleset?: string, isPrivate?: boolean): Promise<{ id: string }>;
+  prepareRoomLaunch(code: string, ruleset?: string, visibility?: RoomVisibility): Promise<{ id: string }>;
   /** Takes a prepared room request back. */
   cancelRoomLaunch(id: string): Promise<void>;
   /** The key that opens the chat box, as an expression (common/chat_key.ts). */

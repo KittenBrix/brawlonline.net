@@ -89,6 +89,7 @@ async fn mm_queries_work_as_pp_mm() {
     let id = format!("mode.room-ABCD-grants-{}", Uuid::new_v4());
     let room = db::MatchRoom {
         code: "ABCD".into(),
+        tournament: Some("BCDFGH/1/0".into()),
         mode: "teams".into(),
         ports: vec![1, 3],
         teams: Some(vec![0, 1]),
@@ -297,6 +298,13 @@ async fn mm_queries_work_as_pp_mm() {
     assert_eq!(db::latest_games_table(&pool).await.unwrap(), Some((9, "{\"version\": 9}".to_string())));
     let err = sqlx::query("INSERT INTO games_tables (version, body) VALUES (10, '{}')").execute(&pool).await.unwrap_err();
     assert!(err.to_string().contains("permission denied"), "{err}");
+
+    // A Wii's sign-in code (0070): made, approved, looked at and ended.
+    let (code, secret) = common::wii_signin::start(&pool).await.unwrap().unwrap();
+    assert!(common::wii_signin::approve(&stack.pool, &code, a).await.unwrap());
+    assert_eq!(common::wii_signin::poll(&pool, &secret).await.unwrap(), common::wii_signin::Polled::Approved(a));
+    common::wii_signin::end(&pool, &secret).await.unwrap();
+    assert_eq!(common::wii_signin::poll(&pool, &secret).await.unwrap(), common::wii_signin::Polled::Gone);
 
     // And nothing else: no password hashes or emails.
     let err = sqlx::query("SELECT email FROM users LIMIT 1").execute(&pool).await.unwrap_err();

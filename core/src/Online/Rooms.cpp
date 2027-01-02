@@ -29,6 +29,7 @@
 #include "BrawlOnline/Engine.h"
 #include "Core/Core.h"
 #include "BrawlOnline/Online/Chat.h"
+#include "BrawlOnline/Online/ChosenAdapter.h"
 #include "BrawlOnline/Online/GameAlive.h"
 #include "BrawlOnline/Online/GameBuild.h"
 #include "BrawlOnline/Online/GameSetup.h"
@@ -68,6 +69,7 @@ constexpr auto TICK_MS = 10;
 constexpr auto CONNECT_TIMEOUT = 5s;     // ENet connect to mm
 constexpr auto HELLO_TIMEOUT = 5s;       // hello-resp
 constexpr auto BACKOFF_MAX = 30s;
+constexpr auto BACKOFF_ROOM = 2s;        // ... with a room to go back to: mm keeps the slot 60 s
 constexpr auto STABLE_ONLINE = 60s;      // online this long: the backoff starts over
 constexpr auto PENDING_TIMEOUT = 20s;    // a create/join waiting for the connection or answer
 constexpr auto ERROR_SHOWN = 5s;         // an error's time on the line while in a room
@@ -129,6 +131,7 @@ struct RoomGame
   int host = 0;
   bool teams = false;
   bool team_colors = false;  // View::team_colors
+  bool tournament = false;   // View::tournament
   Clock::time_point started{};
   bool saw_session = false;
   bool saw_match = false;
@@ -175,6 +178,8 @@ struct Launch
   s64 created_ms = 0;     // its createdAt
   bool answered = false;  // "accepted" already (held during the game's boot)
   bool game_switch = false;  // QueueSelf's (a game switch's own Play)
+  bool friends = false;   // Create, not public: friends only ("friends": true)
+  bool invite = false;    // Create, not public: invite only ("invite": true), over `friends`
 };
 
 struct State
@@ -247,7 +252,7 @@ struct State
   bool harness_lock = false;
   bool harness_screen = false;  // tests: the harness's screen, not the game's
   Clock::time_point next_ready{};
-  Clock::time_point next_back{};  // a 2v2 party's room-back not answered yet
+  Clock::time_point next_back{};  // a room-back not answered yet
 
   // The launcher.
   std::optional<Launch> launch;
@@ -642,6 +647,7 @@ void Handle(const Message& m, Actions* a, Clock::time_point now)
     s.rg.host = m.start_host ? m.start_host : s.view->host;
     s.rg.teams = s.view->teams;
     s.rg.team_colors = s.view->team_colors;
+    s.rg.tournament = s.view->tournament;
     s.rg.started = now;
     ++s.games_started;
     a->start_game = true;
@@ -741,8 +747,9 @@ void OnDropped(Clock::time_point now, const std::string& why, bool count)
     s.conn_error = why;
   const int shift = std::min(s.attempts, 5);
   auto delay = std::chrono::duration_cast<Clock::duration>(1s * (1 << shift));
-  if (delay > BACKOFF_MAX)
-    delay = BACKOFF_MAX;
+  const Clock::duration most = s.view || !s.rejoin.empty() ? BACKOFF_ROOM : BACKOFF_MAX;
+  if (delay > most)
+    delay = most;
   static std::mt19937 rng{std::random_device{}()};
   delay += std::chrono::milliseconds(rng() % 1000);
   s.next_attempt = now + delay;
@@ -833,6 +840,8 @@ void PollJoinRequest()
   std::optional<std::string> target;
   std::string ruleset;
   bool is_public = true;
+  bool friends = false;
+  bool invite = false;
   bool paired = false;
   if (launch_kind == LaunchKind::Create)
   {
@@ -840,6 +849,11 @@ void PollJoinRequest()
     // The website's CREATE PRIVATE ROOM (brawlonline://room/create?private=1): "public": false.
     if (const picojson::value* pub = get("public"); pub && pub->is<bool>())
       is_public = pub->get<bool>();
+    // The launcher's Create room menu (docs/design/rooms.md §1.6): friends only or invite only.
+    if (const picojson::value* f = get("friends"); f && f->is<bool>() && !is_public)
+      friends = f->get<bool>();
+    if (const picojson::value* i = get("invite"); i && i->is<bool>() && !is_public)
+      invite = i->get<bool>();
     // The launcher's ruleset box (docs/rooms-game-interface.md): the room plays it.
     if (const picojson::value* rs = get("ruleset"); rs && !rs->is<picojson::null>())
     {
@@ -906,6 +920,8 @@ void PollJoinRequest()
   }
   s.launch = Launch{CleanText(id->get<std::string>(), 100), launch_kind, *target, ruleset, is_public,
                     paired, 0xFF, *at};
+  s.launch->friends = friends && !invite;
+  s.launch->invite = invite;
   const char* what = launch_kind == LaunchKind::Direct ? "play Direct with " :
                      launch_kind == LaunchKind::Create ? "create a room" :
                      launch_kind == LaunchKind::Queue  ? "go to the CSS of " :
@@ -1174,13 +1190,15 @@ void DecideLaunch(const DolphinBusy& busy, bool logged_in, const std::string& ow
   if (l.kind == LaunchKind::Create)
   {
     // As WITH FRIENDS > Create Room (public, the in-game default, unless the request says
-    // private): out of any room first, then room-create; the game goes to the new room's CSS
-    // (LOCAL.roomCreate) and does not send a create of its own. mm's refusal ("Too many rooms.
-    // Wait a moment.", "No rooms free. Try later.") answers the request `failed` (Handle,
-    // RoomError).
+    // friends only, invite only or private): out of any room first, then room-create; the game
+    // goes to the new room's CSS (LOCAL.roomCreate) and does not send a create of its own. mm's
+    // refusal ("Too many rooms. Wait a moment.", "No rooms free. Try later.") answers the request
+    // `failed` (Handle, RoomError).
     Request r;
     r.op = Op::Create;
     r.flag = l.is_public;
+    r.friends = l.friends;
+    r.invite = l.invite;
     r.ruleset = l.ruleset;
     s.error.clear();
     s.rejoin.clear();
@@ -1374,6 +1392,7 @@ void StartGame(const RoomGame& g, u8 pickers)
   o.room_host_port = g.host;
   o.room_teams = g.teams;
   o.room_team_colors = g.teams && g.team_colors;
+  o.room_tournament = g.tournament;
   o.room_pickers = pickers;
   o.room_code = g.code;
   NOTICE_LOG_FMT(NETPLAY,
@@ -1431,6 +1450,7 @@ void EndGame(bool played, const std::string& error, std::optional<u8> pickers, b
     r.wins = wins;
     s.back_wins = wins;
     s.outbox.push_back(r);
+    s.next_back = Clock::now() + READY_RETRY;
   }
   if (!error.empty())
     SetError(error, shown);
@@ -1520,18 +1540,26 @@ void SuperviseGame(Clock::time_point now)
   // The host ended the set (RULES > SET > End set) between its games: the set is gone from the
   // room's state. The session ends with it and everyone is back on the room's CSS (never in a
   // match: the server refuses End set once the game's match started).
+  // A tournament set's room does the same when the tournament's count of the set changed (a game
+  // its players reported, staff's word) or staff held it: the next game starts from the room's
+  // CSS with the tournament's score, and the room's status line says what holds it. Nobody's
+  // host did anything there, so nothing says so.
   bool set_ended = false;
+  bool tournament = false;
   {
     std::lock_guard lk(s_mutex);
     set_ended = g.set && s.view && !s.view->set && s.rg.active && s.rg.match_id == g.match_id;
+    tournament = s.view && s.view->tournament;
   }
   if (set_ended && !lobby.in_match)
   {
     {
       std::lock_guard lk(s_mutex);
-      Log("the host ended the set: the session ends");
+      Log(tournament ? "the tournament changed the set: the session ends" :
+                       "the host ended the set: the session ends");
     }
-    EndGame(true, "The host ended the set.", std::nullopt, true);
+    EndGame(true, tournament ? std::string() : std::string("The host ended the set."), std::nullopt,
+            true);
     return;
   }
   // The match is over once the game has left its scene (the game shows DISCONNECTED or DESYNC
@@ -1761,8 +1789,11 @@ void Thread()
           host->maximumPacketSize = 64 * 1024;
           host->maximumWaitingData = 256 * 1024;
         }
-        // Outside the lock: it can take seconds while the player's DNS is broken.
+        // Outside the lock: it can take seconds while the player's DNS is broken, and the first
+        // check of the adapter chosen in the launcher (Online/ChosenAdapter.h).
         const bool resolved = host && ServerAddress::Resolve(mm_host, &addr);
+        if (resolved)
+          ChosenAdapter::Use(host->socket, ChosenAdapter::Current([] { return !s_run.load(); }));
         std::lock_guard lk(s_mutex);
         if (!resolved)
         {
@@ -1934,6 +1965,7 @@ void Thread()
       {
         close(false);
         OnDropped(now, TEXT_NO_SERVER, false);
+        ChosenAdapter::Forget();
       }
       if (host && s.conn == Conn::Online)
       {
@@ -2051,8 +2083,10 @@ void Thread()
           }
         }
         // A 2v2 party whose group ended for this player: back on the party's CSS (no search, no
-        // session), the party is told (mm took this player as in the match).
-        if (s.phase == Phase::In && s.view && s.view->twos && !twos_busy &&
+        // session), the party is told (mm took this player as in the match). A room the same: mm
+        // keeps a dropped player's slot as it was, and the room-back can go with the connection
+        // (bug report #1102), which would leave the room in the game.
+        if (s.phase == Phase::In && s.view && !twos_busy && !s.rg.active &&
             s.screen == static_cast<u8>(Screen::Room) && now >= s.next_back)
         {
           const auto& me = s.view->slots[s.view->you - 1].player;
@@ -2063,7 +2097,7 @@ void Thread()
             Send(peer, *RequestJson(r));
             ++s.sent;
             s.next_back = now + READY_RETRY;
-            Log("back on the 2v2 party's CSS: sent room-back");
+            Log("back on the room's CSS: sent room-back");
           }
         }
         // The game left the room CSS without leaving the room: leave for it. Not a 2v2 party

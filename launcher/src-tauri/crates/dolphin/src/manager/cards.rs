@@ -10,6 +10,7 @@ use ppo_dolphin_base::types::{DolphinLaunchType, DolphinSetupPhase};
 use ppo_dolphin_games::games::GAMES_FOLDER;
 use ppo_dolphin_install::brawl_save::{brawl_save_dir, ensure_brawl_save, is_usable_brawl_save, list_brawl_save_files, BrawlSaveResult, EnsureBrawlSave};
 use ppo_dolphin_install::collection::keep_collection;
+use ppo_dolphin_install::game_replays::{make_room_for_replays, MovedReplays};
 use ppo_dolphin_install::local_installation::LocalDolphinInstallation;
 use ppo_dolphin_install::paths::{default_plugin_location, default_user_template, PLUGIN_SD_PATH};
 use ppo_dolphin_install::pplus_release::{netplay_save_store, NETPLAY_SAVE_DIR};
@@ -18,6 +19,7 @@ use ppo_dolphin_install::sd_card::{assert_not_protected, install_plugin_on_sd_ca
 use ppo_dolphin_install::sd_card_in_place::{card_online_files, prepare_card_in_place, read_in_place_state, CardOnlineFiles, InPlaceOptions, InPlacePrune, InPlaceResult};
 use ppo_dolphin_install::InstallError;
 use ppo_dolphin_mods::alt_etc::alt_etc_fix;
+use ppo_dolphin_mods::costume_files::costume_file_fix;
 use ppo_dolphin_mods::fighter_relocs::{fighter_reloc_fix, is_fighter_file};
 use ppo_dolphin_mods::netplay_menu::{netplay_menu_fix, netplay_menu_fix_with, CardFile};
 use ppo_dolphin_mods::netplay_stages::netplay_stage_switch_fix;
@@ -57,19 +59,27 @@ fn sd_files(files: Vec<CardFile>) -> Vec<SdFile> {
 /// And a random stage variant whose file the card lacks (Cobalt X's Shadow Moses): a stand-in.
 /// And a fighter whose moveset relocates a hitbox's number (REX's Master Chief): the entry off its table.
 /// And an alt costume whose Etc file the card lacks (Cobalt X's Zero AltZ): the fighter's first Etc as a stand-in.
+/// And a costume of the character select whose file the card lacks (Cobalt X's white Lucario): another one of the character.
 /// And Break the Targets on a card without a stage list per fighter (vBrawl): its one list for each.
 /// And a mod whose codes load no plugins (Brawl Minus): Syringe's codes and its core.
 fn online_files_maker(image: &str, card: &PlusFamilyCard) -> impl FnOnce() -> BoxFuture<'static, ManagerResult<Vec<SdFile>>> + Clone + Send + 'static {
     let (image, folder, id) = (image.to_owned(), card.build.folder.clone(), card.build.id.clone());
+    let netplay_boot = !card.build.offline_boot();
     move || {
         async move {
             let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|message: &str| LOG.info(message));
-            let mut files = sd_files(netplay_menu_fix(&image, &folder, Some(log.clone())).await);
+            let mut files = Vec::new();
+            // What only the netplay boot loads (dnet.cmnu, SwitchFF.rss). A build on its normal codes must not have
+            // them: the Code Menu add-ons' index would point at the other menu's lines.
+            if netplay_boot {
+                files.extend(sd_files(netplay_menu_fix(&image, &folder, Some(log.clone())).await));
+                files.extend(sd_files(netplay_stage_switch_fix(&image, &folder, &id, Some(log.clone())).await));
+            }
             files.extend(sd_files(room_stage_fix(&image, &folder, Some(log.clone())).await));
-            files.extend(sd_files(netplay_stage_switch_fix(&image, &folder, &id, Some(log.clone())).await));
             files.extend(sd_files(substage_fix(&image, &folder, Some(log.clone())).await));
             files.extend(sd_files(fighter_reloc_fix(&image, &folder, Some(log.clone())).await));
             files.extend(sd_files(alt_etc_fix(&image, &folder, Some(log.clone())).await));
+            files.extend(sd_files(costume_file_fix(&image, &folder, Some(log.clone())).await));
             files.extend(sd_files(target_stage_fix(&image, &folder, Some(log.clone())).await));
             files.extend(sd_files(syringe_fix(&image, &folder, Some(log)).await));
             Ok(files)
@@ -123,7 +133,7 @@ impl DolphinManager {
 
     /// Before `game` (ppo-dolphin-mods' `subspace_game`) starts on the netplay NAND: its Subspace files are the mod's one
     /// save of it, with what the rooms the player hosted got; and its trophies and stickers are the player's own, not what a
-    /// mod's codes wrote. A failure is logged and changes nothing.
+    /// mod's codes wrote. And P+'s own replays leave room in it. A failure is logged and changes nothing.
     pub(crate) async fn subspace_to_main(&self, installation: &LocalDolphinInstallation, game: &str) {
         let builds = self.state().mod_builds.clone().map(|f| f()).unwrap_or_default();
         let stores = subspace_stores(&builds, game, installation.user_folder());
@@ -132,6 +142,14 @@ impl DolphinManager {
             Ok(true) => LOG.warn("Brawl save: the player's own trophies and stickers are back (vBrawl's or Combo Mode's codes had written 99 of each)"),
             Ok(false) => {}
             Err(err) => LOG.warn(format!("Brawl save: its trophies and stickers stay as they are: {}", err.message)),
+        }
+        // P+ saves every offline match in it, and with hundreds the game stands still at each match's end (bug reports #1216, #48).
+        match make_room_for_replays(installation.user_folder(), &nand_root).await {
+            Ok(Some(MovedReplays { moved, left, to, free_bytes })) => {
+                LOG.warn(format!("Brawl save: moved Project+'s {moved} oldest replays out of it to {to}; {left} left, {} KB free", free_bytes / 1024))
+            }
+            Ok(None) => {}
+            Err(err) => LOG.warn(format!("Brawl save: could not move Project+'s old replays out of it: {}", err.message)),
         }
         if let Err(err) = subspace_before_main(installation.user_folder(), &nand_root, game, stores, |message| LOG.warn(message)).await {
             LOG.warn(format!("Subspace: {game}'s save stays as it is: {}", err.message));

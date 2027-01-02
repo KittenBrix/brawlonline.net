@@ -31,7 +31,7 @@ extern "C" {
 
 namespace OnlineButton {
 
-    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
+    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < MEM2_END); }
 
     static const int ONLINE = 2;           // muProcTop's buttons: VERSUS, SOLO, ONLINE, VAULT, OPTIONS, DATA
     static const u16 MARK = 0x0ABC;        // the label's first texel once ours (RGB5A3: alpha 0)
@@ -172,11 +172,14 @@ namespace OnlineButton {
         using namespace OnlineButtonArt;
         // the emblem at the top, across the middle (cut where the label is smaller)
         int ex = (w - EMBLEM_W) / 2;
+        const u8* runs = EMBLEM;   // a byte each: the colour's place in the palette (5 bits), texels less one (3)
+        int left = (*runs & 7) + 1;
         for (int y = 0; y < EMBLEM_H && y + 1 < h; y++) {
-            for (int x = 0; x < EMBLEM_W; x++) {
+            for (int x = 0; x < EMBLEM_W; x++, left--) {
+                if (left == 0) left = (*++runs & 7) + 1;
                 int X = ex + x;
                 if (X < 0 || X >= w) continue;
-                u16 c = EMBLEM[y * EMBLEM_W + x];
+                u16 c = PALETTE[*runs >> 3];
                 if (fmt == IA4) texelIA4(data, w, X, y + 1) = toIA4(c);
                 else texel(data, w, X, y + 1) = c;
             }

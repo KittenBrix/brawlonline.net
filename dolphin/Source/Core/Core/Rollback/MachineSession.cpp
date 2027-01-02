@@ -206,9 +206,10 @@ constexpr auto SD_DELAY_WINDOW = std::chrono::milliseconds(500);
 // answer the game's page (WiimoteAnswers), 8 since Sonic Riders Tournament Edition's skinning loop
 // runs in C++ (HLE_RidersSkin), 9 since the field boundary comes before the retrace interrupt in
 // Melee with Input Lag Reduction (ReadsPadsAtRetrace), 10 since a room's Gecko codes wait while the
-// game enters or leaves an exception handler (PatchEngine's IsInExceptionEntry). Players of
+// game enters or leaves an exception handler (PatchEngine's IsInExceptionEntry), 11 since the
+// session's SD card takes the game's writes and throws them away (SDIOSlot0Device). Players of
 // different versions refuse each other's joins.
-constexpr int PROTOCOL_VERSION = 10;
+constexpr int PROTOCOL_VERSION = 11;
 // A session clock (Options::rtc), seconds since 1970: from 2000-01-01, the console's epoch, to
 // 2100-01-01.
 constexpr u64 RTC_MIN = 946684800;
@@ -227,21 +228,6 @@ const std::vector<Rollback::MemoryRegion> BRAWL_DISC_REVISION = {
 // The chunks the game has read that a machine image lists for the joiner to fetch first.
 constexpr size_t MAX_SD_HOT_CHUNKS = 32768;
 constexpr size_t MAX_CONTROL_SIZE = 4096;
-
-// Check what other players send before reading it, a number like 1e999 makes picojson crash the
-// whole game. Gives back nothing if its bad
-std::optional<picojson::object> ParseMessage(const u8* data, size_t size)
-{
-  const std::string text(reinterpret_cast<const char*>(data), size);
-  picojson::value v;
-  if (size > MAX_CONTROL_SIZE || !Gprb::PeerData::JsonSafeToParse(text) ||
-      !picojson::parse(v, text).empty() || !v.is<picojson::object>())
-  {
-    return std::nullopt;
-  }
-  return v.get<picojson::object>();
-}
-
 // GekkoNet's largest packet is a disconnect claim: a dropped player's whole input queue (128
 // inputs of INPUT_SIZE, 6 KiB; ENet fragments it).
 constexpr size_t MAX_GEKKO_PACKET = 16384;
@@ -591,6 +577,8 @@ struct State
   // The network chosen in the launcher whose members are reached at their LAN address, from the
   // room's first state (SetRoom): none when it is the home LAN (Config::GetChosenNetwork).
   Config::ChosenNetwork room_network;
+  // The adapter the session sends from (UseChosenAdapter).
+  std::optional<Online::ChosenAdapter::Adapter> chosen_adapter;
   // The endpoint probe to mm (ProbeEndpoint), on the session's socket.
   struct Probe
   {
@@ -1945,12 +1933,22 @@ void KeepLink(PeerLink& p, ENetPeer* peer, const picojson::object& msg, bool six
                          fmt::format(", heard from port {}", peer->address.port)));
 }
 
+// A control message off the network. Anyone who reaches this port can send one, before any hello, so
+// it goes through PeerData::ParseControl: picojson alone aborts the process for a number like 1e999
+// and recurses once per bracket.
+std::optional<picojson::object> ParseControl(const u8* data, size_t size)
+{
+  if (size > MAX_CONTROL_SIZE)
+    return std::nullopt;
+  return Gprb::PeerData::ParseControl({reinterpret_cast<const char*>(data), size});
+}
+
 void HandleControl(ENetPeer* peer, const u8* data, size_t size)
 {
-  const auto parsed = ParseMessage(data, size);
+  const std::optional<picojson::object> parsed = ParseControl(data, size);
   if (!parsed)
     return;
-  const auto& msg = *parsed;
+  const picojson::object& msg = *parsed;
   const auto type_it = msg.find("type");
   if (type_it == msg.end() || !type_it->second.is<std::string>())
     return;
@@ -2730,10 +2728,10 @@ void SendProbe(ENetPeer* peer)
 
 void OnProbeAnswer(ENetPeer* peer, const u8* data, size_t size)
 {
-  const auto parsed = ParseMessage(data, size);
+  const std::optional<picojson::object> parsed = ParseControl(data, size);
   if (!parsed)
     return;
-  const auto& o = *parsed;
+  const picojson::object& o = *parsed;
   const auto t = o.find("type");
   if (t == o.end() || !t->second.is<std::string>() ||
       t->second.get<std::string>() != "mods-endpoint-resp")
@@ -3645,6 +3643,7 @@ bool TakeManualPort()
     return false;
   host->intercept = s.host->intercept;
   host->mtu = s.host->mtu;
+  Online::ChosenAdapter::Use(host->socket, s.chosen_adapter);
   s.qos4.reset();
   enet_host_destroy(s.host);
   s.host = host;
@@ -3687,9 +3686,43 @@ void MapRoomPort()
 #endif
 }
 
+// Net thread, before anything is sent from the session's sockets: a room session goes out of the
+// adapter chosen in the launcher, if that leads to the server by itself (Online/ChosenAdapter.h).
+// That is then the home LAN, whose numbers other homes use too: no member is reached on it unless
+// they share our internet address.
+void StartIpv6Host();
+void UseChosenAdapter()
+{
+  {
+    std::lock_guard lk(s.net_mutex);
+    if (!s.opts.room || !s.host)
+      return;
+  }
+  const auto adapter = Online::ChosenAdapter::Current([] { return !s.net_run.load(); });
+  if (!adapter)
+    return;
+  std::lock_guard lk(s.net_mutex);
+  if (!s.host)
+    return;
+  s.chosen_adapter = adapter;
+  s.room_network = {};
+  Online::ChosenAdapter::Use(s.host->socket, adapter);
+  AddLog(fmt::format("on the network chosen in the launcher: {} ({})", adapter->address,
+                     adapter->name));
+  // Its IPv6 address is another adapter's.
+  if (s.host6)
+  {
+    s.qos6.reset();
+    enet_host_destroy(s.host6);
+    s.host6 = nullptr;
+  }
+  StartIpv6Host();
+}
+
 void NetThread()
 {
   Common::SetCurrentThreadName("Machine session");
+  UseChosenAdapter();
   if (!TakeManualPort())
     MapRoomPort();
   while (s.net_run.load())
@@ -3970,11 +4003,10 @@ void NetThread()
             // An incoming connection learns its slot from the hello.
             if (ev.peer->data == nullptr)
             {
-              if (const auto parsed = ParseMessage(ev.packet->data, ev.packet->dataLength))
+              if (const auto o = ParseControl(ev.packet->data, ev.packet->dataLength))
               {
-                const auto& o = *parsed;
-                const auto it = o.find("slot");
-                if (it != o.end() && it->second.is<double>())
+                const auto it = o->find("slot");
+                if (it != o->end() && it->second.is<double>())
                 {
                   const double sl = it->second.get<double>();
                   if (sl >= 0 && sl < MAX_PLAYERS)
@@ -4157,7 +4189,7 @@ void StartIpv6Host()
     return;
   }
   std::string why;
-  std::optional<ENetAddress> local = Online::Ipv6::LocalAddressToward(*server, &why);
+  std::optional<ENetAddress> local = Online::Ipv6::LocalAddressToward(*server, &why, s.chosen_adapter);
   if (!local)
   {
     AddLog(fmt::format("IPv6: not used ({}); IPv4 only", why));
@@ -4172,6 +4204,7 @@ void StartIpv6Host()
     AddLog(fmt::format("IPv6: cannot bind {}; IPv4 only", Common::ENet::EndpointText(*local)));
     return;
   }
+  Online::ChosenAdapter::Use(s.host6->socket, s.chosen_adapter, true);
   s.host6->intercept = InterceptAcks;
   s.qos6.emplace(static_cast<Online::MatchQoS::NativeSocket>(s.host6->socket), true);
   s.host6->mtu = LinkMtu();
@@ -4196,6 +4229,7 @@ bool StartNetwork()
   s.host->intercept = InterceptAcks;
   s.qos4.emplace(static_cast<Online::MatchQoS::NativeSocket>(s.host->socket), false);
   s.host->mtu = LinkMtu();
+  s.chosen_adapter.reset();
   StartIpv6Host();
   s.qos_bulk_until = {};
   s.streaming.emplace();
@@ -10541,7 +10575,9 @@ void SetRoom(int local_slot, const std::vector<RoomMember>& members)
     enet_address_set_host_ip(&internet, "1.1.1.1");
     internet.port = 53;
     s.room_network = Config::GetChosenNetwork(LanHost(internet));
-    if (s.room_network.mask == 0 && Config::GetChosenNetwork().mask != 0)
+    if (s.chosen_adapter)
+      s.room_network = {};
+    else if (s.room_network.mask == 0 && Config::GetChosenNetwork().mask != 0)
     {
       AddLog(fmt::format("the network chosen in the launcher ({}) is the one toward the internet: "
                          "players are reached as with Automatic",

@@ -764,15 +764,51 @@ span.grip {
   font-weight: 700;
 }
 
+.loopTimes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.timeField {
+  box-sizing: border-box;
+  width: 76px;
+  height: 26px;
+  padding: 0 4px;
+  border: none;
+  border-bottom: 1px solid var(--edge);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.timeField:hover,
+.timeField:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
 .songVolume {
   width: 160px !important;
 }
 
 .bigWave {
-  position: relative;
   height: 112px;
   border-radius: 10px;
   background: var(--card);
+  overflow: auto hidden;
+}
+
+/* The whole song, wider than its frame when it is zoomed in on. */
+.wholeWave {
+  position: relative;
+  height: 100%;
+}
+
+.wholeWave .wave {
+  position: absolute;
 }
 
 .head,
@@ -793,15 +829,33 @@ span.grip {
   padding: 0;
   border: none;
   border-left: 2px solid var(--mine);
-  background: linear-gradient(var(--mine), var(--mine)) 0 0 / 14px 20px no-repeat;
+  background: none;
   cursor: ew-resize;
   touch-action: none;
+
+  /* Only its box takes the mouse: under it a click is the song's. */
+  pointer-events: none;
+}
+
+.marker::before {
+  position: absolute;
+  top: 0;
+  left: -2px;
+  width: 16px;
+  height: 20px;
+  background: var(--mine);
+  content: "";
+  pointer-events: auto;
 }
 
 .markerEnd {
   margin-left: -15px;
   border-right: 2px solid var(--mine);
   border-left: none;
+}
+
+.markerEnd::before {
+  left: 0;
 }
 
 .pickStages {

@@ -157,7 +157,16 @@ fn content_type(file: &Path, body: &[u8]) -> &'static str {
 fn serve_file(file: Option<PathBuf>, document: bool) -> Served {
     let Some(file) = file else { return not_found() };
     // A folder fails to read, as it fails to fetch.
-    let (Ok(body), Ok(meta)) = (std::fs::read(&file), ppo_common::fs_stat::metadata(&file)) else { return not_found() };
+    let (body, meta) = match (std::fs::read(&file), ppo_common::fs_stat::metadata(&file)) {
+        (Ok(body), Ok(meta)) => (body, meta),
+        (Err(err), _) | (_, Err(err)) => {
+            // One of the page's own files, which are all installed with it. (An asset not extracted yet is no fault.)
+            if document {
+                ppo_core::Scope::new("app_scheme").error(format!("The page's file {} could not be read: {err}", file.display()));
+            }
+            return not_found();
+        }
+    };
     let mut headers = vec![("Content-Type", content_type(&file, &body).to_string())];
     if document && file.extension().is_some_and(|e| e.eq_ignore_ascii_case("html")) {
         // The page's JavaScript stack can then be read when it freezes (ppo_main::hang_watch).
@@ -167,6 +176,11 @@ fn serve_file(file: Option<PathBuf>, document: bool) -> Served {
         headers.push(("Last-Modified", http_date(modified)));
     }
     Served { status: 200, reason: "OK", headers, body }
+}
+
+/// app://launcher/<file>: the page's file in `renderer_dir`.
+pub fn serve_page_file(renderer_dir: &Path, request_host: Option<&str>, request_path: &str) -> Served {
+    serve_file(resolve_scheme_path(renderer_dir, request_host, request_path, APP_HOST), true)
 }
 
 /// The answer to a request for `scheme://host/path` (`url`: the whole address as the web view
@@ -189,10 +203,7 @@ pub fn serve(host: &Host, url: &str, scheme: &str, request_host: Option<&str>, r
     }
     match scheme {
         // app://launcher/<file>: dist/renderer.
-        APP_SCHEME => Some(serve_file(
-            resolve_scheme_path(&host.env.renderer_dir, request_host, request_path, APP_HOST),
-            true,
-        )),
+        APP_SCHEME => Some(serve_page_file(&host.env.renderer_dir, request_host, request_path)),
         // game-asset://cache/<rel>: the extracted asset cache.
         GAME_ASSET_SCHEME => {
             let mut served = serve_file(
@@ -233,8 +244,27 @@ pub fn game_asset(host: &Arc<Host>, request: Request<Vec<u8>>, responder: UriSch
     respond_served(GAME_ASSET_SCHEME, host, request, responder);
 }
 
-/// ppo-sync://localhost/<channel>, body: the arguments as a JSON array. Answers with the listener's
-/// `event.returnValue`.
+/// The key in the address the bridge's `sendSync` asks at, new each start. The scheme answers whoever asks (a
+/// web view does not always say which page that is), and the page may hold a frame of another site (the P+
+/// Dojo): only the launcher's own page is given the key (window.rs `initialization_script`). It is not Tauri's
+/// invoke key, which on Windows Tauri's own scripts carry in every frame.
+pub fn sync_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).expect("the system's random bytes");
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    })
+}
+
+/// The channel a ppo-sync:// address asks, or None without this start's key.
+fn sync_channel(path: &str) -> Option<String> {
+    let channel = path.strip_prefix('/')?.strip_prefix(sync_key())?.strip_prefix('/')?;
+    Some(percent_decode_str(channel).decode_utf8_lossy().into_owned())
+}
+
+/// ppo-sync://localhost/<key>/<channel>, body: the arguments as a JSON array. Answers with the listener's
+/// `event.returnValue`; 403 without the key (`sync_key`).
 pub fn sync(host: &Arc<Host>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
     if request.method() == http::Method::OPTIONS {
         let response = Response::builder()
@@ -247,7 +277,10 @@ pub fn sync(host: &Arc<Host>, request: Request<Vec<u8>>, responder: UriSchemeRes
         responder.respond(response);
         return;
     }
-    let channel = percent_decode_str(request.uri().path().trim_start_matches('/')).decode_utf8_lossy().into_owned();
+    let Some(channel) = sync_channel(request.uri().path()) else {
+        responder.respond(Response::builder().status(StatusCode::FORBIDDEN).body(Cow::Borrowed(&[][..])).unwrap());
+        return;
+    };
     let args = serde_json::from_slice::<Vec<serde_json::Value>>(request.body()).unwrap_or_default();
     let host = host.clone();
     tauri::async_runtime::spawn(async move {
@@ -286,6 +319,18 @@ mod tests {
         assert_eq!(at("/"), Some(root.to_path_buf()));
         assert_eq!(resolve_scheme_path(root, Some("elsewhere"), "/index.html", "launcher"), None);
         assert_eq!(resolve_scheme_path(root, None, "/index.html", "launcher"), None);
+    }
+
+    #[test]
+    fn a_sync_call_needs_this_start_s_key() {
+        let key = sync_key();
+        assert_eq!(key.len(), 32);
+        assert_eq!(sync_channel(&format!("/{key}/getAppSettingsSync")).as_deref(), Some("getAppSettingsSync"));
+        assert_eq!(sync_channel(&format!("/{key}/ppo%3AwindowRect")).as_deref(), Some("ppo:windowRect"));
+        assert_eq!(sync_channel("/getAppSettingsSync"), None);
+        assert_eq!(sync_channel("//getAppSettingsSync"), None);
+        assert_eq!(sync_channel(&format!("/{}/getAppSettingsSync", "0".repeat(32))), None);
+        assert_eq!(sync_channel(&format!("/{key}")), None);
     }
 
     #[test]

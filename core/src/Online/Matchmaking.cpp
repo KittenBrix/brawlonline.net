@@ -28,6 +28,7 @@
 #include "Common/Thread.h"
 #include "Common/Timer.h"
 #include "Common/UPnP.h"
+#include "BrawlOnline/Online/ChosenAdapter.h"
 #include "BrawlOnline/Config/OnlineSettings.h"
 #include "BrawlOnline/Engine.h"
 #include "BrawlOnline/Online/ConnectOrder.h"
@@ -36,6 +37,7 @@
 #include "BrawlOnline/Online/GameBridge.h"
 #include "BrawlOnline/Online/Rooms.h"
 #include "BrawlOnline/Online/Ipv6.h"
+#include "BrawlOnline/Online/PortBlock.h"
 #include "BrawlOnline/Online/PortCheck.h"
 #include "BrawlOnline/Online/ServerAddress.h"
 #include "BrawlOnline/Online/Timeouts.h"
@@ -122,6 +124,11 @@ size_t RemotePlayer(const Match& match, size_t i)
 
 // How often a peer that has not connected gets Common::ENet::PunchLowPorts.
 constexpr u64 PUNCH_INTERVAL_MS = 1000;
+
+// How long into a connect a peer that has not connected gets our router opened for its NAT's block
+// of ports (PortBlock.h): 99% of the connects that work do within 552 ms (IPV4_FIRST_MS below),
+// and the others need not fill our router's table with 1024 entries.
+constexpr u64 PORT_BLOCK_AFTER_MS = 700;
 
 // How long after its router openers (Common::ENet::OpenOurRouter) a connect's first packet
 // leaves. Until 0.2.49 the mm disconnect's round trip kept that gap (about 60-110 ms for the
@@ -469,6 +476,18 @@ void LogFailedConnect(const Match& match, const ENetHost* client,
                  reason);
   }
 }
+
+// Keeps for the next start what is known of the router's UPnP mappings (Common::UPnP::LosingRouter).
+void KeepLosingRouter()
+{
+#ifdef USE_UPNP
+  const std::string router = Common::UPnP::LosingRouter();
+  if (router == Config::Get(Config::ONLINE_UPNP_LOSING_ROUTER))
+    return;
+  Config::SetBaseOrCurrent(Config::ONLINE_UPNP_LOSING_ROUTER, router);
+  Config::Save();
+#endif
+}
 }  // namespace
 
 Matchmaking::Matchmaking(User* user, ConnectedCallback on_connected)
@@ -810,6 +829,9 @@ void Matchmaking::StartMatchmaking()
   // the server refuses those modes for now anyway.
 
   const UserInfo user_info = m_user->GetUserInfo();
+  // The network chosen in the launcher, if it leads to the server by itself: everything below goes
+  // out of its adapter.
+  m_adapter = ChosenAdapter::Current([this] { return m_is_mm_terminated.load(); });
   // The player's own forwarded port, if it is open (Slippi's "Force Netplay Port" uses it
   // unchecked, and cannot search at all while another program has it). Not for a pair room, whose
   // party's search has it.
@@ -835,7 +857,10 @@ void Matchmaking::StartMatchmaking()
     retry_count++;
   }
   if (m_client)
+  {
     LimitHost(m_client);
+    ChosenAdapter::Use(m_client->socket, m_adapter);
+  }
 
   if (m_client == nullptr)
   {
@@ -871,10 +896,13 @@ void Matchmaking::StartMatchmaking()
   // a manually forwarded port, which a router may answer with an error or a second mapping.
   m_upnp_mapped = false;
 #ifdef USE_UPNP
+  if (Common::UPnP::LosingRouter().empty())
+    Common::UPnP::SetLosingRouter(Config::Get(Config::ONLINE_UPNP_LOSING_ROUTER));
   if (!m_manual_port && Config::Get(Config::ONLINE_UPNP) &&
       reinterpret_cast<const u8*>(&addr.host)[0] != 127)
     m_upnp_mapped =
         Common::UPnP::MapUdpPort(m_host_port, UPNP_WAIT, m_search_settings.pair_room ? 1 : 0);
+  KeepLosingRouter();
 #endif
 
   // Not in Slippi: IPv6 beside IPv4 (Online/Ipv6.h). Sent now, before mm's ENet connect, so the
@@ -917,6 +945,8 @@ void Matchmaking::StartMatchmaking()
                       "{} packets sent, {} received",
                       mm_host, IpToString(addr.host), mm_port, m_host_port.load(),
                       m_client->totalSentPackets, m_client->totalReceivedPackets);
+        if (m_adapter)
+          ChosenAdapter::Forget();
         m_state = State::ErrorEncountered;
         SetError(ErrorSource::Client, TEXT_NO_SERVER);
         return;
@@ -941,8 +971,14 @@ void Matchmaking::StartMatchmaking()
   m_chosen_network = Config::GetChosenNetwork();
   if (Config::Get(Config::ONLINE_FORCE_LAN_IP))
   {
-    bool home_lan = false;
-    if (m_chosen_network.mask != 0)
+    // Everything goes out of the chosen adapter: it is the home LAN of the case below.
+    bool home_lan = m_adapter.has_value();
+    if (home_lan)
+    {
+      m_chosen_network.network = 0;
+      m_chosen_network.mask = 0;
+    }
+    else if (m_chosen_network.mask != 0)
     {
       // The adapter toward the internet (the home LAN) chosen: as Automatic (bug report #133).
       const enet_uint32 internet = GetLocalAddress(&addr);
@@ -1148,7 +1184,7 @@ void Matchmaking::StartIpv6()
     return;
   }
   std::string why;
-  std::optional<ENetAddress> local = Ipv6::LocalAddressToward(*server, &why);
+  std::optional<ENetAddress> local = Ipv6::LocalAddressToward(*server, &why, m_adapter);
   if (!local)
   {
     INFO_LOG_FMT(NETPLAY, "[Matchmaking] IPv6: not used ({}); IPv4 only", why);
@@ -1156,7 +1192,7 @@ void Matchmaking::StartIpv6()
   }
   local->port = m_host_port;
   const std::string token = Ipv6::NewToken();
-  if (!m_probe6->Open(*local, *server, token, &why))
+  if (!m_probe6->Open(*local, *server, token, &why, m_adapter))
   {
     INFO_LOG_FMT(NETPLAY, "[Matchmaking] IPv6: not used ({}); IPv4 only", why);
     return;
@@ -1289,6 +1325,7 @@ void Matchmaking::HandleMatchmaking()
   match.match_id = GetStr(get_resp, "matchId");
   match.mode = static_cast<int>(m_search_settings.mode);
   match.local_port = m_host_port;
+  match.adapter = m_adapter;
   INFO_LOG_FMT(NETPLAY, "[Matchmaking] Match ID: {}", match.match_id);
 
   std::vector<std::string> remote_ips;
@@ -1365,6 +1402,14 @@ void Matchmaking::HandleMatchmaking()
         m_carrier_changed_port =
             !same_port && !m_upnp_mapped && !m_manual_port &&
             Common::UPnP::RouterHasNoIPv4Address();
+        // A router that gets no mappings because it loses them, and changes the port without one:
+        // one that lasts for a while is better than none.
+        if (!same_port && !m_upnp_mapped && !m_manual_port && !Common::UPnP::LosingRouter().empty())
+        {
+          NOTICE_LOG_FMT(NETPLAY, "[Matchmaking] UPnP mappings are made on this router again");
+          Common::UPnP::SetLosingRouter("");
+          KeepLosingRouter();
+        }
         // The router's own internet address, if it answered UPnP. Another one than the server
         // sees means our traffic leaves through something else too (the ISP's NAT, a second
         // router, a VPN), whose ports the router's mapping does not open.
@@ -1683,7 +1728,10 @@ void Matchmaking::HandleConnecting()
   local_addr.port = m_host_port;
   P2PLink::HostPtr client{enet_host_create(&local_addr, 10, MM_CHANNELS, 0, 0)};
   if (client)
+  {
     LimitHost(client.get());
+    ChosenAdapter::Use(client->socket, m_adapter);
+  }
   if (!client)
   {
     // Slippi: PanicAlert("Couldn't Create Client").
@@ -1716,6 +1764,54 @@ void Matchmaking::HandleConnecting()
     }
   } give_up_on_exit{client, client6};
 
+  // A peer at its internet address (not a LAN or chosen-network one, nor this machine: the tests).
+  const auto at_internet_address = [&](size_t i, const ENetAddress& addr) {
+    const size_t p = RemotePlayer(match, i);
+    return p < match.players.size() &&
+           match.remotes[i].ToString() == match.players[p].ip_address &&
+           reinterpret_cast<const u8*>(&addr.host)[0] != 127;
+  };
+
+  // Not in Slippi: a peer whose NAT changes its port gets our router opened for that NAT's whole
+  // block of ports (PortBlock.h) if it has not connected PORT_BLOCK_AFTER_MS into the connect.
+  // After a failed connect with it, at once, so that ours is open before its first packet.
+  // Not toward our forwarded port's peers (as the openers), nor from behind a NAT that gives
+  // each of these datagrams a port of its own (m_carrier_changed_port).
+  struct PeerBlock
+  {
+    size_t remote;
+    bool early;
+    PortBlockOpener opener;
+  };
+  std::vector<PeerBlock> port_blocks;
+  // Tests (PPR_TEST_PORT_BLOCK=1): as if every player's NAT changed its port, on this machine too.
+  const bool test_port_block = std::getenv("PPR_TEST_PORT_BLOCK") != nullptr;
+  for (size_t i = 0; i < remote_player_count; i++)
+  {
+    ENetAddress addr{};
+    const size_t p = RemotePlayer(match, i);
+    if (m_carrier_changed_port || (m_manual_port && m_router_changed_port) ||
+        enet_address_set_host(&addr, match.remotes[i].ip.c_str()) != 0 ||
+        !(test_port_block ||
+          (at_internet_address(i, addr) && PortChangedOnTheWay(match.players[p]))))
+    {
+      continue;
+    }
+    addr.port = match.remotes[i].port;
+    port_blocks.push_back({i, FailedConnects(match.players[p].uid) > 0, PortBlockOpener(addr)});
+  }
+  const auto open_port_block = [&](PeerBlock& block) {
+    block.opener.SendPart(client->socket);
+    if (block.opener.Done())
+    {
+      const auto& r = match.remotes[block.remote];
+      INFO_LOG_FMT(NETPLAY,
+                   "[Matchmaking] {}'s NAT changes its port: opened our router for ports {}-{}",
+                   r.ToString(), PortBlockStart(r.port),
+                   PortBlockStart(r.port) + PORT_BLOCK_SIZE - 1);
+    }
+  };
+
   // The host is bound already, so a peer's early packets wait in its socket instead of meeting a
   // closed port; ours leave OPEN_LEAD_MS after the openers (see there).
   if (m_opened_ms != 0)
@@ -1725,6 +1821,11 @@ void Matchmaking::HandleConnecting()
     while (Common::Timer::NowMs() < until && m_state == State::OpponentConnecting &&
            !m_is_mm_terminated)
     {
+      for (PeerBlock& block : port_blocks)
+      {
+        if (block.early && !block.opener.Done())
+          open_port_block(block);
+      }
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     if (m_state != State::OpponentConnecting || m_is_mm_terminated)
@@ -1737,14 +1838,6 @@ void Matchmaking::HandleConnecting()
     if (p.is_local)
       own_token = ConnectToken(match.match_id, p);
   }
-
-  // A peer at its internet address (not a LAN or chosen-network one, nor this machine: the tests).
-  const auto at_internet_address = [&](size_t i, const ENetAddress& addr) {
-    const size_t p = RemotePlayer(match, i);
-    return p < match.players.size() &&
-           match.remotes[i].ToString() == match.players[p].ip_address &&
-           reinterpret_cast<const u8*>(&addr.host)[0] != 127;
-  };
 
   std::vector<ENetPeer*> servers;
   std::vector<ENetAddress> remote_addrs;
@@ -1866,6 +1959,7 @@ void Matchmaking::HandleConnecting()
     if (client6)
     {
       LimitHost(client6.get());
+      ChosenAdapter::Use(client6->socket, m_adapter, true);
       s_test_blocked6.clear();
       s_heard6.clear();
       client6->intercept = OnP2PReceive6;
@@ -2061,11 +2155,24 @@ void Matchmaking::HandleConnecting()
       }
     }
 
+    bool opening = false;
+    if (Common::Timer::NowMs() - start_time >= PORT_BLOCK_AFTER_MS)
+    {
+      for (PeerBlock& block : port_blocks)
+      {
+        if (connections[block.remote] || block.opener.Done())
+          continue;
+        open_port_block(block);
+        opening |= !block.opener.Done();
+      }
+    }
+
     // This will confirm that connection went through successfully
     ENetEvent net_event;
     // A held connect is checked every 20 ms (the peer's connect is answered inside the service).
     const bool any_held = std::find(held.begin(), held.end(), true) != held.end();
-    const int net = enet_host_service(client.get(), &net_event, dual ? 0 : any_held ? 20 : 500);
+    const int wait_ms = dual ? 0 : opening ? 10 : any_held ? 20 : 500;
+    const int net = enet_host_service(client.get(), &net_event, wait_ms);
     if (net > 0)
     {
       switch (net_event.type)

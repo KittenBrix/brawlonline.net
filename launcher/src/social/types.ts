@@ -4,6 +4,7 @@
  * the connection, the keys and this state, and sends the page a fresh copy on every change.
  */
 
+import type { TournamentNotice } from "@accounts/tournament_types";
 import type { NameBadge } from "@common/badges";
 
 export type RoomMode = "1v1" | "ffa" | "teams";
@@ -42,6 +43,8 @@ export type SocialPlayer = {
   displayName: string;
   /** `ABCD#123` */
   connectCode: string;
+  /** They play this match on a real Wii (the queue box's opponents). */
+  wii?: boolean;
   /** Their flag code, when they show it beside their name (docs/design/profiles.md). */
   country?: string;
   /** Their primary main's character key, when they show it. */
@@ -184,6 +187,14 @@ export type SocialStatus =
   /** Lost; retrying. */
   | "reconnecting";
 
+/** An admin's notification (docs/social-protocol.md §11), shown until the player closes it or its time is over. */
+export type SocialNotice = {
+  id: number;
+  text: string;
+  /** Unix ms. */
+  at: number;
+};
+
 export type SocialState = {
   status: SocialStatus;
   /** Why the list is not there (shown while `status` isn't `online`). */
@@ -196,6 +207,8 @@ export type SocialState = {
   modsRoom?: SocialModsRoom | null;
   /** The player's own search or match; null when neither (absent from an older server). */
   queue?: QueueState | null;
+  /** The player's game online is on a real Wii: no sounds here meanwhile (absent: it isn't, or an older server). */
+  wii?: boolean;
   /** Ignored uids (shared with the game's chat: `<User>/Online/chat-hidden.json`). */
   ignored: string[];
   /** By the other player's uid. */
@@ -207,6 +220,8 @@ export type SocialState = {
    * closed (they don't time out; a closed one stays in Friends > Requests).
    */
   requestPopups: Friend[];
+  /** The notifications to every launcher, the oldest first (absent before the first welcome, or from an older server). */
+  notices?: SocialNotice[];
   /** The global chat under the online list (absent before the first welcome). */
   globalChat?: GlobalChatState;
   /**
@@ -233,6 +248,8 @@ export type SocialEvent =
   | { type: "banned"; message?: string }
   /** Someone asked the player to be friends (also in `requestPopups`). */
   | { type: "friend-request"; player: Friend }
+  /** An admin's notification came (also in `notices`); `sound`: with the invite sound. */
+  | { type: "notice"; sound: boolean }
   /** Someone accepted the player's friend request. */
   | { type: "friend-accepted"; player: Friend }
   /**
@@ -250,7 +267,11 @@ export type SocialEvent =
    * last event of that feed (applyPatch), only when something did.
    */
   | { type: "feed"; feed: Feed; full: Record<string, unknown> }
-  | { type: "feed"; feed: Feed; patch: Record<string, unknown> };
+  | { type: "feed"; feed: Feed; patch: Record<string, unknown> }
+  /** Something of a tournament changed for this player (docs/design/tournaments.md §16, §17). */
+  | { type: "tournament"; notice: TournamentNotice }
+  /** The account's links to start.gg and parry.gg, or the requests to it, changed (tournaments.md §21). */
+  | { type: "link"; platform: string };
 
 /**
  * A launcher search's match (docs/design/every-game.md §6): `pair` is its id (`search_pairs.id`; absent from an
@@ -327,6 +348,8 @@ export interface SocialApi {
   deleteGlobal(id: number): Promise<SendResult>;
   /** Reports a global chat line (it goes to the server's chat reports, with the lines before it). */
   reportGlobal(id: number): Promise<SendResult>;
+  /** An admin's notification to every launcher, or only the player `to`'s (a uid); `sound`: with the invite sound. */
+  sendNotice(text: string, sound: boolean, to?: string): Promise<SendResult>;
   /** Reports `uid`'s DMs: the newest signed lines they sent among `lines` (up to the reported one), at most 20. */
   reportDm(uid: string, lines: ChatLine[]): Promise<SendResult>;
   /** The parts of the state that changed since the last call (every part at the first), to put over `getState`'s. */

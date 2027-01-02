@@ -396,6 +396,7 @@ pub fn install(registry: &mut Registry, events: Events, s: &Arc<HostServices>, f
             },
         },
     );
+    let games_store = games.catalog_url().to_owned();
     // The training pack behind the lab button (P+ Training Mode Mod): the build the games catalog pins.
     {
         let games = games.clone();
@@ -458,22 +459,50 @@ pub fn install(registry: &mut Registry, events: Events, s: &Arc<HostServices>, f
     let music = crate::music_tab::music(&dolphin, PathBuf::from(&user_data), PathBuf::from(game_assets.cache_dir()), brawl_builds.clone());
     ppo_music::setup::setup(registry, events.clone(), &music);
     // The Stages tab (docs/design/stages.md).
-    let stages = crate::stages_tab::stages(&dolphin, PathBuf::from(&user_data), brawl_builds.clone(), website.clone());
+    let stages = crate::stages_tab::stages(&dolphin, PathBuf::from(&user_data), PathBuf::from(game_assets.cache_dir()), brawl_builds.clone(), website.clone());
     // The Skins page (docs/design/skins.md): costume previews by the render Dolphin, the Project+ HD textures, and what is
     // brought in there, songs and stages too.
-    let preview = ppo_skins::setup::setup(
+    let (preview, shelf) = ppo_skins::setup::setup(
         registry,
         events.clone(),
         ppo_skins::setup::SkinsSetup {
             dolphin: Arc::new(dolphin.clone()),
             user_data: user_data.clone(),
             builds: brawl_builds.clone(),
-            website,
+            website: website.clone(),
+            games: games_store,
             songs: Some(Arc::new(ppo_music::setup::PageSongs(music.clone()))),
             stages: Some(Arc::new(ppo_stages::setup::PageStages(stages.clone()))),
         },
     );
     ppo_stages::setup::setup(registry, events.clone(), &stages, preview);
+    // Its profiles (docs/design/skin-profiles.md), and the Wii page's card, which is made of one.
+    let downloads = s.app_for_main().downloads_path();
+    let profiles = ppo_profiles::setup::setup(
+        registry,
+        events.clone(),
+        ppo_profiles::setup::ProfilesSetup {
+            user_data: PathBuf::from(&user_data),
+            dolphin: Arc::new(dolphin.clone()),
+            shelf,
+            stages: stages.clone(),
+            music: music.clone(),
+            save_as: Arc::new(move |name, ending| {
+                let options = ppo_main::setup::SaveDialogOptions {
+                    default_path: ppo_common::node_path::join(&[&downloads, &format!("{name}.{ending}")]),
+                    filters: vec![(ending.to_uppercase(), vec![ending.to_owned()])],
+                };
+                async move {
+                    let chosen = crate::host::save_dialog::show_save_dialog(options).await;
+                    chosen.file_path.filter(|p| !chosen.canceled && !p.is_empty()).map(PathBuf::from)
+                }
+                .boxed()
+            }),
+            show: Arc::new(|file| crate::host::shell_ops::show_item_in_folder(&file.to_string_lossy())),
+        },
+    );
+    let wii_card = crate::skin_cards::wii_card(&dolphin, PathBuf::from(&user_data), music.clone(), stages.clone(), profiles, website);
+    ppo_wii_card::setup::setup(registry, events.clone(), wii_card);
     // The Brawl builds read their cards through the player's own skins, stages and music (ppo-skins card_list.rs).
     dolphin.set_build_cards(Arc::new(crate::skin_cards::SkinCards::new(PathBuf::from(&user_data), &dolphin, brawl_builds, music, stages)));
     // EmissaryRecomp.
@@ -547,7 +576,32 @@ pub fn install(registry: &mut Registry, events: Events, s: &Arc<HostServices>, f
         registry.handle_sync("getAppBootstrapSync", move || {
             let update_state = updater.get_update_state().map(|state| serde_json::to_value(state).expect("an update state is JSON"));
             let env = ppo_platform::bootstrap::BootstrapEnv { is_development, test_mode, flags: &flags };
-            Ok(serde_json::to_value(ppo_platform::bootstrap::get_app_bootstrap(&app, env, update_state)).expect("the bootstrap is JSON"))
+            let mut bootstrap = serde_json::to_value(ppo_platform::bootstrap::get_app_bootstrap(&app, env, update_state)).expect("the bootstrap is JSON");
+            // Test mode: a staging seeder's accounts and the account to log in as (test_accounts.rs).
+            crate::test_accounts::add_to_bootstrap(&mut bootstrap, test_mode);
+            Ok(bootstrap)
+        });
+    }
+    // `openTestAccount` (test mode only): another launcher as one of the seeder's accounts (test_accounts.rs).
+    {
+        let (user_data, exe, argv, packaged, test_mode) =
+            (s.app_info.paths.user_data.clone(), s.app_info.paths.exe.clone(), s.argv.clone(), s.app_info.packaged, s.test_mode_active);
+        registry.handle_wire("openTestAccount", move |wire: serde_json::Value| {
+            let (user_data, exe, argv) = (user_data.clone(), exe.clone(), argv.clone());
+            async move {
+                let email = match ppo_common::js_payload::prop(&ppo_common::js_payload::of(&wire), "email") {
+                    ppo_common::js_value::JsValue::String(email) => email,
+                    _ => String::new(),
+                };
+                if !test_mode {
+                    return Err(ppo_ipc::IpcError::new("Test accounts are for test mode."));
+                }
+                tokio::task::spawn_blocking(move || crate::test_accounts::open_test_account(&email, &user_data, &exe, &argv, packaged))
+                    .await
+                    .map_err(|err| ppo_ipc::IpcError::new(err.to_string()))?
+                    .map_err(ppo_ipc::IpcError::new)?;
+                Ok(serde_json::json!({ "success": true }))
+            }
         });
     }
 
@@ -633,8 +687,8 @@ fn discord_setup(dolphin: &DolphinManager, netplay_online_dir: Arc<dyn Fn() -> I
 
 /// The replays module, and what it gives the Dolphin manager.
 fn install_replays(registry: &mut Registry, events: &Events, s: &Arc<HostServices>, settings: &SettingsManager, dolphin: &DolphinManager) -> ppo_replays::setup::Replays {
-    let (s1, s2, s3, s4, s5, s6) =
-        (settings.clone(), settings.clone(), settings.clone(), settings.clone(), settings.clone(), settings.clone());
+    let (s1, s2, s3, s4, s5, s6, s7) =
+        (settings.clone(), settings.clone(), settings.clone(), settings.clone(), settings.clone(), settings.clone(), settings.clone());
     let (d1, d2) = (dolphin.clone(), dolphin.clone());
     let replays = ppo_replays::setup::setup(
         registry,
@@ -662,6 +716,7 @@ fn install_replays(registry: &mut Registry, events: &Events, s: &Arc<HostService
                 let saved = s4.update_setting("manualClips", adapters::manual_clips_to_save(&s4, clips));
                 async move { saved.await.map_err(|err| err.to_string()) }.boxed()
             }),
+            removed_hotkey_clips: Arc::new(move || s7.get().settings.removed_hotkey_clips),
             root_slp_path: Arc::new(move || s5.get_root_slp_path()),
             spectate_dir: Arc::new(move || d1.spectate_dir()),
             room_watch_dir: Arc::new(move || {

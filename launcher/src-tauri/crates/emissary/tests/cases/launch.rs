@@ -192,6 +192,7 @@ mod prepare_emissary_launch {
                 codeset: codeset.map(str::to_owned),
                 card_writes,
                 present_at_copy,
+                card_in_place: false,
             },
             &code_folders(),
             None,
@@ -224,6 +225,15 @@ mod prepare_emissary_launch {
         assert_eq!(get(&env, "BRAWL_EARLY_PRESENT"), Some("0"));
     }
 
+    #[test]
+    fn takes_the_codeset_its_boot_file_loads() {
+        assert_eq!(boot_codeset(None), NETPLAY_CODESET);
+        assert_eq!(boot_codeset(Some("C:/User/Launcher/Project+ Netplay Launcher.dol")), NETPLAY_CODESET);
+        assert_eq!(boot_codeset(Some("C:/User/Launcher/Project+ Offline Launcher.dol")), OFFLINE_CODESET);
+        // REX's own offline launcher is no boot of ours: its netplay codes, as before.
+        assert_eq!(boot_codeset(Some("C:/rex/REX Offline Launcher.elf")), NETPLAY_CODESET);
+    }
+
     /// The card link's `unlink` is libuv's (ppo-common's `node_fs::unlink_path`): an old sd.raw
     /// another program holds open shared for delete stays pending, its name taken, so the new link
     /// fails until that program closes it.
@@ -240,7 +250,7 @@ mod prepare_emissary_launch {
         std::fs::create_dir_all(&user_data).unwrap();
         std::fs::write(user_data.join("sd.raw"), "an old card").unwrap();
         let s = |p: &Path| p.to_string_lossy().into_owned();
-        let input = EmissaryLaunchInput {
+        let mut input = EmissaryLaunchInput {
             user_data: s(&user_data),
             game_folder: s(&dir.join("game")),
             sd_card_image: sd,
@@ -252,11 +262,17 @@ mod prepare_emissary_launch {
             codeset: None,
             card_writes: false,
             present_at_copy: false,
+            card_in_place: false,
         };
         // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
         let held = std::fs::OpenOptions::new().read(true).share_mode(1 | 2 | 4).open(user_data.join("sd.raw")).unwrap();
         let err = prepare_emissary_launch(&input, &code_folders(), None).await.unwrap_err();
         assert!(err.message().contains("Could not link the SD card into EmissaryRecomp's folder"), "{}", err.message());
+        // A release that opens the card where it is needs no link.
+        input.card_in_place = true;
+        let env = prepare_emissary_launch(&input, &code_folders(), None).await.unwrap();
+        assert_eq!(get(&env, "BRAWL_SD_IMAGE"), Some(input.sd_card_image.as_str()));
+        input.card_in_place = false;
         drop(held);
         // As the game holds it (FILE_SHARE_READ | FILE_SHARE_WRITE): started outside the launcher, it is open (#979).
         std::fs::write(user_data.join("sd.raw"), "an old card").unwrap();
@@ -266,6 +282,57 @@ mod prepare_emissary_launch {
         drop(held);
         prepare_emissary_launch(&input, &code_folders(), None).await.unwrap();
         assert_eq!(std::fs::read(user_data.join("sd.raw")).unwrap(), std::fs::read(&input.sd_card_image).unwrap());
+        // Linked: the release opens its own folder's, whatever it can do.
+        input.card_in_place = true;
+        let env = prepare_emissary_launch(&input, &code_folders(), None).await.unwrap();
+        assert_eq!(get(&env, "BRAWL_SD_IMAGE"), None);
+        assert_eq!(get(&env, "BRAWL_SAVE_DIR"), None);
+    }
+
+    /// Bug report #1208: on exFAT neither the card nor the Brawl save can be linked. Needs PPO_TEST_NO_LINKS, an
+    /// empty folder on a drive without links (exFAT, FAT32).
+    #[tokio::test]
+    #[ignore = "needs PPO_TEST_NO_LINKS, a folder on a drive without links"]
+    async fn names_the_card_and_the_save_on_a_drive_without_links_1208() {
+        let dir = std::path::PathBuf::from(std::env::var("PPO_TEST_NO_LINKS").unwrap());
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let sd = card(&dir, "card.raw", &[("/Project+/NETPLAY.GCT", "netplay codes"), ("/Project+/gc.txt", GC_TXT)]);
+        std::fs::create_dir_all(dir.join("NetplaySave").join("title")).unwrap();
+        let nand = s(&dir.join("Wii"));
+        let save = brawl_save_dir(&nand);
+        std::fs::create_dir_all(&save).unwrap();
+        std::fs::write(Path::new(&save).join("banner.bin"), vec![0u8; BRAWL_BANNER_SIZE as usize]).unwrap();
+        std::fs::write(Path::new(&save).join("autosv0.bin"), "tags").unwrap();
+        let play = dir.join("UserData");
+        std::fs::create_dir_all(play.join("texture_replacements")).unwrap();
+        let mut input = EmissaryLaunchInput {
+            user_data: s(&play),
+            game_folder: s(&dir.join("game")),
+            sd_card_image: sd.clone(),
+            netplay_save: s(&dir.join("NetplaySave")),
+            netplay_nand: nand,
+            online_user_folder: s(&dir.join("User")),
+            folder: None,
+            boot_file: None,
+            codeset: None,
+            card_writes: false,
+            present_at_copy: false,
+            card_in_place: false,
+        };
+        let err = prepare_emissary_launch(&input, &code_folders(), None).await.unwrap_err();
+        assert!(err.message().contains("Could not link the SD card"), "{}", err.message());
+        input.card_in_place = true;
+        // Twice: what the first start left is no trouble to the next.
+        for _ in 0..2 {
+            let env = prepare_emissary_launch(&input, &code_folders(), None).await.unwrap();
+            assert_eq!(get(&env, "BRAWL_SD_IMAGE"), Some(sd.as_str()));
+            assert_eq!(get(&env, "BRAWL_SAVE_DIR"), Some(save.as_str()));
+            assert!(!play.join("sd.raw").exists());
+            assert_eq!(std::fs::read_to_string(Path::new(&save).join("autosv0.bin")).unwrap(), "tags");
+        }
+        // A replay's folder starts without the texture packs.
+        seed_playback_user_data(&input.user_data, &s(&dir.join("playback"))).await.unwrap();
+        assert!(!dir.join("playback").join("texture_replacements").exists());
     }
 }
 
@@ -438,6 +505,51 @@ mod the_playback_programs_user_data {
         unlink_shared(&pb_s).await.unwrap();
         assert!(!pb.join("texture_replacements").exists());
         assert!(play.join("texture_replacements").join("Load").exists());
+    }
+
+    #[tokio::test]
+    async fn keeps_the_volume_set_in_a_replay_until_plays_is_changed() {
+        let tmp = Scratch::new("pb-sound");
+        let play = tmp.path().join("UserData");
+        let pb = tmp.path().join("playback").join("UserData");
+        std::fs::create_dir_all(&play).unwrap();
+        let (play_s, pb_s) = (play.to_string_lossy().into_owned(), pb.to_string_lossy().into_owned());
+        let set = |dir: &std::path::Path, text: &str| std::fs::write(dir.join("Config.toml"), text).unwrap();
+        let replay = || std::fs::read_to_string(pb.join("Config.toml")).unwrap();
+
+        // The first replay has Play's volume.
+        set(&play, "[video]\nscale = 2\n\n[audio]\nvolume = 1\n");
+        seed_playback_user_data(&play_s, &pb_s).await.unwrap();
+        assert_eq!(replay(), "[video]\nscale = 2\n\n[audio]\nvolume = 1\n");
+
+        // Turned down and muted in its window: so are the next ones; its other settings are Play's again.
+        set(&pb, "[video]\nscale = 9\n\n[audio]\nvolume = 0.2\nmuted = true\n");
+        for _ in 0..2 {
+            seed_playback_user_data(&play_s, &pb_s).await.unwrap();
+            assert_eq!(replay(), "[video]\nscale = 2\n\n[audio]\nvolume = 0.2\nmuted = true\n");
+        }
+        assert_eq!(std::fs::read_to_string(play.join("Config.toml")).unwrap(), "[video]\nscale = 2\n\n[audio]\nvolume = 1\n");
+
+        // Play's volume changed since: that one; the mute, which Play didn't touch, stays.
+        set(&play, "[video]\nscale = 2\n\n[audio]\nvolume = 0.5\n");
+        seed_playback_user_data(&play_s, &pb_s).await.unwrap();
+        assert_eq!(replay(), "[video]\nscale = 2\n\n[audio]\nvolume = 0.5\nmuted = true\n");
+    }
+
+    #[tokio::test]
+    async fn is_told_plays_volume_in_windows_mixer() {
+        let tmp = Scratch::new("pb-mixer");
+        let play = tmp.path().join("UserData");
+        let pb = tmp.path().join("playback").join("UserData");
+        std::fs::create_dir_all(&play).unwrap();
+        let (play_s, pb_s) = (play.to_string_lossy().into_owned(), pb.to_string_lossy().into_owned());
+        std::fs::write(play.join("mixer-volume.txt"), "0.09\n").unwrap();
+        seed_playback_user_data(&play_s, &pb_s).await.unwrap();
+        assert_eq!(std::fs::read_to_string(pb.join("mixer-volume-play.txt")).unwrap(), "0.09\n");
+
+        std::fs::remove_file(play.join("mixer-volume.txt")).unwrap();
+        seed_playback_user_data(&play_s, &pb_s).await.unwrap();
+        assert!(!pb.join("mixer-volume-play.txt").exists());
     }
 }
 

@@ -289,12 +289,14 @@ fn search_found_value(found: &SearchFound) -> Value {
 pub struct LeaderboardQuery {
     pub limit: Js,
     pub after: Js,
+    /// The position (1-based) the page starts at, instead of `after`.
+    pub from: Js,
     pub q: Js,
     pub game: Js,
 }
 
 /// `GET /v1/me/matches`'s query. `mode` is a `MatchHistoryFilter`: "all", "ranked", "unranked"
-/// (Unranked and Direct), "rooms" (rooms' games) or "twos".
+/// (Unranked and Direct), "rooms" (rooms' games), "tournaments" (tournaments' sets) or "twos".
 #[derive(Debug, Clone, Default)]
 pub struct MatchHistoryQuery {
     pub mode: Js,

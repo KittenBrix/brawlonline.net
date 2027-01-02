@@ -75,6 +75,7 @@ public:
     Session::ConnectOptions o;
     o.host = match.is_host;
     o.local_port = match.local_port;
+    o.adapter = match.adapter;
     // Both sides know the other's address: the host sends from the start too (keeps the NAT
     // mapping toward the guest open, as Slippi connects from both sides).
     o.remote_host = peer.ip;
@@ -176,6 +177,7 @@ public:
     o.replay_meta.match_id = match.match_id;
     o.replay_meta.mode = match.mode;
     o.replay_meta.room = room;
+    o.replay_meta.tournament = room && match.room_tournament;
     if (match.rules)
       o.replay_meta.rules = Online::ToJson(*match.rules);
     for (const auto& p : match.players)

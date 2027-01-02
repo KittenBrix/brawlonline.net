@@ -109,24 +109,7 @@ impl OnlineClient {
         (engine, engine_version): (&str, &str),
         game: &str,
     ) -> anyhow::Result<(Self, Value)> {
-        let sock = EnetSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;
-        let local_port = sock.local_addr()?.port();
-        let mut host =
-            Host::new(sock, HostSettings { peer_limit: 1, channel_limit: MM_CHANNEL_COUNT, ..Default::default() })
-                .map_err(|e| anyhow::anyhow!("ENet host: {e:?}"))?;
-        let mm = host.connect(server, MM_CHANNEL_COUNT, 0).map_err(|e| anyhow::anyhow!("connect: {e:?}"))?.id();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut connected = false;
-        while Instant::now() < deadline && !connected {
-            match host.service() {
-                Ok(Some(Event::Connect { peer, .. })) if peer.id() == mm => connected = true,
-                Ok(Some(Event::Disconnect { peer, .. })) if peer.id() == mm => break,
-                Ok(Some(_)) => {}
-                _ => std::thread::sleep(Duration::from_millis(2)),
-            }
-        }
-        anyhow::ensure!(connected, "could not connect to mm at {server}");
-        let mut client = OnlineClient { host, mm, local_port, connected: true };
+        let mut client = Self::dial(server)?;
         let hello = Hello {
             kind: HELLO.into(),
             user: HelloUser { uid: creds.uid.clone(), play_key: creds.play_key.clone() },
@@ -144,6 +127,29 @@ impl OnlineClient {
         client.send_json(&serde_json::to_value(&hello)?);
         let resp = client.wait_for(Duration::from_secs(5), |m| m["type"] == "hello-resp")?;
         Ok((client, resp))
+    }
+
+    /// A connection that has said nothing yet: a Wii's sign-in screen (`common::wii_signin`), or what [`Self::connect`]
+    /// says `hello` on.
+    pub fn dial(server: SocketAddr) -> anyhow::Result<Self> {
+        let sock = EnetSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;
+        let local_port = sock.local_addr()?.port();
+        let mut host =
+            Host::new(sock, HostSettings { peer_limit: 1, channel_limit: MM_CHANNEL_COUNT, ..Default::default() })
+                .map_err(|e| anyhow::anyhow!("ENet host: {e:?}"))?;
+        let mm = host.connect(server, MM_CHANNEL_COUNT, 0).map_err(|e| anyhow::anyhow!("connect: {e:?}"))?.id();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut connected = false;
+        while Instant::now() < deadline && !connected {
+            match host.service() {
+                Ok(Some(Event::Connect { peer, .. })) if peer.id() == mm => connected = true,
+                Ok(Some(Event::Disconnect { peer, .. })) if peer.id() == mm => break,
+                Ok(Some(_)) => {}
+                _ => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        anyhow::ensure!(connected, "could not connect to mm at {server}");
+        Ok(OnlineClient { host, mm, local_port, connected: true })
     }
 
     pub fn is_connected(&self) -> bool {
@@ -227,10 +233,12 @@ impl OnlineClient {
         self.drain(Duration::ZERO)
     }
 
-    /// Disconnects politely (as a game that closes).
+    /// Leaves its room and disconnects politely (as a game that closes: a connection that only goes
+    /// away keeps its slot for a while).
     pub fn close(mut self) {
         if self.connected {
-            self.host.peer_mut(self.mm).disconnect(0);
+            self.send(&RoomRequest::Leave);
+            self.host.peer_mut(self.mm).disconnect_later(0);
             let deadline = Instant::now() + Duration::from_secs(1);
             while Instant::now() < deadline {
                 if let Ok(Some(Event::Disconnect { .. })) = self.host.service() {

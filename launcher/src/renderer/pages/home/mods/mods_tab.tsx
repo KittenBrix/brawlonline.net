@@ -39,7 +39,9 @@ import {
 import { useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
 import { usePlay, usePlayDialogs } from "@/lib/dolphin/use_play";
 import { cancelGameDownload, installGame, refreshGames, removeGame, useGames, watchGames } from "@/lib/games/use_games";
+import { onMainPage } from "@/lib/home_games/use_library";
 import { settledAccount, useAccount, useIsAdmin } from "@/lib/hooks/use_account";
+import { useLocalStorage } from "@/lib/hooks/use_local_storage";
 import { useLoginModal } from "@/lib/hooks/use_login_modal";
 import { useOnlineGame } from "@/lib/hooks/use_online_game";
 import { useSettings } from "@/lib/hooks/use_settings";
@@ -47,6 +49,8 @@ import { useToasts } from "@/lib/hooks/use_toasts";
 import { useHandOff } from "@/lib/social/use_hand_off";
 import { useRoomList } from "@/lib/social/use_room_list";
 import { useRoomName } from "@/lib/social/use_room_name";
+import { parseSetKey, roomIsSets, SET_ROOM_OPEN, setRoomCode, useSetRoom } from "@/lib/tournaments/other_games";
+import { useTournaments } from "@/lib/tournaments/use_tournaments";
 import { ADDONS_SETTINGS_PATH, BRAWLBACK_FLASH_STATE } from "@/pages/settings/addons_settings/paths";
 import { useServices } from "@/services";
 
@@ -56,6 +60,7 @@ import type { DatabaseCodes } from "./codes_dialog";
 import { CodesDialog } from "./codes_dialog";
 import type { GameItem } from "./game_items";
 import { buildGameItems, roomMod } from "./game_items";
+import { MAIN_PAGE_DIALOG_HIDDEN_KEY, MainPageDialog } from "./main_page_dialog";
 import { ModsMessages as Messages } from "./mods.messages";
 import type { ModsPublicRooms } from "./mods_view";
 import { JoinWarningDialog, ModsView, SD_BIG_DIFFERENCE_BYTES, SdCardDialog } from "./mods_view";
@@ -70,6 +75,8 @@ export type OtherGamesLocationState = {
   add?: "game" | "folder";
   /** With `game`: open a room of it (Home's Create room) or play it offline (Home's Launch). */
   play?: "create" | "offline";
+  /** With `play: "create"`: a private room (Create room's menu); else public. */
+  isPrivate?: boolean;
 } | null;
 
 /** How long a list stays shown while polls fail (as Home > Overview). */
@@ -174,6 +181,9 @@ export const ModsTab = React.memo(function ModsTab() {
     void refreshGames(true);
   }, []);
   const [starting, setStarting] = useState<{ key: string; action: "create" | "offline" | "download" } | null>(null);
+  // Create room for a game the main page has rooms of too: asked first, until "Don't show this again".
+  const [mainPageAsk, setMainPageAsk] = useState<{ item: GameItem; isPublic: boolean } | null>(null);
+  const [mainPageHidden, setMainPageHidden] = useLocalStorage(MAIN_PAGE_DIALOG_HIDDEN_KEY, false);
   const location = useLocation();
   const initialGame = (location.state as OtherGamesLocationState)?.game ?? null;
   useEffect(() => {
@@ -360,6 +370,67 @@ export const ModsTab = React.memo(function ModsTab() {
     }
   };
 
+  // A tournament set's room (docs/design/tournaments.md §19.5): its Play, or a TO's way in, asks this page to
+  // host or join it, so the room's own questions (the SD card's, a game that is missing) are asked as for any
+  // room. A set's host plays their own game of the event's disc, with the event's codes.
+  const setAsk = useSetRoom((s) => s.ask);
+  useEffect(() => {
+    if (!setAsk) {
+      return;
+    }
+    const ask = useSetRoom.getState().take();
+    if (!ask) {
+      return;
+    }
+    if (ask.kind === "join") {
+      void joinCode(ask.room);
+      return;
+    }
+    // The main process checks the player's games first, and picks the one on the event's disc.
+    void (async () => {
+      setError(null);
+      try {
+        if (!(await ensureOnline())) {
+          return;
+        }
+        const result = await modsService.hostSet({ uid: uid ?? undefined, key: ask.key, game: ask.game });
+        if (result.outcome === "no-game") {
+          setMissing(result);
+        }
+      } catch (err) {
+        setError(errorText(err));
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setAsk]);
+
+  // Both players pressed Play at once: the second host is told the room is open, and joins it.
+  const lastError = state?.lastError ?? state?.status?.error ?? null;
+  const retried = useRef<string | null>(null);
+  useEffect(() => {
+    const key = useSetRoom.getState().last;
+    const parsed = key ? parseSetKey(key) : null;
+    if (lastError !== SET_ROOM_OPEN || !parsed || retried.current === key) {
+      return;
+    }
+    retried.current = key;
+    void useTournaments
+      .getState()
+      .refresh(parsed.code)
+      .then(() => {
+        const view = useTournaments.getState().reads[parsed.code]?.view;
+        const event = view?.events.find((e) => e.event === parsed.event);
+        const set = event?.bracket?.sets.find((s) => s.id === parsed.set);
+        const room = event && set ? setRoomCode(event, set) : null;
+        if (room) {
+          void joinCode(room);
+        }
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastError]);
+  // While the running room is a set's, its host's slot, remove, public and move controls are mm's to refuse.
+  const views = useTournaments((s) => s.reads);
+  const inSet = !!state?.running && roomIsSets(state.tournament, views);
   /** The game's files on this computer and current: its download first when it needs one. Null when it did not
    * get there (cancelled, failed: the panel says why; or no Brawl disc is set). */
   const readyBuild = async (entry: GameEntry | undefined, build: ModBuild | undefined): Promise<ModBuild | null> => {
@@ -517,6 +588,7 @@ export const ModsTab = React.memo(function ModsTab() {
   const playAsked = useRef<string | null>(null);
   const playWanted = (location.state as OtherGamesLocationState)?.play;
   const playKey = (location.state as OtherGamesLocationState)?.game;
+  const playPrivate = (location.state as OtherGamesLocationState)?.isPrivate === true;
   useEffect(() => {
     if (!playWanted || !playKey || playAsked.current === location.key) {
       return;
@@ -530,7 +602,7 @@ export const ModsTab = React.memo(function ModsTab() {
     if (playWanted === "offline") {
       void playOffline(item);
     } else {
-      void createRoom(item, true);
+      void createRoom(item, !playPrivate);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key, listItems]);
@@ -802,6 +874,7 @@ export const ModsTab = React.memo(function ModsTab() {
         // The room's part that differs: the game's edit window, that field pulsing gold.
         onFixBuild={(build, part) => openEdit(build, part)}
         onRequest={onRequest}
+        inSet={inSet}
         yourRoom={
           query.data?.yourRoom?.kind === "mods"
             ? { ...query.data.yourRoom, name: shownRoomName(query.data.yourRoom.code, query.data.yourRoom.name) }
@@ -817,7 +890,13 @@ export const ModsTab = React.memo(function ModsTab() {
         starting={starting}
         onPlayOffline={(item) => void playOffline(item)}
         onDownload={(item) => void downloadGame(item)}
-        onCreate={(item, isPublic) => void createRoom(item, isPublic)}
+        onCreate={(item, isPublic) => {
+          if (!mainPageHidden && onMainPage(item, listItems, games?.home)) {
+            setMainPageAsk({ item, isPublic });
+          } else {
+            void createRoom(item, isPublic);
+          }
+        }}
         onCancelDownload={cancelGameDownload}
         onDeleteGame={(item) => {
           if (item.build?.catalogId) {
@@ -912,6 +991,21 @@ export const ModsTab = React.memo(function ModsTab() {
         build={sdAsk ? state?.builds.find((b) => b.id === sdAsk.buildId) : null}
         roomName={sdAsk?.roomName}
         onAnswer={onSdAnswer}
+      />
+      <MainPageDialog
+        item={mainPageAsk?.item ?? null}
+        coversUrl={games?.coversUrl ?? null}
+        onAnswer={(yes, hide) => {
+          const ask = mainPageAsk;
+          setMainPageAsk(null);
+          if (hide) {
+            setMainPageHidden(true);
+          }
+          if (yes && ask) {
+            void createRoom(ask.item, ask.isPublic);
+          }
+        }}
+        onClose={() => setMainPageAsk(null)}
       />
       <JoinWarningDialog
         open={warnAsk !== null}

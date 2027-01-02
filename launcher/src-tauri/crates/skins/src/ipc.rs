@@ -7,21 +7,23 @@ pub const SKINS_SLOT_COUNT: &str = "skins_slotCount";
 pub const SKINS_PREVIEW: &str = "skins_preview";
 /// `{}` → `{ success: true }`: the tab closed, the preview's Dolphin goes.
 pub const SKINS_STOP_PREVIEW: &str = "skins_stopPreview";
-/// `{}` → `{ state: HdTexturesState, progress: HdTexturesProgress }`
+/// `{}` → `{ packs: HdTexturesState[] }`: the HD textures of each game that has them, installed or not.
 pub const SKINS_HD_STATE: &str = "skins_hdState";
-/// `{}` → `{ success: true }` (the install goes on; its progress comes as SKINS_HD_PROGRESS)
+/// `{ build }` → `{ success: true }` (the install goes on; its progress comes as SKINS_HD_PROGRESS)
 pub const SKINS_HD_INSTALL: &str = "skins_hdInstall";
-/// `{}` → `{ success: true }`
+/// `{ build }` → `{ success: true }`
 pub const SKINS_HD_CANCEL: &str = "skins_hdCancel";
-/// `{}` → `{ success: true }`
+/// `{ build }` → `{ success: true }`
 pub const SKINS_HD_REMOVE: &str = "skins_hdRemove";
-/// `{ folder, name, on }` → `{ success: true }`: a pack's switch. `folder` empty: Project+'s HD textures.
+/// `{ build, on }` → `{ success: true }`: the switch of a game's HD textures.
+pub const SKINS_HD_SET: &str = "skins_hdSet";
+/// `{ folder, name, on }` → `{ success: true }`: a pack's switch.
 pub const SKINS_TEXTURE_SET: &str = "skins_textureSet";
 /// `{}` → `{ packs: TexturePack[] }`: the player's own (texture_packs.rs).
 pub const SKINS_TEXTURES: &str = "skins_textures";
 /// `{ folder, name }` → `{ success: true }`
 pub const SKINS_TEXTURE_REMOVE: &str = "skins_textureRemove";
-/// To the page: `{ progress: HdTexturesProgress }`
+/// To the page: `{ build, progress: HdTexturesProgress }`
 pub const SKINS_HD_PROGRESS: &str = "skins_hdProgress";
 
 // The library (library_setup.rs, docs/design/skins-library.md).
@@ -40,8 +42,9 @@ pub const SKINS_BUILDS: &str = "skins_builds";
 /// the costume it replaces or would replace; not those that can't be used there. `places`: how many of the build's
 /// costumes each may replace.
 pub const SKINS_BUILD_ONLINE: &str = "skins_buildOnline";
-/// `{ sha256, build }` → `{ slots: { no, online }[] }`: that build's costumes the skin may replace. Project+'s also
-/// have `css` and `portraits`, and `others`: the other players may see the skin as this one.
+/// `{ sha256, build }` → `{ slots: { no, online, css, portraits }[] }`: that build's costumes the skin may replace, in
+/// the order of its character select. `no`: the file's number; `css`: the costume's places there. Project+'s also have
+/// `others`: the other players may see the skin as this one.
 pub const SKINS_REPLACE_SLOTS: &str = "skins_replaceSlots";
 /// `{ sha256, build, on, no? }` → `{ skins, folder }`: the skin in the place of a costume of that build
 /// (`no` absent: the best one), or off it.

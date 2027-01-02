@@ -125,6 +125,11 @@ fn is_bridge_channel(channel: &str) -> bool {
     channel.starts_with("ppo:")
 }
 
+/// Whether a link's address is one for a browser or a mail program, and not a file's or another program's.
+fn is_web_link(url: &str) -> bool {
+    tauri::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https" | "mailto"))
+}
+
 impl Host {
     pub fn new(env: AppEnv, registry: Registry, links: Arc<crate::links::PendingLinks>, services: Arc<services::HostServices>) -> Self {
         Self {
@@ -230,8 +235,13 @@ impl Host {
         }
     }
 
-    /// The address in the player's browser.
-    pub fn open_external(&self, url: &str) {
+    /// A link that would open a window, in the player's browser. Only what a browser or a mail program opens
+    /// ([`is_web_link`]): the page may hold another site's (the P+ Dojo's), whose links are that site's to choose.
+    pub fn open_link(&self, url: &str) {
+        if !is_web_link(url) {
+            log::warn!("A link that is not a web address was not opened: {url}");
+            return;
+        }
         // iOS, Android: the system's own call (shell_ops), as `open` starts a program there, which an app can't.
         #[cfg(mobile)]
         let opened = shell_ops::open_external_now(url);
@@ -288,6 +298,16 @@ pub fn ipc_send(host: State<'_, Arc<Host>>, channel: String, args: Vec<Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_web_or_mail_address_opens_from_a_link() {
+        for url in ["https://dragdown.wiki/wiki/PPlus", "http://example.com", "HTTPS://discord.gg/x", "mailto:a@example.com"] {
+            assert!(is_web_link(url), "{url}");
+        }
+        for url in ["file:///C:/Windows/System32/calc.exe", "ms-settings:", "brawlonline://room/create", "C:\\a.exe", "javascript:1", ""] {
+            assert!(!is_web_link(url), "{url}");
+        }
+    }
 
     /// The "(ipc)" line of an endpoint's rejection in main.log (the lines of ppo-platform's
     /// recorded ipc_rejection.json).
