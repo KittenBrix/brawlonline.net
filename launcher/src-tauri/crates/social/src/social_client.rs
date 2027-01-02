@@ -230,6 +230,7 @@ pub fn parse_player(v: &Value) -> Option<SocialPlayer> {
         uid: uid.to_owned(),
         display_name,
         connect_code: code.to_owned(),
+        wii: get(v, "wii").and_then(Value::as_bool) == Some(true),
         country: country.map(str::to_owned),
         main: main.map(str::to_owned),
         main_icon: main_icon.map(str::to_owned),
@@ -266,6 +267,22 @@ fn parse_global_lines(v: Option<&Value>) -> Vec<GlobalChatLine> {
         }
     }
     lines
+}
+
+/// Longest notification, in code points (the server's limit).
+const MAX_NOTICE_CODE_POINTS: usize = 1000;
+/// Notifications kept.
+const MAX_NOTICES: usize = 20;
+
+/// A notification to every launcher (`notice {notice}`, a welcome's `notices`), and whether it plays the invite sound.
+fn parse_notice(v: &Value) -> Option<(Notice, bool)> {
+    let id = safe_integer(get(v, "id")).filter(|id| *id > 0)?;
+    let text: String =
+        get_str(v, "text")?.chars().filter(|c| *c == '\n' || !c.is_control()).take(MAX_NOTICE_CODE_POINTS).collect();
+    let text = text.trim();
+    let at = time_of(get(v, "at"))?.1;
+    let sound = get(v, "sound") == Some(&Value::Bool(true));
+    (!text.is_empty()).then(|| (Notice { id, text: text.to_owned(), at }, sound))
 }
 
 fn parse_friend(v: Option<&Value>) -> Option<Friend> {
@@ -514,10 +531,18 @@ fn tell(shared: &Shared) {
         }
         outbox.telling = true;
     }
-    let _telling = Telling(shared);
+    let telling = Telling(shared);
     loop {
-        let Some(next) = shared.outbox.lock().unwrap().queue.pop_front() else {
-            return;
+        let next = {
+            let mut outbox = shared.outbox.lock().unwrap();
+            let Some(next) = outbox.queue.pop_front() else {
+                // Under the same lock as the look at the queue: what another thread put in between the two was left
+                // there until the next change.
+                outbox.telling = false;
+                std::mem::forget(telling);
+                return;
+            };
+            next
         };
         match next {
             Told::State(state) => {
@@ -796,6 +821,7 @@ impl SocialClient {
                             st.room = None;
                             st.mods_room = None;
                             st.queue = None;
+                            st.wii = false;
                             st.set_feeds(None);
                         });
                         s.mark_all_offline();
@@ -1596,6 +1622,19 @@ impl SocialClient {
         SendResult::Ok
     }
 
+    /// An admin sends a notification to every launcher (`POST /v1/admin/notices`), this one too, or only to the player
+    /// `to`'s (a uid; the admin's own: a preview). It comes back on the stream.
+    pub async fn send_notice(&self, text: &str, sound: bool, to: Option<&str>) -> SendResult {
+        let mut body = json!({ "text": text, "sound": sound });
+        if let Some(to) = to {
+            body["to"] = json!(to);
+        }
+        match self.call("POST", "/v1/admin/notices", Some(body)).await.refusal() {
+            Some(message) => SendResult::Refused(message),
+            None => SendResult::Ok,
+        }
+    }
+
     /// Reports a global chat line (`POST /v1/social/chat/<id>/report`): the server stores it with the lines before it in
     /// its chat reports (2026-12-04).
     pub async fn report_global(&self, id: Option<i64>) -> SendResult {
@@ -1908,6 +1947,11 @@ impl Section<'_> {
                     self.update(|st| st.queue = queue);
                 }
             }
+            Some("wii") => {
+                if let Some(on) = get(ev, "on").and_then(Value::as_bool) {
+                    self.update(|st| st.wii = on);
+                }
+            }
             Some("replaced") => {
                 self.emit(SocialEvent::Replaced);
                 return Err(StreamEnd::elsewhere(None));
@@ -1939,9 +1983,41 @@ impl Section<'_> {
             }
             Some("search-ended") => self.emit(SocialEvent::SearchEnded),
             Some("friends") => self.on_friends_event(ev),
+            Some("tournament") => {
+                let notice = ev.as_object().filter(|o| {
+                    o.get("code").is_some_and(Value::is_string) && o.get("change").is_some_and(Value::is_string)
+                });
+                if let Some(notice) = notice {
+                    let mut notice = notice.clone();
+                    notice.remove("type");
+                    self.emit(SocialEvent::Tournament { notice });
+                }
+            }
+            Some("link") => {
+                let platform = get(ev, "platform").and_then(Value::as_str).unwrap_or("").to_owned();
+                self.emit(SocialEvent::Link { platform });
+            }
             Some("chat") => self.on_global_line(ev),
             Some("rooms") => self.on_feed(Feed::Rooms, ev),
             Some("live") => self.on_feed(Feed::Live, ev),
+            Some("notice") => {
+                let mut notices = self.state.notices.clone().unwrap_or_default();
+                if let Some((notice, sound)) = get(ev, "notice").and_then(parse_notice) {
+                    if !notices.iter().any(|n| n.id == notice.id) {
+                        notices.push(notice);
+                        let extra = notices.len().saturating_sub(MAX_NOTICES);
+                        notices.drain(..extra);
+                        self.update(|st| st.set_notices(notices));
+                        self.emit(SocialEvent::Notice { sound });
+                    }
+                }
+            }
+            Some("notice-gone") => {
+                if let (Some(id), Some(notices)) = (safe_integer(get(ev, "id")), &self.state.notices) {
+                    let left: Vec<Notice> = notices.iter().filter(|n| n.id != id).cloned().collect();
+                    self.update(|st| st.set_notices(left));
+                }
+            }
             Some("chat-delete") => {
                 if let Some(id) = safe_integer(get(ev, "id")) {
                     let mut lines = self.global().lines;
@@ -1978,6 +2054,7 @@ impl Section<'_> {
         // Absent from an older server: none.
         let mods_room = parse_mods_room(get(ev, "modsRoom")).flatten();
         let queue = parse_queue(get(ev, "queue")).flatten();
+        let wii = get(ev, "wii").and_then(Value::as_bool) == Some(true);
         self.self_player = get(ev, "self").and_then(parse_player).filter(|p| Some(&p.uid) == self.inner.uid.as_ref());
         // The server's last lines, then the player's own still on their way.
         let mut lines = parse_global_lines(get(ev, "chat"));
@@ -1985,14 +2062,25 @@ impl Section<'_> {
         if let Some(chat) = &self.state.global_chat {
             lines.extend(chat.lines.iter().filter(|l| l.is_pending()).cloned());
         }
+        // The server's current notifications (absent from an older one): one it no longer lists was withdrawn or
+        // is over.
+        let notices = get(ev, "notices").and_then(Value::as_array).map(|list| {
+            let mut all: Vec<Notice> = list.iter().filter_map(parse_notice).map(|(n, _)| n).collect();
+            all.drain(..all.len().saturating_sub(MAX_NOTICES));
+            all
+        });
         let you = self.uid.clone();
         self.update(|st| {
+            if let Some(notices) = notices.filter(|n| !n.is_empty() || st.notices.is_some()) {
+                st.set_notices(notices);
+            }
             st.status = SocialStatus::Online;
             st.set_message(None);
             st.set_you(you);
             st.room = room;
             st.mods_room = mods_room;
             st.queue = queue;
+            st.wii = wii;
             st.set_global_chat(GlobalChatState { lines, more, loading_older: false });
         });
         self.sync_online();

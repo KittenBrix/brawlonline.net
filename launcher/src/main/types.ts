@@ -13,8 +13,9 @@ export type FileFilter = {
 
 /** What the file dialog (`common.showOpenDialog`) takes; it answers `{ canceled, filePaths }`. */
 export type OpenDialogOptions = {
+  /** (macOS: the text above the files, as its dialogs have no title.) */
   title?: string;
-  /** The file or folder it starts at. */
+  /** The file or folder it starts at. Windows: a shell folder's "::{...}" too ("This PC"). */
   defaultPath?: string;
   /** The text of the button that confirms. */
   buttonLabel?: string;
@@ -67,6 +68,17 @@ export type AppBootstrap = {
   launcherUpdateMode: LauncherUpdateMode;
   /** The launcher's test mode (common/test_mode.ts): previews for screenshots and tests. */
   testMode: boolean;
+  /** Test mode only: a staging seeder's accounts, for the sidebar's one-click switch (`PPO_TEST_ACCOUNTS`). */
+  testAccounts?: TestAccounts;
+  /** Test mode only: the account this launcher logs in as at its start (`PPO_TEST_LOGIN`, a launcher opened from
+   * another one's account list: src-tauri/app/src/test_accounts.rs). */
+  testLogin?: { email: string; password: string };
+};
+
+/** `PPO_TEST_ACCOUNTS`' file (tools/staging/seed_tournaments.py writes it): accounts that share one password. */
+export type TestAccounts = {
+  password: string;
+  accounts: { email: string; name: string; code: string; note?: string }[];
 };
 
 /**
@@ -93,4 +105,7 @@ export type ControllerState = {
   controllers: number;
   /** What is held on any of them (lib/controller/controller_pads.ts readAdapter). */
   buttons: number;
+  /** The main stick tilted furthest, -100 to 100 (right and up are positive); 0 near its middle. */
+  stickX: number;
+  stickY: number;
 };

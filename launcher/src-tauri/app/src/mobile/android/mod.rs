@@ -15,6 +15,7 @@ pub mod menu_input;
 pub mod message_box;
 pub mod open_dialog;
 mod packs;
+mod phone;
 mod picked;
 mod releases;
 pub mod save_dialog;
@@ -29,6 +30,7 @@ mod try_engine;
 pub use app_update::register as register_app_update;
 pub use emissary::{prepare, set_up_process};
 pub use import_ipc::register as register_old_app_import;
+pub use phone::register as register_phone;
 use std::path::PathBuf;
 
 /// The system's name in messages.
@@ -38,6 +40,7 @@ pub const OS_NAME: &str = "Android";
 pub fn register(user_data: &str) {
     emissary::register(user_data);
     app_update::start();
+    phone::start(user_data);
 }
 
 /// The app's own files folder: LauncherStart.kt sets HOME to it before the start.

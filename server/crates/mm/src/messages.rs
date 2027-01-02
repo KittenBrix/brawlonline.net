@@ -62,6 +62,11 @@ pub const NO_REQUEST: &str = "No search received. Try again.";
 /// (2026-10-29, with Ranked's ping cap lowered to 150 ms).
 pub const NO_OPPONENT: &str = "No opponent in range\nTry making a room";
 
+/// A Wii's sign-in screen (`crate::wii_signin`) that stayed open for half an hour.
+pub const CODE_RAN_OUT: &str = "The code ran out.";
+/// A Wii that asked for too many codes.
+pub const TOO_MANY_CODES: &str = "Too many codes. Wait a moment.";
+
 /// Rooms (`docs/rooms-protocol.md`): a code that is no live room, or not a room code at all.
 pub const ROOM_NOT_FOUND: &str = "Room not found.";
 /// Rooms: every open slot is taken.
@@ -245,6 +250,14 @@ pub(crate) fn rough_width(s: &str) -> usize {
 
 /// Room status line: Teams on, everyone on one colour.
 pub const PICK_TEAMS: &str = "Pick different teams";
+/// Room status line: a tournament set's room that staff hold for the stream: nothing starts in
+/// it, whoever is ready.
+pub const WAIT_FOR_STREAM: &str = "Wait for stream";
+/// Room status line: a tournament set held because its players disagree about a game (after
+/// [`SET_HOST_DECIDES`]).
+pub const SET_TO_DECIDES: &str = "Results differ: TO decides";
+/// Room status line: a tournament set's room whose set ended by staff's word, not by its games.
+pub const SET_OVER: &str = "The set is over";
 /// Room status line: the room plays; this player joined during the game or came back early.
 pub const WAITING_FOR_GAME: &str = "Waiting for the game to end";
 /// Room status line: this player is in the room's game.
@@ -260,6 +273,9 @@ pub const NOT_A_PARTY: &str = "That's not a 2v2 party code.";
 pub const PARTY_IN_GAME: &str = "In a game. Try again after.";
 /// 2v2: a room request a party has no use for (its settings, kicks, Teams, SIT OUT...).
 pub const NOT_IN_A_PARTY: &str = "Not in a 2v2 party.";
+/// A request a tournament set's room does not take (its slots, teams and set are the
+/// tournament's). Not "Not in a tournament set.", which reads as if the player had to be in one.
+pub const TOURNAMENT_SET: &str = "Disabled in a set.";
 /// 2v2: a ticket naming a party the player is not in.
 pub const NOT_IN_PARTY: &str = "You are not in this party.";
 /// 2v2: a party ticket (the pair room's) while the party is not searching together.
@@ -300,6 +316,15 @@ pub fn update_emissary_to(tag: Option<&str>) -> String {
         None => "Close Emissary and update".into(),
     }
 }
+
+/// [`update_to`] for the PlayStation 3 port, which has no Dolphin to close.
+pub fn update_ps3_to(latest: &str) -> String {
+    format!("Update to {latest}")
+}
+
+/// [`update_to`] for a real Wii: its app downloads the update when it is opened, and the number
+/// it shows is its own, not Brawl Online's version.
+pub const UPDATE_WII: &str = "Reopen Brawl Online to update";
 
 /// A Direct ticket whose opponent did not search within its time.
 pub fn did_not_connect(code: &str) -> String {
@@ -353,6 +378,8 @@ mod tests {
             not_available("Teams"),
             not_available("Party"),
             update_to("10.10.10"),
+            update_ps3_to("10.10.10"),
+            UPDATE_WII.to_string(),
             did_not_connect("WWWW#999"),
             cannot_connect("WWWW#999"),
             netcode_differs("WWWW#999", true),
@@ -375,6 +402,9 @@ mod tests {
             NO_ROOMS_LEFT.to_string(),
             PLAYER_LEFT.to_string(),
             SET_ON.to_string(),
+            TOURNAMENT_SET.to_string(),
+            WAIT_FOR_STREAM.to_string(),
+            SET_TO_DECIDES.to_string(),
             SET_NOT_RESUMABLE.to_string(),
             NO_SET_GAME.to_string(),
             set_paused(&"W".repeat(15)),

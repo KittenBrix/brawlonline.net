@@ -31,6 +31,17 @@ pub fn list_of(endings: &[String]) -> String {
     }
 }
 
+/// What is told of a file whose ending is none of the filters': games are often downloaded packed.
+pub fn wrong_ending(name: &str, endings: &[String]) -> (String, String) {
+    let packed = ["zip", "7z", "rar"].iter().any(|ending| name.to_lowercase().ends_with(&format!(".{ending}")));
+    if packed {
+        let wanted = format!("Extract it first (your Files app can), then choose the file inside that ends in {}.", list_of(endings));
+        (format!("{name} is a compressed file"), wanted)
+    } else {
+        (format!("{name} can't be used here"), format!("Choose a file that ends in {}.", list_of(endings)))
+    }
+}
+
 /// The name for a file of the app's own: another app's word, so never a path, a hidden file or longer than a file
 /// system takes (its ending stays).
 pub fn file_name(name: &str) -> String {

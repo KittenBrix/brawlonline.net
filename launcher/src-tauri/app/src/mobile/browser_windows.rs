@@ -26,7 +26,7 @@ impl BrowserWindows {
     pub fn on_menu_event(&self, _app: &AppHandle, _id: &str) {}
 
     pub async fn open(&self, _app: &AppHandle, host: &Arc<Host>, request: WindowRequest) -> Result<(), IpcError> {
-        host.open_external(request.address.as_str());
+        host.open_link(request.address.as_str());
         Ok(())
     }
 }

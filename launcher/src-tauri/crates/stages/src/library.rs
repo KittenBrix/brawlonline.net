@@ -1,6 +1,7 @@
 //! The player's stage skins (docs/design/stages.md §4), in `<userData>/stages/`: `library.json`, each skin's file as it
 //! was in its mod (`files/<sha256>.pac`), and in `made/` the files that go on the card ([`Library::card_files`]).
 
+use crate::art::{is_picture, Chosen};
 use crate::check::{self, check, dressed, named_layout, stage_name, Checks};
 use crate::layouts::{self, Layout, Stock};
 use crate::scenery;
@@ -12,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+pub mod choices;
 
 const LOG: Scope = Scope::new("stages/library");
 
@@ -73,6 +76,9 @@ struct Manifest {
     /// The other builds, by their ids.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     builds: BTreeMap<String, ForBuild>,
+    /// Which pictures the stage select shows, by the skin or `<build>.<layout>`, where the player chose.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    art: BTreeMap<String, Chosen>,
 }
 
 /// What is known of the skins for one build.
@@ -95,6 +101,7 @@ pub struct Library {
     checked: String,
     unchecked: BTreeSet<String>,
     others: BTreeMap<String, ForBuild>,
+    art: BTreeMap<String, Chosen>,
 }
 
 /// Which stages a game's start puts on the card.
@@ -118,6 +125,10 @@ pub fn stages_dir(user_data: &Path) -> PathBuf {
 /// What tells several stages of one mod apart: their folders below the one all are in, and their file's name where
 /// that isn't enough.
 fn apart(paths: &[&str]) -> Vec<String> {
+    // (Of none, all are in one folder without an end: bug report #1139.)
+    if paths.len() < 2 {
+        return vec![String::new(); paths.len()];
+    }
     let mut parts: Vec<Vec<&str>> = paths.iter().map(|p| p.split('/').collect()).collect();
     while parts.iter().all(|p| p.len() > 1 && p[0] == parts[0][0]) {
         for p in &mut parts {
@@ -137,9 +148,6 @@ fn apart(paths: &[&str]) -> Vec<String> {
             format!("{f} / {file}")
         }
     };
-    if paths.len() < 2 {
-        return vec![String::new(); paths.len()];
-    }
     folders.iter().zip(&parts).map(with_file).collect()
 }
 
@@ -156,7 +164,7 @@ impl Library {
                 None
             }
         });
-        let Manifest { mut skins, on, checked, unchecked, builds: mut others } = is.unwrap_or_default();
+        let Manifest { mut skins, on, checked, unchecked, builds: mut others, art } = is.unwrap_or_default();
         // (Project+'s are where launchers from before the other builds look for them.)
         let known = skins.iter().filter(|s| !unchecked.contains(&s.sha256));
         let checks = known.map(|s| (s.sha256.clone(), s.checks.clone())).collect();
@@ -169,7 +177,7 @@ impl Library {
                 Checks::default()
             });
         }
-        Library { dir: dir.to_owned(), build: build.to_owned(), skins, on, checked, unchecked, others }
+        Library { dir: dir.to_owned(), build: build.to_owned(), skins, on, checked, unchecked, others, art }
     }
 
     /// The library as its file has it.
@@ -187,7 +195,33 @@ impl Library {
                 Checks::default()
             });
         }
-        Manifest { skins, on, checked, unchecked, builds }
+        Manifest { skins, on, checked, unchecked, builds, art: self.art.clone() }
+    }
+
+    pub fn build(&self) -> &str {
+        &self.build
+    }
+
+    /// The builds of which anything is known here.
+    pub fn builds(&self) -> impl Iterator<Item = &String> {
+        self.others.keys().chain([&self.build])
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub(crate) fn chosen(&self, key: &str) -> Option<&Chosen> {
+        self.art.get(key)
+    }
+
+    pub(crate) fn set_chosen(&mut self, key: String, chosen: Chosen) {
+        self.art.insert(key, chosen);
+    }
+
+    /// The build's layouts whose pictures the player chose.
+    pub(crate) fn chosen_layouts(&self) -> impl Iterator<Item = &str> {
+        self.art.keys().filter_map(|k| k.strip_prefix(&self.build)?.strip_prefix('.'))
     }
 
     pub fn all(&self) -> &[StageSkin] {
@@ -246,14 +280,14 @@ impl Library {
         Ok(!self.skins.is_empty())
     }
 
-    /// The `i`th skin goes to the stage it was made for, when it fits there now and the only layout it fitted before was
-    /// another stage's: nobody picked that one. (Smashvilles were on Big Blue: bug report #1072.)
+    /// The `i`th skin goes to the layout that is its first one now, when it didn't fit there before and is still on the one
+    /// the launcher had put it on. (Smashvilles were on Big Blue, and Pokémon Stadiums on Poké Floats' R: bug reports
+    /// #1072 and #1110.)
     fn bring_home(&mut self, i: usize, before: &Checks, stock: &Stock) {
-        let (skin, [was]) = (&self.skins[i], &before.fits[..]) else { return };
-        let stage = |id: &str| stock.layout(id).map(|l| l.stage);
-        let own = stage_name(&skin.file).and_then(|n| named_layout(stock, &n)).map(|l| l.stage);
-        let to = self.layout_for(skin, stock).filter(|l| own.is_some() && stage(l) == own && stage(was) != own && !self.on.contains_key(l));
-        if let Some(to) = to.filter(|_| self.on.get(was) == Some(&skin.sha256)) {
+        let (skin, Some(was)) = (&self.skins[i], before.fits.first()) else { return };
+        let is_on: Vec<&String> = self.on.iter().filter(|(_, sha)| **sha == skin.sha256).map(|(layout, _)| layout).collect();
+        let to = self.layout_for(skin, stock).filter(|l| skin.checks.fits.first() == Some(l) && !before.fits.contains(l) && !self.on.contains_key(l));
+        if let Some(to) = to.filter(|_| is_on == [was]) {
             LOG.info(format!("{} is on {to} now, not on {was}", skin.name));
             let sha = skin.sha256.clone();
             self.on.remove(was);
@@ -264,6 +298,7 @@ impl Library {
     /// Adds the stages of `files`. One that is there already stays as it is. `told`: how many are done, of how many.
     pub fn add(&mut self, stock: &Stock, files: Vec<ArchiveFile>, from: &From, told: &dyn Fn(usize, usize)) -> Result<Added, String> {
         self.recheck(stock)?;
+        let (pictures, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| is_picture(&f.path));
         let of = files.len();
         let mut found: Vec<(ArchiveFile, Checks)> = Vec::new();
         for (i, f) in files.into_iter().enumerate() {
@@ -272,11 +307,13 @@ impl Library {
             }
             told(i + 1, of);
         }
+        let stages = found.len();
         let names = apart(&found.iter().map(|(f, _)| f.path.as_str()).collect::<Vec<_>>());
         let mut out = Added::default();
         for ((f, checks), more) in found.into_iter().zip(names) {
             let sha256 = hex(&f.data);
             if let Some(have) = self.get(&sha256) {
+                self.keep_included(have, &f.path, &pictures, stages);
                 if !out.added.contains(have) {
                     out.added.push(have.clone());
                 }
@@ -294,12 +331,13 @@ impl Library {
                 sha256,
             };
             if !skin.checks.usable() {
-                LOG.info(format!("{} can't be used: {:?}", skin.file, skin.checks.findings));
+                LOG.warn(format!("{} can't be used: {:?}", skin.file, skin.checks.findings));
                 out.refused.push(skin);
                 continue;
             }
             write(&self.path(&skin.sha256), &f.data)?;
             self.skins.push(skin.clone());
+            self.keep_included(&skin, &skin.file, &pictures, stages);
             out.added.push(skin);
         }
         self.save()?;
@@ -310,6 +348,7 @@ impl Library {
     pub fn take(&mut self, other: &Library, shas: Option<&[String]>) -> Result<Vec<StageSkin>, String> {
         let mut out = Vec::new();
         for s in other.all().iter().filter(|s| shas.is_none_or(|w| w.contains(&s.sha256))) {
+            self.take_art(other, &s.sha256);
             if let Some(have) = self.get(&s.sha256) {
                 out.push(have.clone());
                 continue;
@@ -321,6 +360,14 @@ impl Library {
         }
         self.save()?;
         Ok(out)
+    }
+
+    /// Names a skin, not saved.
+    pub(crate) fn rename(&mut self, sha: &str, name: &str) {
+        let name: String = name.trim().chars().take(120).collect();
+        if let Some(s) = self.skins.iter_mut().find(|s| s.sha256 == sha && !name.is_empty()) {
+            s.name = name;
+        }
     }
 
     /// Puts the skin on `layout`, or takes it off.
@@ -340,6 +387,7 @@ impl Library {
     pub fn remove(&mut self, sha: &str) -> Result<(), String> {
         self.skins.retain(|s| s.sha256 != sha);
         self.unchecked.remove(sha);
+        self.art.remove(sha);
         self.on.retain(|_, s| s != sha);
         for b in self.others.values_mut() {
             b.on.retain(|_, s| s != sha);
@@ -347,6 +395,7 @@ impl Library {
         }
         self.save()?;
         let _ = std::fs::remove_file(self.path(sha));
+        self.remove_art(sha);
         Ok(())
     }
 
@@ -524,7 +573,19 @@ mod tests {
     }
 
     #[test]
-    fn a_skin_that_had_only_another_stage_goes_home_when_it_fits_there() {
+    fn files_that_are_no_stages_add_nothing() {
+        let dir = temp_dir("nothing");
+        let stock = Stock::read(&card(&dir), ROOT).unwrap();
+        let mut lib = Library::open(&dir.join("lib"), PPLUS);
+        let costume = ArchiveFile { path: "Cursed Lucario.pac".into(), data: b"not a stage".to_vec() };
+        for files in [vec![], vec![costume]] {
+            let got = lib.add(&stock, files, &mod_of("Lucario"), &|_, _| {}).unwrap();
+            assert!(got.added.is_empty() && got.refused.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_skin_the_launcher_had_put_elsewhere_goes_home_when_it_fits_there() {
         let dir = temp_dir("home");
         let stock = Stock::read(&card(&dir), ROOT).unwrap();
         let mut lib = Library::open(&dir.join("lib"), PPLUS);
@@ -540,8 +601,10 @@ mod tests {
             lib.on.iter().filter(|(_, s)| **s == sha).map(|(l, _)| l.clone()).collect::<Vec<_>>()
         };
         assert_eq!(then(&["Day"], "Day", false), ["Field"]);
-        // Not where there was a choice, nor where another skin is.
-        assert_eq!(then(&["Day", "Day_01_Night"], "Day", false), ["Day"]);
+        assert_eq!(then(&["Day", "Day_01_Night"], "Day", false), ["Field"]);
+        // Not from one the player picked, nor when they could have picked this one, nor where another skin is.
+        assert_eq!(then(&["Day", "Day_01_Night"], "Day_01_Night", false), ["Day_01_Night"]);
+        assert_eq!(then(&["Day", "Field"], "Day", false), ["Day"]);
         assert_eq!(then(&["Day"], "Day", true), ["Day"]);
         let _ = std::fs::remove_dir_all(&dir);
     }

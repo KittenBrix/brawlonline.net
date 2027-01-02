@@ -10,6 +10,7 @@ import type {
   OldAppPart,
   OldAppResult,
   OldAppState,
+  PhoneAlert,
 } from "./ipc";
 import {
   ipc_checkAppUpdate,
@@ -28,6 +29,10 @@ import {
   ipc_oldApp,
   ipc_oldAppPick,
   ipc_oldAppRun,
+  ipc_phoneKeepOnline,
+  ipc_phoneNotify,
+  ipc_phoneNotifyPermission,
+  ipc_phoneOnWifi,
 } from "./ipc";
 
 /** The answer of an endpoint. */
@@ -50,6 +55,10 @@ export default {
   checkAppUpdate: (): Promise<{ found: boolean; message: string | null }> => call(ipc_checkAppUpdate, {}),
   cancel: async (): Promise<void> => void (await call(ipc_enginesCancel, {})),
   sideload: (folder: boolean): Promise<EnginesOutcome> => call(ipc_enginesSideload, { folder }),
+  notify: async (alert: PhoneAlert): Promise<void> => void (await call(ipc_phoneNotify, alert)),
+  notifyPermission: async (): Promise<void> => void (await call(ipc_phoneNotifyPermission, {})),
+  keepOnline: async (on: boolean): Promise<void> => void (await call(ipc_phoneKeepOnline, { on })),
+  onWifi: async (): Promise<boolean> => (await call(ipc_phoneOnWifi, {})).wifi,
   oldApp: (): Promise<OldAppState> => call(ipc_oldApp, {}),
   oldAppPick: (): Promise<OldAppFolder> => call(ipc_oldAppPick, {}),
   oldAppRun: (parts: OldAppPart[]): Promise<OldAppResult> => call(ipc_oldAppRun, { parts }),

@@ -402,14 +402,15 @@ impl DolphinManager {
     }
 
     /// Whether the netplay game's window is the one in front (game-status.json `focused`): false with no game open,
-    /// `None` when the open one doesn't say (one still starting, or from before the field).
-    pub async fn netplay_focused(&self) -> Option<bool> {
+    /// `None` when the open one doesn't say (one still starting, or from before the field). And whether the game is
+    /// still in an Unranked or Ranked search, not connected to an opponent yet (`search`).
+    pub async fn netplay_focused(&self) -> (Option<bool>, bool) {
         if !self.is_netplay_running() {
-            return Some(false);
+            return (Some(false), false);
         }
         match read_game_status(&self.netplay_online_dir(), now_ms()).await {
-            StatusRead::Fresh { status } => status.focused(),
-            _ => None,
+            StatusRead::Fresh { status } => (status.focused(), status.searching()),
+            _ => (None, false),
         }
     }
 
@@ -554,7 +555,9 @@ impl DolphinManager {
         // launcher a build with its own (REX): the key mm knows the build by is of that boot file.
         let pplus_boot = installation.netplay_launcher_dol();
         // P+'s launcher files, which a P+Ex build boots from: a player who only plays mods has no Project+ install.
-        if !file_exists(&pplus_boot).await {
+        // (The Offline Launcher too: a build on its normal codes boots that one.)
+        let offline_boot = node_path::join(&[&node_path::dirname(&pplus_boot), PPLUS_OFFLINE_LAUNCHER_DOL]);
+        if !file_exists(&pplus_boot).await || !file_exists(&offline_boot).await {
             self.ensure_mod_boot_files(&installation).await?;
         }
         let game = PlusFamilyGame { sd_path: build.sd_path.clone(), launcher_path: build.launcher_path.clone() };

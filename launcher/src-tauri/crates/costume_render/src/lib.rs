@@ -12,22 +12,27 @@
 //! - one size, twice the game's; a costume with no head of its own has an icon of all of it.
 
 mod bytes;
+mod clear;
 mod combiner;
 mod costume;
 mod draw;
 mod material;
 mod mesh;
 mod model;
+mod motion;
 mod picture;
 mod pose;
+mod scene;
 mod shade;
 mod shadow;
 mod simd;
+mod stage;
 mod tables;
 #[cfg(test)]
 mod tests;
 mod texture;
 mod vec3;
+mod worn;
 
 pub use costume::own_name;
 use costume::Costume;
@@ -38,6 +43,7 @@ use picture::{add_outline, bounds, crop, cut_out, fit_body, fit_crop, fit_icon, 
 use pose::Pose;
 use shade::View;
 use simd::max;
+pub use stage::{draw_stage, Floor, Ground};
 
 /// The pictures' sizes: twice the game's.
 pub const CSP: (u32, u32) = (256, 320);
@@ -130,6 +136,7 @@ pub fn render(pac: &[u8], fighter: &str) -> Result<Pictures, &'static str> {
     aim_reflections(&mut mesh, &view);
     combiner::measure_reflections(&mut mesh, view.back);
     combiner::find_see_through(&mut mesh);
+    mesh.lift_chains(view.back);
 
     let in_place = has_head && is_in_place(&pose.usual_head, head);
     let csp = if in_place { crop(&pose.csp) } else { fit_body(&pose.csp, &pose.usual_body, body) };

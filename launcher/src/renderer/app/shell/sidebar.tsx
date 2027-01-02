@@ -1,4 +1,5 @@
 import { DISCORD_INVITE_URL, PRODUCT_NAME } from "@common/product";
+import AdminPanelSettingsRoundedIcon from "@mui/icons-material/AdminPanelSettingsRounded";
 import EmojiEventsRoundedIcon from "@mui/icons-material/EmojiEventsRounded";
 import KeyboardDoubleArrowLeftRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowLeftRounded";
 import KeyboardDoubleArrowRightRoundedIcon from "@mui/icons-material/KeyboardDoubleArrowRightRounded";
@@ -28,6 +29,8 @@ import { PlayButtonMessages } from "@/app/header/play_button/play_button.message
 import { StartGameOfflineDialog } from "@/app/header/start_game_offline_dialog";
 import { UserMenu } from "@/app/header/user_menu/user_menu";
 import { DiscordIcon } from "@/components/discord_icon";
+import { AdminMessages } from "@/components/social/admin.messages";
+import { AdminDialog } from "@/components/social/admin_dialog";
 import { ThemeColorButton } from "@/components/theme_color_picker/theme_color_button";
 import { useDolphinActions } from "@/lib/dolphin/use_dolphin_actions";
 import { DolphinStatus, useDolphinStore } from "@/lib/dolphin/use_dolphin_store";
@@ -37,7 +40,7 @@ import { useEmissary } from "@/lib/emissary/use_emissary";
 import { useEmissaryHintGlows } from "@/lib/emissary/use_emissary_hint";
 import { useEmissaryUpdate } from "@/lib/emissary/use_emissary_update";
 import { useGames } from "@/lib/games/use_games";
-import { useAccount } from "@/lib/hooks/use_account";
+import { useAccount, useIsAdmin } from "@/lib/hooks/use_account";
 import { useAppUpdate } from "@/lib/hooks/use_app_update";
 import { useLocalStorage } from "@/lib/hooks/use_local_storage";
 import { useLoginModal } from "@/lib/hooks/use_login_modal";
@@ -46,7 +49,9 @@ import { useNotificationSounds, usePlayProjectPlusWith } from "@/lib/hooks/use_s
 import { useSettingsModal } from "@/lib/hooks/use_settings_modal";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useTournamentsUrl } from "@/lib/hooks/use_tournaments_url";
+import { useTournamentsShown } from "@/lib/tournaments/use_tournaments";
 import { AddonsSettingsMessages } from "@/pages/settings/addons_settings/addons_settings.messages";
+import { CalledSets } from "@/pages/tournaments/called_box";
 import { useServices } from "@/services";
 
 import logo from "./images/logo.png";
@@ -54,7 +59,9 @@ import { QueueBox } from "./queue_box";
 import { type EdgeSizes, clampWidth, ResizeEdge } from "./resize_edge";
 import { ShellMessages as Messages } from "./shell.messages";
 import styles from "./sidebar.module.css";
+import { TestAccounts } from "./test_accounts";
 import { LauncherUpdateRing, SetupRing } from "./update_ring";
+import { useFoldMotion } from "./use_fold_motion";
 import { WindowDragStrip } from "./window_drag_strip";
 
 const isMac = window.launcher.bootstrap.isMac;
@@ -77,6 +84,10 @@ export type NavItem = {
   Icon: React.ComponentType<{ className?: string }>;
   /** After the label: a count (Other Games' public rooms, Spectate's live games; null hides it) or the beta mark. */
   Badge?: React.ComponentType;
+  /** The icon in the trophy's gold (Tournaments, as the header's trophy was). */
+  gold?: boolean;
+  /** Shown only while the server shows this player tournaments (`useTournamentsShown`). */
+  tournaments?: boolean;
 };
 
 /**
@@ -106,7 +117,9 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
   const toolTip = folded ? "right" : undefined;
   const foldLabel = folded ? Messages.openSidebar() : Messages.foldSidebar();
   const fit = useFoldedFit(folded);
+  useFoldMotion(fit.asideRef, folded, { open: width, folded: SIDEBAR_SIZES.folded });
   const { navRef, indicatorRef } = useNavIndicator(folded);
+  const pages = useShownPages(items);
 
   return (
     <>
@@ -131,10 +144,11 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
             <SetupStatus folded={folded} />
             <nav ref={navRef} className={styles.nav} data-indicator="">
               <span ref={indicatorRef} className={styles.indicator} aria-hidden="true" />
-              {items.map((item) => (
+              {pages.map((item) => (
                 <NavLink key={item.subpath} item={item} folded={folded} />
               ))}
               <TournamentsLink folded={folded} />
+              <AdminButton folded={folded} />
             </nav>
           </div>
         </div>
@@ -142,6 +156,8 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
         <div ref={fit.bottomRef} className={styles.group}>
           {/* The fold arrows: at the bottom, over the search and the player's card (Sarah's board). */}
           <div className={styles.foldRow}>
+            {/* Test mode with a seeder's accounts (staging): one click to be another player. */}
+            {!folded && <TestAccounts />}
             {/* A new tooltip on each fold: the button moves out from under the cursor, so the old one never heard the
               mouse leave and stayed on the screen with the new label (Sarah's board). */}
             <Tooltip
@@ -166,6 +182,8 @@ export const Sidebar = ({ items }: { items: readonly NavItem[] }) => {
               </IconButton>
             </Tooltip>
           </div>
+          {/* The player's called tournament sets, on every page (docs/design/tournaments-ui.md §2). */}
+          <CalledSets folded={folded} />
           <QueueBox folded={folded} />
           {currentUser ? (
             <UserMenu user={currentUser} handleError={showError} variant={folded ? "folded" : "sidebar"} />
@@ -377,7 +395,7 @@ export const NavLink = ({ item, folded, inBar = false }: { item: NavItem; folded
       <Link
         to={item.subpath}
         onClick={onClick}
-        className={clsx(styles.navItem, match != null && styles.on)}
+        className={clsx(styles.navItem, match != null && styles.on, item.gold && styles.trophy)}
         aria-current={match != null ? "page" : undefined}
         aria-label={iconOnly ? item.title() : undefined}
         data-testid={`nav-${item.subpath}`}
@@ -390,11 +408,21 @@ export const NavLink = ({ item, folded, inBar = false }: { item: NavItem; folded
   );
 };
 
-/** The tournaments trophy, while the server names a page for it (it opens in the browser). */
+/** The pages this player is shown: Tournaments only while the server shows them tournaments. */
+export function useShownPages(items: readonly NavItem[]): readonly NavItem[] {
+  const tournamentsShown = useTournamentsShown();
+  return useMemo(() => items.filter((item) => tournamentsShown || !item.tournaments), [items, tournamentsShown]);
+}
+
+/**
+ * The server's trophy link (docs/trophy-button.md; it opens in the browser), while the server names a page for it and
+ * the launcher's own Tournaments page is not shown.
+ */
 export const TournamentsLink = ({ folded, inBar = false }: { folded: boolean; inBar?: boolean }) => {
   const url = useTournamentsUrl();
+  const tournamentsShown = useTournamentsShown();
   const name = HeaderMessages.tournaments();
-  if (!url) {
+  if (!url || tournamentsShown) {
     return null;
   }
   return (
@@ -410,6 +438,33 @@ export const TournamentsLink = ({ folded, inBar = false }: { folded: boolean; in
         {!folded && <span className={styles.navLabel}>{name}</span>}
       </a>
     </Tooltip>
+  );
+};
+
+/** The admin tools' box (an admin account only). */
+export const AdminButton = ({ folded, inBar = false }: { folded: boolean; inBar?: boolean }) => {
+  const isAdmin = useIsAdmin();
+  const [open, setOpen] = useState(false);
+  const name = AdminMessages.admin();
+  if (!isAdmin) {
+    return null;
+  }
+  return (
+    <>
+      <Tooltip title={folded ? name : ""} placement={inBar ? "top" : "right"} disableInteractive={true}>
+        <button
+          type="button"
+          className={clsx(styles.navButton, styles.navItem)}
+          aria-label={folded ? name : undefined}
+          data-testid="admin-button"
+          onClick={() => setOpen(true)}
+        >
+          <AdminPanelSettingsRoundedIcon className={styles.navIcon} />
+          {!folded && <span className={styles.navLabel}>{name}</span>}
+        </button>
+      </Tooltip>
+      <AdminDialog open={open} onClose={() => setOpen(false)} />
+    </>
   );
 };
 

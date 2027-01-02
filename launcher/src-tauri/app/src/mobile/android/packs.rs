@@ -15,11 +15,15 @@ pub const ABI: &str = if cfg!(target_arch = "aarch64") { "arm64-v8a" } else { "x
 const RELEASES: &str = "https://api.github.com/repos/KittenBrix/brawlonline.net/releases?per_page=100";
 const DOWNLOADS: &str = "https://github.com/KittenBrix/brawlonline.net/releases/download/";
 
+/// Leads to the newest release that is no prerelease, without the API's limit.
+const LATEST: &str = "https://github.com/KittenBrix/brawlonline.net/releases/latest";
+
 /// `engines`: the store's folder.
 pub fn register(engines: &Path) {
     let packs = ReleasePacks::new(ReleasePacksOptions {
         releases: RELEASES.into(),
         downloads: DOWNLOADS.into(),
+        latest: LATEST.into(),
         folder: engines.join(".download"),
         abi: ABI.into(),
         trust: Trust::default(),

@@ -4,6 +4,7 @@ import { gameOpenNow } from "@/lib/dolphin/use_dolphin_store";
 import { useSettingsStore } from "@/lib/hooks/use_settings";
 import { assetUrl, useGameAssets } from "@/styles/game_theme";
 
+import { useSocial } from "./use_social";
 import { volumeOf } from "./volume";
 
 /** The sounds extracted from the player's own disc (src/brawl_assets/catalog.ts, SOUND_ROLES). */
@@ -13,13 +14,13 @@ const players = new Map<string, HTMLAudioElement>();
 
 /**
  * Plays a notification sound at the volume from the settings, unless a game is open, the bell in the header turned
- * them off or the sound isn't extracted (no disc yet, or a cache from before sounds). `preview`
- * (the settings slider) plays even with the bell off, at `volume`.
+ * them off, the player is on a real Wii (its game tells them, on the TV), or the sound isn't extracted
+ * (no disc yet, or a cache from before sounds). `preview` (the settings slider) plays even so, at `volume`.
  */
 export function playSound(role: SoundRole, opts: { preview?: boolean; volume?: number } = {}) {
   const settings = useSettingsStore.getState().settings;
   // None while a game is open either: they'd play over the game's own sound.
-  if (!opts.preview && (!settings.notificationSounds || gameOpenNow())) {
+  if (!opts.preview && (!settings.notificationSounds || gameOpenNow() || useSocial.getState().state.wii)) {
     return;
   }
   const entry = useGameAssets.getState().state?.manifest?.sounds?.[role];
@@ -49,6 +50,29 @@ export function playSound(role: SoundRole, opts: { preview?: boolean; volume?: n
       }
     })
     .catch(log.warn);
+}
+
+/**
+ * `playSound`, waiting up to `waitMs` for the sounds to be there: a launcher that has just opened has things to tell
+ * before it has read what it extracted from the disc.
+ */
+export function playSoundWhenReady(role: SoundRole, waitMs: number) {
+  const ready = () => useGameAssets.getState().state?.manifest != null;
+  if (ready()) {
+    playSound(role);
+    return;
+  }
+  const stop = useGameAssets.subscribe(() => {
+    if (ready()) {
+      done();
+      playSound(role);
+    }
+  });
+  const timer = setTimeout(() => done(), waitMs);
+  const done = () => {
+    clearTimeout(timer);
+    stop();
+  };
 }
 
 function playInPage(role: SoundRole, url: string, volume: number) {

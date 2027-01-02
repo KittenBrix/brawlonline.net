@@ -39,6 +39,7 @@
 #include <picojson.h>
 
 #include "Common/CommonTypes.h"
+#include "Common/NetworkAdapter.h"
 #include "BrawlOnline/Online/MatchRules.h"
 #include "BrawlOnline/Online/SetFormat.h"
 
@@ -129,6 +130,9 @@ struct Match
   // This player's IPv6 address the remotes6 are reached from (empty: no IPv6 in this match), on
   // local_port.
   std::string local_ip6;
+  // The adapter all of this match goes out of (Online/ChosenAdapter.h); nullopt: as the system
+  // routes it.
+  std::optional<Common::NetworkAdapter::Adapter> adapter;
   u64 connect_ms = 0;  // time the P2P connect took
   // The players' ports (1-4) the P2P connect timed out on (set with the failure; a room tells the
   // room's server, which names the pair to every member).
@@ -140,6 +144,9 @@ struct Match
   bool room_teams = false;
   bool room_team_colors = false;
   u8 room_pickers = 0;
+  // The room is a tournament set's (room-state `kind: "tournament"`): its games are offered to
+  // spectators whatever [Online] StreamGames says (docs/design/tournaments.md, decision 3).
+  bool room_tournament = false;
   // A room's game: the room's code (its random stages go on from its last game's).
   std::string room_code;
   // A 2v2 match (mode 5, get-ticket-resp `splits`): the team splits the session may play, a team

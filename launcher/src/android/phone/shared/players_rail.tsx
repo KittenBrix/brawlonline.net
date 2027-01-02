@@ -3,8 +3,8 @@
 // the Mods button. The phone bundles use this module wherever the app imports @/app/shell/players_rail; this file's own
 // import of it is upstream's.
 //
-// copy-of: renderer/app/shell/players_rail.tsx PlayersRail 4aa50ee7
-// copy-of: renderer/app/shell/players_rail.tsx FoldedRail 2140ce9a
+// copy-of: renderer/app/shell/players_rail.tsx PlayersRail 70bc86ac
+// copy-of: renderer/app/shell/players_rail.tsx FoldedRail 3bda1a29
 // copy-of: renderer/app/shell/players_rail.tsx FriendPicture 206654b6
 import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
 import FolderRoundedIcon from "@mui/icons-material/FolderRounded";
@@ -18,6 +18,7 @@ import type { SocialPlayer } from "@social/types";
 import { clsx } from "clsx";
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useMatch } from "react-router-dom";
 
 import { PlayersRail as UpstreamPlayersRail } from "@/app/shell/players_rail";
 import styles from "@/app/shell/players_rail.module.css";
@@ -43,6 +44,7 @@ import { useFriendUids } from "@/lib/social/use_friends";
 import { useSocial } from "@/lib/social/use_social";
 import { useTwitchStreams } from "@/lib/twitch/use_twitch";
 import { type PanelTab, OnlinePlayers, TAB_KEY } from "@/pages/home/overview/online_players/online_players";
+import { TournamentRail } from "@/pages/tournaments/tournament_rail";
 
 import { PhoneModsPopup } from "./mods_popup";
 import { PhoneMessages } from "./phone.messages";
@@ -65,6 +67,8 @@ const PhonePlayersRail = React.memo(function PhonePlayersRail() {
   const dockSlot = useDockSlot();
   // The global chat under the list (docs/design/global-chat.md), once the social stream is set up.
   const chatOn = useSocial((s) => s.state.status !== "off");
+  // on a tournaments page the rail is that tournaments feed and people, same as desktop
+  const tournament = useMatch("/main/tournaments/:code/*")?.params.code;
   const open = () => (phone ? setPhoneOpen(true) : setChoice("open"));
   // The panel reads its tab from this computer's storage when it mounts, which opening the rail does.
   const openOn = (tab: PanelTab) => {
@@ -75,16 +79,17 @@ const PhonePlayersRail = React.memo(function PhonePlayersRail() {
     }
     open();
   };
-  const openChat = chatOn
-    ? () => {
-        try {
-          localStorage.setItem(GLOBAL_CHAT_FOLDED_KEY, JSON.stringify(false));
-        } catch {
-          // Opens folded as it was.
+  const openChat =
+    chatOn && !tournament
+      ? () => {
+          try {
+            localStorage.setItem(GLOBAL_CHAT_FOLDED_KEY, JSON.stringify(false));
+          } catch {
+            // Opens folded as it was.
+          }
+          open();
         }
-        open();
-      }
-    : undefined;
+      : undefined;
   if (phone) {
     return (
       <>
@@ -94,7 +99,8 @@ const PhonePlayersRail = React.memo(function PhonePlayersRail() {
           <>
             <div className="phone-rail-scrim" onClick={() => setPhoneOpen(false)} />
             <aside className={clsx(styles.rail, "phone-rail-panel")} data-testid="players-rail">
-              <OnlinePlayers
+              <RailList
+                tournament={tournament}
                 className={styles.block}
                 trailing={
                   <IconButton
@@ -108,7 +114,7 @@ const PhonePlayersRail = React.memo(function PhonePlayersRail() {
                   </IconButton>
                 }
               />
-              {chatOn && <GlobalChat />}
+              {chatOn && !tournament && <GlobalChat />}
             </aside>
           </>
         )}
@@ -127,7 +133,8 @@ const PhonePlayersRail = React.memo(function PhonePlayersRail() {
   return (
     <>
       <aside className={styles.rail} style={{ width: OPEN_WIDTH }} data-testid="players-rail">
-        <OnlinePlayers
+        <RailList
+          tournament={tournament}
           className={styles.block}
           trailing={
             <Tooltip title={Messages.hidePlayers()} placement="top" disableInteractive={true}>
@@ -143,12 +150,21 @@ const PhonePlayersRail = React.memo(function PhonePlayersRail() {
             </Tooltip>
           }
         />
-        {chatOn && <GlobalChat />}
+        {chatOn && !tournament && <GlobalChat />}
       </aside>
       <PhoneModsPopup />
     </>
   );
 });
+
+const RailList = ({
+  tournament,
+  ...props
+}: {
+  tournament?: string;
+  className?: string;
+  trailing: React.ReactElement;
+}) => (tournament ? <TournamentRail code={tournament.toUpperCase()} {...props} /> : <OnlinePlayers {...props} />);
 
 const FoldedRail = ({
   onOpenFriends,

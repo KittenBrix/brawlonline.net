@@ -9,6 +9,7 @@
 #include <cmath>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include <fmt/format.h>
 #include <imgui.h>
@@ -488,6 +489,120 @@ float RenderSplit(float right, float top, float h, float scale, const std::funct
   return left;
 }
 
+// Play from here: Training Mode, at the frame shown. Under the mouse the button opens into one part
+// for each player, "Falco | Kirby" (the same character twice: "Fox P1 | Fox P2"): a click plays as
+// them. Its right edge at `right`; it opens to the left, over the title, never past `min_left` (then
+// "P1 | P2"). Returns its left edge.
+float PlayFromHere(float right, float min_left, float top, float h, float scale,
+                   const Gprb::Session::PlaybackInfo& info, const std::function<void(int)>& play)
+{
+  constexpr const char* LABEL = "Play from here";
+  constexpr float OPEN_SECONDS = 0.12f;
+  static float s_open = 0;
+  const float pad = 12.0f * scale;
+  // (The triangle is narrower than the other buttons' icons: its own place for it, as far from the
+  // button's left edge as from what follows it.)
+  const float tri_w = 9.0f * scale;
+  const float icon_w = pad + tri_w + pad;
+  const float label_x = pad + tri_w + 9.0f * scale;
+  const float closed_w = label_x + ImGui::CalcTextSize(LABEL).x + pad;
+
+  struct Part
+  {
+    int port;
+    std::string label;
+    float w;
+  };
+  std::vector<Part> parts;
+  const auto lay_out = [&](bool characters) {
+    parts.clear();
+    float w = icon_w;
+    for (size_t i = 0; i < info.names.size(); ++i)
+    {
+      if (info.names[i].empty())
+        continue;
+      bool twice = false;
+      for (size_t k = 0; k < info.names.size(); ++k)
+        twice |= k != i && !info.names[k].empty() && info.chars[k] == info.chars[i];
+      std::string label = characters ? Online::GameSetup::CharacterName(info.chars[i]) : std::string();
+      if (!characters || twice)
+        label += fmt::format("{}P{}", characters ? " " : "", i + 1);
+      const float pw = ImGui::CalcTextSize(label.c_str()).x + pad * 2.0f;
+      parts.push_back({static_cast<int>(i) + 1, std::move(label), pw});
+      w += pw;
+    }
+    return w;
+  };
+  float open_w = lay_out(true);
+  if (right - open_w < min_left)
+    open_w = lay_out(false);
+  if (parts.empty())
+    return right;
+
+  const float t = s_open * s_open * (3.0f - 2.0f * s_open);
+  const float w = closed_w + (std::max(open_w, closed_w) - closed_w) * t;
+  const ImVec2 a(right - w, top);
+  const ImVec2 z(right, top + h);
+  // (Each part its own button once the parts are there to be read: a click before that would pick
+  // a player nobody saw.)
+  const bool ready = s_open >= 1.0f;
+  int over_part = -1, clicked = 0;
+  bool over = false;
+  if (ready)
+  {
+    float x = right - open_w + icon_w;
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+      ImGui::SetCursorScreenPos(ImVec2(x, top));
+      ImGui::PushID(parts[i].port);
+      if (ImGui::InvisibleButton("##replayplayfrom", ImVec2(parts[i].w, h)))
+        clicked = parts[i].port;
+      if (ImGui::IsItemHovered())
+        over_part = static_cast<int>(i);
+      ImGui::PopID();
+      x += parts[i].w;
+    }
+    over = over_part >= 0;
+  }
+  if (!over)
+  {
+    ImGui::SetCursorScreenPos(a);
+    ImGui::InvisibleButton("##replayplayfromhere", ImVec2(w, h));
+    over = ImGui::IsItemHovered();
+  }
+  s_open = std::clamp(s_open + (over ? 1.0f : -1.0f) * ImGui::GetIO().DeltaTime / OPEN_SECONDS, 0.0f, 1.0f);
+
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(a, z, GHOST_BG, 7.0f * scale);
+  dl->PushClipRect(a, z, true);
+  // (IconPlay's triangle starts 0.4 of its width left of the point it is given.)
+  IconPlay(dl, ImVec2(a.x + pad + tri_w * 0.4f, top + h * 0.5f), 17.0f * scale, TEXT);
+  const float text_y = top + (h - ImGui::GetTextLineHeight()) * 0.5f;
+  if (t < 1.0f)
+    dl->AddText(ImVec2(a.x + label_x, text_y), WithAlpha(TEXT, static_cast<int>(255 * (1.0f - t))), LABEL);
+  if (t > 0.0f)
+  {
+    float x = right - open_w + icon_w;
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+      const bool last = i + 1 == parts.size();
+      if (static_cast<int>(i) == over_part)
+      {
+        dl->AddRectFilled(ImVec2(x, top), ImVec2(x + parts[i].w, top + h), s_clip_col, 7.0f * scale,
+                          last ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersNone);
+      }
+      dl->AddRectFilled(ImVec2(x - 1.0f, top), ImVec2(x, top + h),
+                        WithAlpha(IM_COL32(0, 0, 0, 255), static_cast<int>(110 * t)));
+      dl->AddText(ImVec2(x + pad, text_y), WithAlpha(TEXT, static_cast<int>(255 * t)), parts[i].label.c_str());
+      x += parts[i].w;
+    }
+  }
+  dl->PopClipRect();
+  if (clicked != 0)
+    play(clicked);
+  return a.x;
+}
+
 // "Clip 2:13 - 2:20 (7 s)": clip mode's own line, for the launcher's toast of a render.
 std::string ClipLabel(s64 start, s64 end, s64 first)
 {
@@ -805,6 +920,9 @@ void Display(float scale)
   s_was_focused = focused;
   const bool focus_click = io.MouseClicked[0] && (!focused || now - s_focused_at < FOCUS_CLICK);
   MultiviewButtons(scale, now);
+  // Between two spectated games, also while the next one's match loads (no replay plays then).
+  const bool splash = Gprb::Replay::Playback::BetweenGames();
+  OSD::DrawNextGameSplash(splash);
   if (!info.active)
   {
     s_dragging = false;
@@ -911,9 +1029,15 @@ void Display(float scale)
   // The renders asked for here, while the launcher has them (also with the bar hidden).
   Toasts(view, accent, scale);
 
+  // Held at a spectated game's end it stays away over the next game's splash (until the mouse
+  // moves), and until the splash is due or it is known that none comes, so it does not blink.
+  static Clock::time_point s_held_since{};
+  if (!info.live || !info.at_end)
+    s_held_since = now;
+  const bool awaiting = info.live && info.at_end && (splash || now - s_held_since < std::chrono::milliseconds(1200));
   // Spectating: also while catching up, buffering, or with something to say (the banner, Auto
   // play's countdown).
-  const bool wanted = info.paused || info.seeking || s_dragging || s_mark_held >= 0 || s_clip_mode ||
+  const bool wanted = (info.paused && !awaiting) || info.seeking || s_dragging || s_mark_held >= 0 || s_clip_mode ||
                       info.catching_up || info.buffering || !info.banner.empty() || next.shown ||
                       (TOUCH ? now < s_touch_until : now - s_mouse_moved < SHOW_AFTER_MOUSE);
   if (!wanted)
@@ -1357,8 +1481,7 @@ void Display(float scale)
       Control(Gprb::Session::PlaybackCommand::Jump, JUMP_SECONDS);
     }
     x += btn + 2.0f * scale;
-    // One frame back / forward, paused (the replay hotkeys' Frame Back / Frame Forward, which the
-    // recomp has no keys for). Nothing before the first frame; a finished replay has nothing after
+    // One frame back / forward, paused (the replay hotkeys' Frame Back / Frame Forward). Nothing before the first frame; a finished replay has nothing after
     // its last (a live game's next frame comes).
     if (IconButton("##replayframeback", ImVec2(x, by), btn, shown > info.first, "Frame Back",
                    [](ImDrawList* d, ImVec2 c, float s, ImU32 col) { IconFrameStep(d, c, s, col, false); }, scale))
@@ -1570,6 +1693,16 @@ void Display(float scale)
           ImGui::SetTooltip("Clip the last %d seconds, then move the start and end position",
                             static_cast<int>(CLIP_BEFORE_FRAMES / 60));
         }
+      }
+      // Training Mode from the frame shown, as either player (the launcher says which replays it can
+      // play). Paused here meanwhile, so another moment can be picked after it.
+      if (!live && !view.training_path.empty() && view.training_path == nav.armed_path)
+      {
+        rx -= 8.0f * scale;
+        rx = PlayFromHere(rx, x + 240.0f * scale, bty, bh, scale, info, [frame = shown - info.first](int port) {
+          Control(Gprb::Session::PlaybackCommand::Pause);
+          Send([frame, port] { Gprb::Replay::Playback::RequestTraining(frame, port); });
+        });
       }
     }
     const float right_edge = rx - 12.0f * scale;

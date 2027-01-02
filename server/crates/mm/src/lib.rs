@@ -15,6 +15,7 @@
 //! anyway to record matches (`mm_matches`) and, later, ratings. Both services
 //! share the `common` crate for the key derivation.
 
+pub mod account_calls;
 pub mod chat;
 pub mod config;
 pub mod engine;
@@ -30,6 +31,7 @@ pub mod rooms;
 pub mod ruleset;
 pub mod server;
 pub mod versions;
+pub mod wii_signin;
 
 pub use config::Config;
 pub use server::{start, start_with_ipv6, MmHandle};

@@ -1,5 +1,5 @@
 import type { MusicChange, MusicPlaylistChange } from "@music/types";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useSkinsView } from "../skins/skins_store";
@@ -539,9 +539,145 @@ describe("the Music tab", () => {
     await waitFor(() => expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ loop: null })));
   });
 
+  describe("its loop's markers", () => {
+    const open = async () => {
+      const state = { ...fixtureState(), songs: [structuredClone(HIP_SHOP)] };
+      const answers: (() => void)[] = [];
+      const editSong = vi.fn(async (_id: string, e: { loop?: [number, number] | null }) => {
+        await new Promise<void>((resolve) => answers.push(resolve));
+        state.songs[0].loop = e.loop!;
+      });
+      Object.assign((window as any).launcher.music, { editSong, state: async () => structuredClone(state) });
+      render(<MusicPage />);
+      await songsCame([HIP_SHOP], false);
+      const page = within(await screen.findByTestId("music-song-page"));
+      const [start, end] = page.getAllByRole("slider", { name: "Loop" });
+      // One pixel a second.
+      start.parentElement!.getBoundingClientRect = () => ({ left: 0, width: HIP_SHOP.seconds } as DOMRect);
+      for (const m of [start, end]) {
+        m.setPointerCapture = () => undefined;
+      }
+      return { editSong, answers, start, end, at: (m: HTMLElement) => Number(m.getAttribute("aria-valuenow")) };
+    };
+    // (jsdom has no PointerEvent with a place.)
+    const pointer = (m: HTMLElement, type: string, clientX: number) =>
+      fireEvent(m, new MouseEvent(type, { bubbles: true, clientX, buttons: 1 }));
+
+    it("move by as much as the mouse does, wherever they were taken", async () => {
+      const { editSong, start, at } = await open();
+      const [was] = HIP_SHOP.loop!;
+      pointer(start, "pointerdown", was + 10);
+      pointer(start, "pointerup", was + 10);
+      expect(editSong).not.toHaveBeenCalled();
+      pointer(start, "pointerdown", was + 10);
+      pointer(start, "pointermove", was + 13);
+      expect(at(start)).toBeCloseTo(was + 3);
+      pointer(start, "pointerup", was + 13);
+      expect(at(start)).toBeCloseTo(was + 3);
+      expect(editSong).toHaveBeenCalledTimes(1);
+    });
+
+    it("are placed to the millisecond when the song is zoomed in on", async () => {
+      const { editSong, start, at } = await open();
+      const page = within(screen.getByTestId("music-song-page"));
+      const [first] = HIP_SHOP.loop!;
+      const width = () => parseFloat(start.parentElement!.style.width);
+      expect(page.getByRole("button", { name: "Zoom out" }).hasAttribute("disabled")).toBe(true);
+      // One second of it is the most.
+      const closer = page.getByRole("button", { name: "Zoom in" });
+      for (let i = 0; i < 8; i++) {
+        fireEvent.click(closer);
+      }
+      expect(width()).toBeCloseTo(100 * HIP_SHOP.seconds);
+      expect(closer.hasAttribute("disabled")).toBe(true);
+      fireEvent.keyDown(start, { key: "ArrowRight" });
+      expect(at(start)).toBeCloseTo(first + 0.001, 6);
+      expect(editSong.mock.lastCall![1].loop![0]).toBeCloseTo(first + 0.001, 6);
+      // The wheel alone scrolls the page.
+      fireEvent.wheel(start, { deltaY: 100 });
+      expect(width()).toBeCloseTo(100 * HIP_SHOP.seconds);
+      expect(fireEvent.wheel(start, { deltaY: 5000, ctrlKey: true })).toBe(false);
+      expect(width()).toBe(100);
+    });
+
+    it("go where their time is typed", async () => {
+      const { editSong, answers, start, end, at } = await open();
+      const page = within(screen.getByTestId("music-song-page"));
+      const [first, last] = page.getAllByRole("textbox", { name: "Loop" }) as HTMLInputElement[];
+      expect([first.value, last.value]).toEqual(["0:11.500", "2:01.800"]);
+      const type = (field: HTMLInputElement, text: string, key = "Enter") => {
+        act(() => field.focus());
+        fireEvent.change(field, { target: { value: text } });
+        fireEvent.keyDown(field, { key });
+      };
+      // Left as it was, given up or no time: nothing changes.
+      type(first, "0:11.5");
+      type(first, "0:20", "Escape");
+      type(first, "abc");
+      expect(first.value).toBe("0:11.500");
+      expect(editSong).not.toHaveBeenCalled();
+      type(first, "0:47.536");
+      expect(at(start)).toBeCloseTo(47.536, 6);
+      expect(editSong.mock.lastCall![1].loop![0]).toBeCloseTo(47.536, 6);
+      type(last, "100,25");
+      expect(last.value).toBe("1:40.250");
+      expect(at(end)).toBeCloseTo(100.25, 6);
+      // Not past the song's end, nor past the other marker.
+      type(last, "9:00");
+      expect(at(end)).toBe(HIP_SHOP.seconds);
+      type(first, "9:00");
+      expect(at(start)).toBeCloseTo(HIP_SHOP.seconds - 1, 6);
+      answers[0]();
+      await waitFor(() => expect(editSong).toHaveBeenCalledTimes(2));
+      expect(editSong.mock.lastCall![1].loop).toEqual([HIP_SHOP.seconds - 1, HIP_SHOP.seconds]);
+    });
+
+    it("stay where they are put when an older change is answered, and only the newest is saved after it", async () => {
+      const { editSong, answers, start, end, at } = await open();
+      const [first, last] = HIP_SHOP.loop!;
+      for (let i = 0; i < 10; i++) {
+        fireEvent.keyDown(start, { key: "ArrowRight" });
+      }
+      expect(at(start)).toBeCloseTo(first + 1);
+      expect(editSong).toHaveBeenCalledTimes(1);
+      // The first is answered while the other marker is held.
+      pointer(end, "pointerdown", last);
+      pointer(end, "pointermove", last - 20);
+      answers[0]();
+      await waitFor(() => expect(editSong).toHaveBeenCalledTimes(2));
+      expect(at(start)).toBeCloseTo(first + 1);
+      expect(at(end)).toBeCloseTo(last - 20);
+      answers[1]();
+      await waitFor(() => expect(useMusic.getState().state!.songs[0].loop![0]).toBeCloseTo(first + 1));
+      expect(at(end)).toBeCloseTo(last - 20);
+      pointer(end, "pointerup", last - 20);
+      await waitFor(() => expect(editSong).toHaveBeenCalledTimes(3));
+      answers[2]();
+      await waitFor(() => expect(useMusic.getState().state!.songs[0].loop![1]).toBeCloseTo(last - 20));
+      expect(at(start)).toBeCloseTo(first + 1);
+      expect(at(end)).toBeCloseTo(last - 20);
+    });
+  });
+
+  it("has its volume in percent on its own page", async () => {
+    const editSong = vi.fn(async () => undefined);
+    Object.assign((window as any).launcher.music, { editSong });
+    render(<MusicPage />);
+    await songsCame([HIP_SHOP], false);
+    const page = within(await screen.findByTestId("music-song-page"));
+    // (80 of the 127 in the game's lists.)
+    expect(page.getByText("63%")).toBeTruthy();
+    const slider = page.getByRole("slider", { name: "Volume" });
+    fireEvent.change(slider, { target: { value: 50 } });
+    expect(page.getByText("50%")).toBeTruthy();
+    expect(editSong).toHaveBeenLastCalledWith(HIP_SHOP.id, { volume: 64 });
+    fireEvent.change(slider, { target: { value: 100 } });
+    expect(editSong).toHaveBeenLastCalledWith(HIP_SHOP.id, { volume: 127 });
+  });
+
   it("says why a change was refused", async () => {
     (window as any).launcher.music.change = async () => {
-      throw new Error("At least one song has to play.");
+      throw new Error("Error invoking remote method 'music_change': Error: At least one song has to play.");
     };
     await openBattlefield();
     fireEvent.click(within(screen.getByTestId("music-row-d:26fa")).getByRole("checkbox"));

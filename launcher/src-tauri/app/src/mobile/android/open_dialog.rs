@@ -4,7 +4,7 @@
 
 use super::java::{text, with_file_picker};
 use super::message_box::tell;
-use super::picked::{documents, file_name, has_ending, list_of, Document};
+use super::picked::{documents, file_name, has_ending, wrong_ending, Document};
 use crate::dialog::{OpenDialogOptions, OpenDialogReturn};
 use jni::objects::JValue;
 use jni::{jni_sig, jni_str};
@@ -18,7 +18,8 @@ pub fn show(options: &OpenDialogOptions) -> OpenDialogReturn {
         // Before gigabytes are copied: the picker shows every file, whatever the filters are.
         let endings: Vec<String> = options.filters.iter().flat_map(|f| f.extensions.iter().cloned()).collect();
         if let Some(wrong) = chosen.iter().find(|document| !has_ending(&document.name, &endings)) {
-            tell(&format!("{} can't be used here", wrong.name), &format!("Choose a file that ends in {}.", list_of(&endings)));
+            let (message, detail) = wrong_ending(&wrong.name, &endings);
+            tell(&message, &detail);
             return OpenDialogReturn::chosen(Vec::new());
         }
     }

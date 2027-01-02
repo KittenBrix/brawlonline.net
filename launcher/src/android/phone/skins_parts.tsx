@@ -98,12 +98,8 @@ const mark = (label: string, text?: boolean, tone = "") =>
     </Tooltip>
   );
 
-/** (Stages and music are as on the desktop: only this player sees and hears them.) */
-export const clientSideText: typeof marks.clientSideText = (of = "skins") =>
-  IOS || of !== "skins" ? marks.clientSideText(of) : OFFLINE;
-
 export const ClientSideMark = (props: ComponentProps<typeof marks.ClientSideMark>) =>
-  IOS || (props.of ?? "skins") !== "skins" ? <marks.ClientSideMark {...props} /> : mark(OFFLINE, props.text);
+  IOS ? <marks.ClientSideMark {...props} /> : mark(OFFLINE, props.text);
 
 /** The app has no game that is only offline (the desktop's Training Mode): such a stage shows in none. */
 const NO_GAME = "Plays differently from the game's own stage, so the app leaves it out.";

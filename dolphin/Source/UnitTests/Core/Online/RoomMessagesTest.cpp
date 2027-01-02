@@ -921,6 +921,16 @@ TEST(RoomMessages, RulesetCodesAndRequests)
   r.flag = true;
   r.remembered = true;
   EXPECT_EQ(RequestJson(r), R"({"public":true,"remembered":true,"type":"room-create"})");
+  // The launcher's Create room menu (rooms.md 1.6): a room that is not public says which kind.
+  r.friends = true;
+  EXPECT_EQ(RequestJson(r), R"({"public":true,"remembered":true,"type":"room-create"})");
+  r.flag = r.remembered = false;
+  EXPECT_EQ(RequestJson(r), R"({"friends":true,"public":false,"type":"room-create"})");
+  r.invite = true;
+  EXPECT_EQ(RequestJson(r), R"({"invite":true,"public":false,"type":"room-create"})");
+  r.friends = r.invite = false;
+  EXPECT_EQ(RequestJson(r), R"({"public":false,"type":"room-create"})");
+  r.flag = true;
   r.ruleset = "bcdfgh";
   EXPECT_EQ(RequestJson(r), R"({"public":true,"ruleset":"BCDFGH","type":"room-create"})");
   r.ruleset = "KFQB";
@@ -988,6 +998,14 @@ TEST(RoomMessages, TwosParty)
   const Message room = Parse(STATE);
   ASSERT_EQ(room.kind, Message::Kind::RoomState);
   EXPECT_FALSE(room.view->twos);
+  EXPECT_FALSE(room.view->tournament);
+  // A tournament set's room is a room, and says so.
+  const Message set_room =
+      Parse(Replace(Replace(STATE, R"("status": "waiting",)", R"("status": "waiting", "kind": "tournament",)"),
+                    R"("public": true,)", R"("public": false,)"));
+  ASSERT_EQ(set_room.kind, Message::Kind::RoomState) << set_room.why;
+  EXPECT_TRUE(set_room.view->tournament);
+  EXPECT_FALSE(set_room.view->twos);
   const Message party =
       Parse(Replace(Replace(STATE, R"("status": "waiting",)", R"("status": "searching", "kind": "twos",)"),
                     R"("public": true,)", R"("public": false,)"));

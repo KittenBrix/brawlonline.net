@@ -252,7 +252,7 @@ async fn call(manager: &AccountsManager, client: &AccountsHttpClient, target: Op
         "twitchStreams" => m.twitch_streams(&s(0)).await,
         "launcherSettings" => m.launcher_settings().await,
         "leaderboard" => {
-            m.leaderboard(&LeaderboardQuery { limit: f(0, "limit"), after: f(0, "after"), q: f(0, "q"), game: f(0, "game") }).await
+            m.leaderboard(&LeaderboardQuery { limit: f(0, "limit"), after: f(0, "after"), from: f(0, "from"), q: f(0, "q"), game: f(0, "game") }).await
         }
         "matchHistory" => {
             let query = MatchHistoryQuery { mode: f(1, "mode"), limit: f(1, "limit"), before: f(1, "before"), opponent: f(1, "opponent"), ..Default::default() };
@@ -603,7 +603,7 @@ async fn every_endpoint_is_its_method() {
     report(differ, endpoints.len());
 }
 
-/// The endpoints are the 55 of ipc.ts, and `accounts_serviceUrls` answers the URLs as
+/// The endpoints are the 56 of ipc.ts, and `accounts_serviceUrls` answers the URLs as
 /// `resolveServiceUrls` writes them.
 #[tokio::test]
 async fn the_endpoints_are_those_of_ipc_ts() {
@@ -614,7 +614,7 @@ async fn the_endpoints_are_those_of_ipc_ts() {
         .map(str::to_owned)
         .collect();
     theirs.sort();
-    assert_eq!(theirs.len(), 55);
+    assert_eq!(theirs.len(), 56);
 
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ppo-accounts-wire").join(format!("{}-setup", std::process::id()));
     let mut registry = ppo_ipc::Registry::new();

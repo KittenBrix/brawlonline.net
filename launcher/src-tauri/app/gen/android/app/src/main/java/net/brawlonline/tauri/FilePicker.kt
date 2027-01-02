@@ -164,10 +164,24 @@ object FilePicker {
       ""
     } catch (e: Exception) { // The other app's errors, of any kind.
       Log.e(TAG, "FilePicker: not copied", e)
-      e.message ?: e.toString()
+      if (inTheCloud(Uri.parse(uri), folder)) {
+        "It isn't on your phone (it's in the cloud, like Google Drive). Download it, then choose the downloaded file."
+      } else {
+        e.message ?: e.toString()
+      }
     } finally {
       progress.end()
       making.deleteRecursively()
+    }
+  }
+
+  /** Another app's document that is no file on this phone: its app would have to send it, and did not. */
+  private fun inTheCloud(uri: Uri, folder: Boolean): Boolean {
+    if (folder || uri.authority.orEmpty().startsWith("com.android.")) return false
+    return try {
+      context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize < 0 } ?: true
+    } catch (e: Exception) { // As in bringIn.
+      true
     }
   }
 

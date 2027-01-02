@@ -12,10 +12,12 @@ import { usePhoneLayout } from "@/lib/hooks/use_phone_layout";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { useFriendRelation } from "@/lib/social/use_friends";
 import { findPlayer, frontTab, isOnline, useSocial } from "@/lib/social/use_social";
+import { TournamentChatTabs, TournamentChatWindows } from "@/pages/tournaments/tournament_chat";
 
 import { FriendsIcon } from "./friend_icons";
 import { FriendPill } from "./friend_pill";
 import { InviteButton, PlayerName } from "./invite_button";
+import { LinkedText } from "./linked_text";
 import { MessagesButton, MessagesWindow } from "./messages_list";
 import type { PlayerMenuTarget } from "./player_menu";
 import { PlayerMenu } from "./player_menu";
@@ -54,6 +56,8 @@ export const ChatDock = React.memo(function ChatDock() {
   const slotRefs = useRef(new Map<string, HTMLDivElement>());
   const [lefts, setLefts] = useState<Record<string, number>>({});
   const [menu, setMenu] = useState<PlayerMenuTarget | null>(null);
+  // The tournaments' tabs changed, and with them where the tabs after them are.
+  const [tournamentTabs, setTournamentTabs] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const front = frontTab(tabs);
   const closeList = useCallback(() => setListOpen(false), []);
@@ -73,7 +77,7 @@ export const ChatDock = React.memo(function ChatDock() {
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [tabs]);
+  }, [tabs, tournamentTabs]);
 
   return (
     <div className={clsx(styles.dock, phone && "phone-dock")} ref={dockRef} data-testid="chat-dock">
@@ -93,6 +97,7 @@ export const ChatDock = React.memo(function ChatDock() {
             left={lefts[tab.uid] ?? EDGE}
             z={tab.z}
             front={tab.uid === front}
+            fresh={tab.fresh === true}
             onMenu={setMenu}
           />
         );
@@ -105,6 +110,7 @@ export const ChatDock = React.memo(function ChatDock() {
           onMenu={(t) => setMenu({ ...t, report: dmReport(t.player.uid, state.conversations[t.player.uid]?.lines) })}
         />
       )}
+      <TournamentChatWindows />
       {/* On a phone the conversations are in the friends list (the rail's Friends button in the bar): no Messages. */}
       {phone ? (
         <div ref={setDockSlot} className="phone-dock-slot" data-testid="dock-slot" />
@@ -112,6 +118,8 @@ export const ChatDock = React.memo(function ChatDock() {
         <MessagesButton open={listOpen} onClick={() => setListOpen((o) => !o)} />
       )}
       <div className={clsx(styles.tabs, styles.afterMessages)}>
+        {/* A tournament's chat and staff thread, while its page shows (docs/design/tournaments-ui.md §2). */}
+        <TournamentChatTabs onMeasured={() => setTournamentTabs((n) => n + 1)} />
         {tabs.map((tab) => {
           const player = findPlayer(state, tab.uid) ?? tab.player;
           if (!player) {
@@ -252,82 +260,6 @@ export function deleteWordBefore(text: string, caret: number): { text: string; c
   return { text: text.slice(0, i) + text.slice(caret), caret: i };
 }
 
-/** A web address in a message: http(s)://, www. or discord.gg/, up to the next space. */
-const LINK_RE = /(?:https?:\/\/|www\.|discord\.gg\/)[^\s<>"]+/gi;
-
-export type ChatSegment = { text: string; url?: string };
-
-/**
- * A message cut into plain text and links. A link drops the punctuation a sentence puts after it
- * ("see discord.gg/abc." links discord.gg/abc), and a closing bracket it has no opening one for.
- * Only http and https addresses are links; a bare www. or discord.gg/ one opens as https.
- */
-export function chatSegments(text: string): ChatSegment[] {
-  const out: ChatSegment[] = [];
-  let at = 0;
-  for (const m of text.matchAll(LINK_RE)) {
-    const start = m.index ?? 0;
-    // Only at a word's start (not the "www." in "awww.").
-    if (start > 0 && /[\p{L}\p{N}_.]/u.test(text[start - 1])) {
-      continue;
-    }
-    let link = m[0];
-    for (;;) {
-      const trimmed = link.replace(/[.,!?;:'*~]+$/, "");
-      const unopened = /\)$/.test(trimmed) && !trimmed.includes("(") ? trimmed.slice(0, -1) : trimmed;
-      if (unopened === link) {
-        break;
-      }
-      link = unopened;
-    }
-    const href = /^https?:\/\//i.test(link) ? link : `https://${link}`;
-    let url: URL | null = null;
-    try {
-      url = new URL(href);
-    } catch {
-      url = null;
-    }
-    if (!url || (url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname.includes(".")) {
-      continue;
-    }
-    if (start > at) {
-      out.push({ text: text.slice(at, start) });
-    }
-    out.push({ text: link, url: url.href });
-    at = start + link.length;
-  }
-  if (at < text.length || out.length === 0) {
-    out.push({ text: text.slice(at) });
-  }
-  return out;
-}
-
-const ChatLineText = ({ text }: { text: string }) => (
-  <>
-    {chatSegments(text).map((s, i) =>
-      s.url ? (
-        <a
-          key={i}
-          className={styles.link}
-          href={s.url}
-          onClick={(e) => {
-            e.preventDefault();
-            // A drag that selected text across the link isn't a click on it.
-            if (!window.getSelection()?.isCollapsed) {
-              return;
-            }
-            window.launcher.shell.openExternal(s.url!).catch(() => undefined);
-          }}
-        >
-          {s.text}
-        </a>
-      ) : (
-        <React.Fragment key={i}>{s.text}</React.Fragment>
-      ),
-    )}
-  </>
-);
-
 /**
  * A chat window's lines: the conversation's history on disk (docs/social-protocol.md §8), read a page
  * at a time as the view nears the top, then this session's lines. A page read in keeps the view where
@@ -439,6 +371,7 @@ const ChatWindowImpl = ({
   left,
   z,
   front,
+  fresh,
   onMenu,
 }: {
   player: SocialPlayer;
@@ -448,6 +381,8 @@ const ChatWindowImpl = ({
   left: number;
   z: number;
   front: boolean;
+  /** Nothing was sent from the tab yet: the minus closes it. */
+  fresh: boolean;
   /** A right click on one of the player's lines: the menu, with Report message for it. */
   onMenu: (t: PlayerMenuTarget) => void;
 }) => {
@@ -510,6 +445,7 @@ const ChatWindowImpl = ({
       const result = await window.launcher.social.sendMessage(player.uid, text);
       if (result.ok) {
         setDraft("");
+        useSocial.getState().keepTab(player.uid);
       } else {
         showError(result.message);
       }
@@ -519,6 +455,8 @@ const ChatWindowImpl = ({
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
+
+  const minusLabel = fresh ? Messages.closeChat() : Messages.minimize();
 
   return (
     <div
@@ -557,12 +495,12 @@ const ChatWindowImpl = ({
           </span>
         )}
         <FriendPill player={player} />
-        <Tooltip title={Messages.minimize()} placement="top" disableInteractive={true}>
+        <Tooltip title={minusLabel} placement="top" disableInteractive={true}>
           <button
             type="button"
             className={styles.iconButton}
-            aria-label={Messages.minimize()}
-            onClick={() => useSocial.getState().toggleTab(player.uid)}
+            aria-label={minusLabel}
+            onClick={() => useSocial.getState().minimizeTab(player.uid)}
           >
             <RemoveRoundedIcon style={{ fontSize: 16 }} />
           </button>
@@ -590,7 +528,7 @@ const ChatWindowImpl = ({
               className={clsx(styles.line, line.own ? styles.mine : styles.theirs)}
               onContextMenu={line.own ? undefined : lineMenu(line)}
             >
-              <ChatLineText text={line.text} />
+              <LinkedText text={line.text} />
             </div>
           );
         })}
@@ -613,7 +551,7 @@ const ChatWindowImpl = ({
               void send();
             } else if (e.key === "Escape") {
               e.preventDefault();
-              useSocial.getState().toggleTab(player.uid);
+              useSocial.getState().minimizeTab(player.uid);
             } else if ((e.key === "w" || e.key === "W") && e.ctrlKey && !e.altKey && !e.shiftKey) {
               e.preventDefault();
               const el = e.currentTarget;

@@ -71,16 +71,23 @@ it("shows no live preview, which only a Dolphin can make", async () => {
   expect(page.queryByRole("button")).toBeNull();
 });
 
-it("the player's own picture can be put in and none is generated", async () => {
-  const { PictureMenu } = await import("./skins_parts");
+it("Auto generate can be tapped: the pictures are drawn without a game", async () => {
+  const { TAURI_SWAPS } = await import("../../../../.erb/configs/phone_layout");
+  const swapped = (file: string) => TAURI_SWAPS.some((s) => s.file.test(`/renderer/pages/skins/${file}`));
+  expect(["generate_art.tsx", "picture_menu.tsx", "use_auto_art.ts", "viewer.tsx"].map(swapped)).toEqual([
+    false,
+    false,
+    false,
+    true,
+  ]);
+  const { PictureMenu } = await import("@/pages/skins/picture_menu");
   const onMake = vi.fn();
   const edit = { making: [], cancellable: [], onCancel: vi.fn(), onUpload: vi.fn(), onReset: vi.fn(), onMake };
   const props = { kind: "portrait", picture: {}, edit } as unknown as ComponentProps<typeof PictureMenu>;
   const page = render(<PictureMenu {...props} />);
   fireEvent.click(page.getByRole("button"));
-  const [upload, generate] = page.getAllByRole("menuitem");
-  expect(upload.getAttribute("aria-disabled")).toBeNull();
-  expect(generate.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(page.getAllByRole("menuitem")[1]);
+  expect(onMake).toHaveBeenCalledWith(["portrait"]);
 });
 
 it("iOS, which has the same bundle, keeps upstream's", async () => {

@@ -1,0 +1,110 @@
+# Opens the Tauri Android app on an emulated phone and checks it (.github/tauri-android/emulator_test.mjs says what).
+# Only a test: it signs nothing, publishes nothing and uses no secrets. The app is a debug x86_64 build without Dolphin,
+# and the game plugin in it is an empty file, so it cant play a match.
+#
+# Runs when app code is pushed to a claude/ branch, or by hand (Actions > Tauri Android emulator, once its on main).
+# The screenshots and the phones log are the runs artifact.
+name: Tauri Android emulator
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'launcher/**'
+      - 'android.lock'
+      - '.github/tauri-android/**'
+      - '.github/workflows/tauri-android-emulator.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-android-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Without it the emulator is far too slow, and Android itself crashes on it.
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sleep 2
+          test -w /dev/kvm || { echo "::error::this runner has no KVM"; exit 1; }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri -> target
+          key: tauri-android-emulator
+      - name: Android SDK and NDK
+        working-directory: launcher/src-tauri/app/gen/android
+        run: |
+          sdk=$(sed -n 's/.*compileSdk = \([0-9]*\).*/\1/p' app/build.gradle.kts)
+          tools=$(sed -n 's/.*buildToolsVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "platforms;android-$sdk" "build-tools;$tools" "ndk;$ndk" >/dev/null
+          {
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk"
+            echo "ANDROID_NDK_LATEST_HOME=$ANDROID_HOME/ndk/$ndk"
+          } >> "$GITHUB_ENV"
+      # Blank ones: the real pictures need a secret, and an empty CI lets it go on without (tauri-android.yml's step).
+      - name: Rank badges
+        env:
+          CI: ''
+        run: bash tools/rank-badges/fetch_badges.sh
+      - name: Build the app
+        working-directory: launcher
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          mkdir -p release/plugins
+          : > release/plugins/PPOnline.rel
+          echo '{}' > release/plugins/PPOnline.json
+          bash src-tauri/app/gen/android/scripts/build-apk.sh debug x86_64
+      - name: Test it on the phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6G
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: node .github/tauri-android/emulator_test.mjs launcher/src-tauri/app/gen/android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/phone"
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/phone/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulated-phone
+          path: ${{ runner.temp }}/phone/
+          retention-days: 14
+          if-no-files-found: ignore

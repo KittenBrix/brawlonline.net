@@ -45,6 +45,27 @@ fn group(b: &[u8], at: usize) -> Option<Vec<(String, usize)>> {
         .collect()
 }
 
+/// Where the thing is that the game finds by `name` in the resource group at `at`. It goes by the group's search tree, and
+/// that leads to only one of two with the same name: not always the first.
+fn found(b: &[u8], at: usize, name: &str) -> Option<usize> {
+    let item = |n: u16| {
+        let e = at + 8 + usize::from(n) * 16;
+        Some((u16_at(b, e)?, u16_at(b, e + 4)?, u16_at(b, e + 6)?, e))
+    };
+    let mut from = item(0)?;
+    let mut to = item(from.1)?;
+    // (Each step goes by one bit of the name, a lower one every time.)
+    while from.0 > to.0 {
+        let is_set = name.as_bytes().get(usize::from(to.0 >> 3)).is_some_and(|c| c >> (to.0 & 7) & 1 == 1);
+        (from, to) = (to, item(if is_set { to.2 } else { to.1 })?);
+    }
+    let e = to.3;
+    if text(b, shifted(at, i32_at(b, e + 8)?)?)? != name {
+        return None;
+    }
+    shifted(at, i32_at(b, e + 12)?)
+}
+
 /// The scenes (lights, fog) in the BRRES `b`, in their order.
 pub fn scenes(b: &[u8]) -> Vec<String> {
     let of = || group(b, group(b, usize::from(u16_at(b, 0x0C)?) + 8)?.into_iter().find(|(name, _)| name == "AnmScn(NW4R)")?.1);
@@ -100,17 +121,21 @@ pub struct Models {
     pub built: usize,
     /// Something of it is drawn (stages have empty models where another version shows something).
     pub draws: bool,
-    /// The names of the textures and palettes it is drawn with, when that is known (some animations change them).
+    /// The names of the textures and palettes it is drawn with, those its animations change them for too, when that is known.
     pub textures: Option<BTreeSet<String>>,
 }
 
 fn bones(b: &[u8], model: usize) -> Option<BTreeMap<String, Bone>> {
     let mut by_place = BTreeMap::new();
-    let mut list = group(b, shifted(model, i32_at(b, model + 0x14)?)?)?;
-    // (Some have two of one name: the game finds the first.)
-    let mut names = BTreeSet::new();
+    let list_at = shifted(model, i32_at(b, model + 0x14)?)?;
+    let mut list = group(b, list_at)?;
+    // (Some have two of one name: the one the game finds keeps it.)
+    let mut names: BTreeMap<String, usize> = BTreeMap::new();
+    for (name, at) in &list {
+        names.entry(name.clone()).or_insert_with(|| found(b, list_at, name).unwrap_or(*at));
+    }
     for (name, at) in &mut list {
-        if !names.insert(name.clone()) {
+        if names[name] != *at {
             *name = format!("{name}\0{at}");
         }
         by_place.insert(*at, name.clone());
@@ -149,6 +174,24 @@ fn draws(b: &[u8], model: usize) -> Option<bool> {
     Some(count(b, model, 10)? > 0)
 }
 
+
+/// The textures and palettes that the PAT0 at `file` draws a model with.
+fn swapped_in(b: &[u8], file: usize) -> Option<Vec<String>> {
+    // (Version 4 has a place for user data before its name.)
+    let counts = file + if i32_at(b, file + 8)? >= 4 { 0x34 } else { 0x30 };
+    let mut out = Vec::new();
+    for (list, count) in [(0x14, counts), (0x18, counts + 2)] {
+        let count = usize::from(u16_at(b, count)?);
+        if count == 0 {
+            continue;
+        }
+        let list = shifted(file, i32_at(b, file + list)?)?;
+        for n in 0..count {
+            out.push(text(b, shifted(list, i32_at(b, list + n * 4)?)?)?);
+        }
+    }
+    Some(out)
+}
 
 /// What a list of a model's Definitions (the first of its groups) is called, by the first of its commands.
 fn list_name(b: &[u8], list: usize) -> Option<&'static str> {
@@ -388,7 +431,10 @@ impl Models {
                     }
                     FACES => {
                         out.faces += 1;
-                        out.textures = None;
+                        out.textures = out.textures.zip(swapped_in(b, file)).map(|(mut all, own)| {
+                            all.extend(own);
+                            all
+                        });
                     }
                     FLOWS => flows = true,
                     MOVES => {
@@ -455,6 +501,11 @@ impl Models {
     /// Whether its bones are the places a stage starts fighters, items and the camera from.
     pub fn are_positions(&self) -> bool {
         self.models.keys().any(|name| name.to_lowercase().contains("position"))
+    }
+
+    /// One of its models is the Pokémon Trainer's.
+    pub fn is_trainer(&self) -> bool {
+        self.models.keys().any(|name| name.starts_with("PokeTrainer"))
     }
 
     pub fn has(&self, model: &str) -> bool {

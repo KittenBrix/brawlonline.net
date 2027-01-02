@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -23,7 +24,8 @@ public:
 
   u64 GetID() const { return m_id; }
   GLenum GetGLShaderType() const { return m_type; }
-  GLuint GetGLShaderID() const { return m_gl_id; }
+  // Compiles it now if that was left for later (DeferShaderCompiles).
+  GLuint GetGLShaderID() const;
   GLuint GetGLComputeProgramID() const { return m_gl_compute_program_id; }
   const std::string& GetSource() const { return m_source; }
 
@@ -34,7 +36,8 @@ public:
 private:
   u64 m_id;
   GLenum m_type;
-  GLuint m_gl_id = 0;
+  mutable GLuint m_gl_id = 0;
+  mutable std::once_flag m_compile_once;
   GLuint m_gl_compute_program_id = 0;
   std::string m_source;
   std::string m_name;

@@ -39,6 +39,8 @@ use std::sync::{Arc, Mutex};
 
 const LOG: ppo_core::Scope = ppo_core::Scope::new("skins/cards");
 const NO_GAME_PICTURES: &str = "The app can't make pictures in the game.";
+/// The games store, for the HD textures (launcher/src/android/games.ts CATALOG_URL).
+const GAMES: &str = "https://brawlonline.net/downloads/games/catalog.json";
 
 /// Where the app keeps what the backend reads.
 #[derive(Debug, Clone, Deserialize)]
@@ -151,6 +153,7 @@ fn stages(paths: &Paths) -> Arc<Stages> {
     let builds = paths.clone();
     Stages::new(StagesSetup {
         user_data: paths.user_data.clone(),
+        assets: paths.assets.clone(),
         builds: Arc::new(move || vec![pplus(&builds)]),
         website: paths.website.clone(),
     })
@@ -184,7 +187,7 @@ impl Backend {
         let live = Previews::new(preview, &paths.user_data, &paths.card);
         let (music, stages) = (music(&paths), stages(&paths));
         ppo_music::setup::setup(&mut registry, events.clone(), &music);
-        let previews = ppo_skins::setup::setup(
+        let (previews, _) = ppo_skins::setup::setup(
             &mut registry,
             events.clone(),
             SkinsSetup {
@@ -192,6 +195,7 @@ impl Backend {
                 user_data: paths.user_data.to_string_lossy().into_owned(),
                 builds: Arc::new(Vec::new),
                 website: paths.website.clone(),
+                games: GAMES.into(),
                 songs: Some(Arc::new(PageSongs(music.clone()))),
                 stages: Some(Arc::new(PageStages(stages.clone()))),
             },
@@ -248,7 +252,7 @@ impl Backend {
     /// The music and stages on the card (app/src/skin_cards.rs). What can't be read leaves the game's own.
     fn player_files(&self, b: &BuildCard) -> PlayerFiles {
         let build = Build { id: b.id.clone(), name: b.name.clone(), card: b.card.clone(), folder: b.folder.clone() };
-        let (files, mut hosted) = self.music.card_files(&build).unwrap_or_else(|e| {
+        let (files, mut hosted) = self.music.card_files(&build, false).unwrap_or_else(|e| {
             LOG.error(format!("The music was left out: {e}"));
             Default::default()
         });
@@ -256,7 +260,11 @@ impl Backend {
             LOG.error(format!("The stages were left out: {e}"));
             Vec::new()
         }));
-        PlayerFiles { files, hosted }
+        let stage_select = self.stages.stage_select(b, For::Online).unwrap_or_else(|e| {
+            LOG.error(format!("The stage select's pictures were left out: {e}"));
+            Vec::new()
+        });
+        PlayerFiles { files, hosted, stage_select }
     }
 
     /// The file of the folders with a texture in them; None: there is none.

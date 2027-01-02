@@ -5,4 +5,6 @@ export const shell = {
   openPath: (path: string): Promise<string> => appShell.openPath(path),
   openExternal: (url: string): Promise<void> => appShell.openExternal(url),
   showItemInFolder: (path: string): void => appShell.showItemInFolder(path),
+  /** (Android lets no app bring itself to the front.) */
+  showLauncher: (): void => {},
 };

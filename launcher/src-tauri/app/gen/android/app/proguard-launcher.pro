@@ -7,6 +7,7 @@
 -keep class net.brawlonline.tauri.Links { public static *; }
 -keep class net.brawlonline.tauri.AppUpdate { public static *; }
 -keep class net.brawlonline.tauri.OldAppImport { public static *; }
+-keep class net.brawlonline.tauri.Phone { public static *; }
 -keep class net.brawlonline.tauri.EngineProcess { public static *; }
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
 -keep class net.brawlonline.tauri.EngineProbe { public static *; }

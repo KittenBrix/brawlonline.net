@@ -162,7 +162,9 @@ namespace LocalAspect {
     // The players' panels (an IfPlayer's MuObject at +0x30 has the panel's place): from the middle,
     // the game has them at -28.5, -9.5, 9.5 and 27.5 in 16:9 and at -21.5, -7.5, 6.5 and 20.5 in 4:3
     // with 4 players, at 18 and 16 to the sides with 3, and at 10 in both with 2.
-    static const u32 PLAYER_PANEL = 0x30;
+    // The one at +0x30 is flung away as the player is KO'd, and stays where it fell once they are out: how far a
+    // panel is moved goes by the one at +0x34, which stays in its place (a whole panel jumped to another's).
+    static const u32 PLAYER_PANEL = 0x30, PLAYER_STAYS = 0x34;
     static const float PANELS_4 = 21.5f / 28.5f, PANELS_3 = 16.0f / 18.0f;
     static int s_panels;   // the most seen in this match: a player who is out may have none
 
@@ -238,6 +240,39 @@ namespace LocalAspect {
     // picture's width of the screen's, 0.974 in P+): their product is the shape the cameras draw for.
     static const u32 CAMERA_MANAGER = 0x8059FFC0, MANAGER_ASPECT = 0x738;
 
+    // The cameras' aspect setter (fn_8001A108: 0 16:9, else 4:3), what Options > Screen runs as the
+    // player changes it, and that setting (gmGlobalRecord, GameGlobal+0x24, +0x838: bit 0x80 Wide).
+    typedef void (*SetCameraAspectFn)(void* mgr, int standard);
+    static const SetCameraAspectFn SET_CAMERA_ASPECT = (SetCameraAspectFn)0x8001A108;
+    static const u32 GAME_GLOBAL = 0x805A00E0, GG_RECORD = 0x24, RECORD_SCREEN = 0x838;
+    static const u8 SCREEN_WIDE = 0x80;
+
+    // On the main menu the cameras are the shape Options > Screen says. The game keeps the two
+    // together itself; Dolphin writes only the setting (GameBridge's WatchScreenSetting: the player's
+    // kept choice, as the menu comes up). Left at the boot's 16:9, the menus, the character select
+    // and offline matches of a player on Standard were the 16:9 ones pressed into a 4:3 picture
+    // after every start of the game (bug report #1108).
+    // Only as the main menu comes up and as the setting changes: on Options > Screen the cameras
+    // follow the cursor, so the player sees both shapes, and the setting is written as they leave
+    // (sora_menu_main+0x16DC8, +0x16EDC). Done every frame, the cameras went back to the setting at
+    // once and neither choice changed anything on the screen.
+    static void cameraAsSetting()
+    {
+        static int s_setting = -1;   // the setting the cameras were last made for; -1: not on the main menu
+        if (!Online::inScene("muMenuMain")) {
+            s_setting = -1;
+            return;
+        }
+        u8* manager = *(u8**)CAMERA_MANAGER;
+        const u8* gg = *(const u8**)GAME_GLOBAL;
+        const u8* record = gg ? *(const u8**)(gg + GG_RECORD) : NULL;
+        if (!manager || !record) return;
+        const bool wide = (record[RECORD_SCREEN] & SCREEN_WIDE) != 0;
+        if (s_setting == (int)wide) return;
+        s_setting = (int)wide;
+        if ((*(const float*)(manager + MANAGER_ASPECT) > 1.5f) != wide) SET_CAMERA_ASPECT(manager, !wide);
+    }
+
     // The screen's width over the width the cameras draw for: 1 = draw as the game does.
     static float screenOverGame()
     {
@@ -298,7 +333,20 @@ namespace LocalAspect {
         *(u32*)(gx + GX_DIRTY) |= GX_DIRTY_PROJECTION;
     }
 
-    // Gives the models that follow a fighter their draw callbacks (on) or takes them back.
+    // IfPlayer's callback of a model that follows a fighter, or 0: the model's own callback, or the
+    // one MuObject's calls first. A MuObject that gets a callback of its own (0x800B20B0, 0x800B21C4)
+    // keeps the model's as the one before it, as all of these have on vBrawl (bug report #1141).
+    static u32 followOf(u32 callback)
+    {
+        if (isPtr(callback) && *(u32*)callback == MU_OBJECT_CALLBACK_VTABLE) {
+            callback = *(u32*)(callback + CALLBACK_BEFORE);
+        }
+        return isPtr(callback) && *(u32*)callback == FOLLOW_CALLBACK_VTABLE ? callback : 0;
+    }
+
+    // Gives the models that follow a fighter their draw callbacks (on) or takes them back. Behind
+    // MuObject's callback they are reached through its draw entries, which call the one before it;
+    // its own timing (4) is then left on.
     static void markFollow(bool on)
     {
         const u32 mngr = *(u32*)IF_MNGR;
@@ -312,21 +360,22 @@ namespace LocalAspect {
                 u8* scn = *(u8**)(object + MU_OBJECT_MODEL);
                 if (!isPtr((u32)scn) || *(u32*)scn != SCN_MDL_VTABLE) continue;
                 const u32 callback = *(u32*)(scn + SCN_CALLBACK);
-                if (!isPtr(callback) || *(u32*)callback != FOLLOW_CALLBACK_VTABLE) continue;
+                const u32 follow = followOf(callback);
+                if (!follow) continue;
                 if (on) {
                     scn[SCN_CB_TIMING] |= CB_BEFORE | CB_AFTER;
                     *(u16*)(scn + SCN_CB_KINDS) |= CB_DRAW;
                 } else {
-                    scn[SCN_CB_TIMING] &= (u8)~(CB_BEFORE | CB_AFTER);
+                    scn[SCN_CB_TIMING] &= (u8)~(follow == callback ? CB_BEFORE | CB_AFTER : CB_BEFORE);
                     *(u16*)(scn + SCN_CB_KINDS) &= (u16)~CB_DRAW;
                 }
             }
         }
     }
 
-    static const u8* panelModel(u32 player)
+    static const u8* panelModel(u32 player, u32 piece = PLAYER_PANEL)
     {
-        const u32 object = isPtr(player) ? *(u32*)(player + PLAYER_PANEL) : 0;
+        const u32 object = isPtr(player) ? *(u32*)(player + piece) : 0;
         const u32 scn = isPtr(object) ? *(u32*)(object + MU_OBJECT_MODEL) : 0;
         return isPtr(scn) && *(u32*)scn == SCN_MDL_VTABLE ? (const u8*)scn : 0;
     }
@@ -366,6 +415,7 @@ namespace LocalAspect {
 
     void frame()
     {
+        cameraAsSetting();
         s_ratio = screenOverGame();
         const bool match = Online::inScene("scMelee");
         const bool standard = match && s_ratio < 1.0f && PPOM::g_block.local.standard != 0;
@@ -397,6 +447,10 @@ namespace LocalAspect {
     }
 
     float wider() { return s_ratio > 1.0f ? s_ratio : 1.0f; }
+
+    bool standard() { return s_scene != 0.0f; }
+
+    float across(float x) { return s_scene != 0.0f ? 320.0f + (x - 320.0f) * s_ratio : x; }
 
     float panelSpacing()
     {
@@ -431,6 +485,7 @@ namespace LocalAspect {
         if (!isPtr((u32)scn) || *(u32*)scn != SCN_MDL_VTABLE) return 0;
         const u32 callback = *(u32*)(scn + SCN_CALLBACK);
         if (!isPtr(callback) || *(u32*)callback != MU_OBJECT_CALLBACK_VTABLE) return 0;
+        if (*(u32*)(callback + CALLBACK_BEFORE) != 0) return 0;   // a model that follows a fighter (followOf)
         for (int i = 0; i < TIMER_MODELS; i++) {
             if ((u32)scn == s_timer[i]) return 1;
         }
@@ -460,7 +515,8 @@ namespace LocalAspect {
     }
 
     // A marked HUD model's draw, just before it (moves the projection for it) and just after it
-    // (moves it back). Then MuObject's own entry, which calls the callback before it (none here).
+    // (moves it back). Then MuObject's own entry, which calls the callback before it (IfPlayer's, on
+    // the models that follow a fighter: followCallback; else none).
     static void drawCallback(u32 timing, u8* scn)
     {
         if (timing == CB_BEFORE) {
@@ -469,7 +525,7 @@ namespace LocalAspect {
             const int side = s_edge != 0.0f || spacing != 1.0f ? edgeOf(scn, &player) : 0;
             if (side == 0) return;
             s_drawMoved = (float)side * s_edge;
-            const u8* panel = side < 0 && spacing != 1.0f ? panelModel(player) : 0;
+            const u8* panel = side < 0 && spacing != 1.0f ? panelModel(player, PLAYER_STAYS) : 0;
             if (panel) {
                 u8* gx;
                 asm volatile("lwz %0, -0x5b70(2)" : "=r"(gx));

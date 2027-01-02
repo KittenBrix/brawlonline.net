@@ -4,6 +4,11 @@
 
 // The player's own skins in online matches (docs/design/skins-library.md §8; PPOM SKINS in ppom.h).
 namespace Skins {
+#ifdef WII_PLAYER
+    // A console's map is a file on its card, which the launcher's Make SD card writes with the slots
+    // (docs/wii.md): read once, on the menu. Without it there are no extra slots.
+    void readCard();
+#endif
     // The costume the lock-in carries for this machine's CSS slot `slot` of `kind`: the stock
     // slot an extra slot stands in for, or that the others see for a costume a skin has the place of
     // (its skin noted for the next lock-in, takeOwn), else the slot itself (0 past the stock list, as before).

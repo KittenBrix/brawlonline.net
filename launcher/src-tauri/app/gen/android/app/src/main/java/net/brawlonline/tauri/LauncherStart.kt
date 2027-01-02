@@ -31,9 +31,10 @@ object LauncherStart {
     Links.prepare(context)
     AppUpdate.prepare(context)
     OldAppImport.prepare(context)
+    Phone.prepare(context)
     Native.start(
       context.applicationContext, KeyStorage::class.java, EngineHost::class.java, Alert::class.java, FilePicker::class.java, Links::class.java,
-      AppUpdate::class.java, OldAppImport::class.java
+      AppUpdate::class.java, OldAppImport::class.java, Phone::class.java
     )
   }
 

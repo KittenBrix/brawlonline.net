@@ -52,6 +52,28 @@ fn the_installed_version_and_older_ones_are_no_update() {
     assert_eq!(found(json!([])), None);
 }
 
+/// github.com's page of the releases, cut down to what is read of each.
+fn on_page(releases: &[(&str, &str)]) -> Option<String> {
+    let part = |(tag, label): &(&str, &str)| {
+        let label = if label.is_empty() { String::new() } else { format!("<span class=\"Label Label--{label}</span>") };
+        format!("<section id=\"release-{tag}\" aria-labelledby=\"hd-1\"><a href=\"/a/b/releases/tag/{tag}\">x</a>{label}<p>Prerelease: not yet.</p></section>")
+    };
+    newest_on_page(&format!("<html>{}", releases.iter().map(part).collect::<String>()), INSTALLED)
+}
+
+#[test]
+fn a_release_is_found_on_the_page_when_the_list_can_not_be_had() {
+    const PRE: &str = "warning Label--large\">Pre-release";
+    let latest = ("tauri-android-v0.2.78", "success Label--large\">Latest");
+    assert_eq!(on_page(&[("tauri-android-v0.2.79", PRE), latest, ("tauri-android-v0.2.77", "")]).as_deref(), Some("tauri-android-v0.2.78"));
+    assert_eq!(on_page(&[latest, ("tauri-android-v0.2.79-1", "")]).as_deref(), Some("tauri-android-v0.2.79-1"));
+    assert_eq!(on_page(&[("tauri-android-v0.2.79", PRE), ("android-v0.2.99", ""), ("tauri-android-v0.2.76", "")]), None);
+    assert_eq!(newest_on_page("<html>another layout: tauri-android-v0.2.99", INSTALLED), None);
+    assert_eq!(newest_on_page("<section id=\"release-tauri-android-v0.2.99\">no link</section>", INSTALLED), None);
+    // Its files are where the list has them.
+    assert_eq!(of_tag("tauri-android-v0.2.78", "arm64", "https://github.com/a/b/releases/download/", 5), Some(offered()));
+}
+
 #[test]
 fn a_prerelease_and_a_draft_are_not_offered() {
     for mark in ["prerelease", "draft"] {

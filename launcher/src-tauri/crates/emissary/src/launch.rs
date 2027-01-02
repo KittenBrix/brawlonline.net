@@ -45,6 +45,7 @@ use std::sync::{Arc, OnceLock};
 
 use ppo_brawl_assets::fat32::FatImage;
 use ppo_common::js::{is_white_space, trim};
+use ppo_common::node_error::NodeError;
 use ppo_common::node_path;
 use ppo_common::remove_tree::remove_tree_node as remove_tree;
 use ppo_dolphin_install::brawl_save::{brawl_save_dir, is_usable_brawl_save, list_brawl_save_files};
@@ -61,6 +62,15 @@ pub const PPLUS_FOLDER: &str = "Project+";
 /// P+'s codeset the Netplay Launcher loads (Play, and a mod of P+ online), and the one its Offline Launcher loads.
 pub const NETPLAY_CODESET: &str = "NETPLAY.GCT";
 pub const OFFLINE_CODESET: &str = "RSBE01.GCT";
+
+/// The codeset a boot file loads: `RSBE01.GCT` for P+'s Offline Launcher (a mod on its normal codes, `offlineBoot`),
+/// else `NETPLAY.GCT`.
+pub fn boot_codeset(boot_file: Option<&str>) -> &'static str {
+    match boot_file {
+        Some(boot) if node_path::basename(boot) == ppo_common::product::PPLUS_OFFLINE_LAUNCHER_DOL => OFFLINE_CODESET,
+        _ => NETPLAY_CODESET,
+    }
+}
 
 pub fn netplay_codeset(folder: &str, codeset: &str) -> String {
     format!("/{folder}/{codeset}")
@@ -157,14 +167,16 @@ pub struct EmissaryLaunchInput {
     pub folder: Option<String>,
     /// The file the netplay Dolphin would boot for the game (BRAWL_ONLINE_BOOT_FILE), if known.
     pub boot_file: Option<String>,
-    /// The codeset in `folder` that file loads, which the recomp installs: the Netplay Launcher's
-    /// (`NETPLAY.GCT`) when absent, `RSBE01.GCT` for P+'s Offline Launcher (Project Punch).
+    /// The codeset in `folder` that file loads, which the recomp installs. Absent: `boot_codeset`'s.
     pub codeset: Option<String>,
     /// The game writes to its card (Project Punch's own card, as Dolphin lets it); otherwise its writes stay in memory.
     pub card_writes: bool,
     /// Each picture shown at the game's XFB copy, not at Brawl's frame-end token (BRAWL_EARLY_PRESENT=0):
     /// for a game that draws after the token on a recomp without the overlay fallback (before v0.7.23).
     pub present_at_copy: bool,
+    /// The release opens the card and the Brawl save where they are (EmissaryFeatures.card_in_place) when the
+    /// drive has no links to them.
+    pub card_in_place: bool,
 }
 
 /// The User folder's Config/ files of the `-C` systems the core reads (its config layer: Dolphin.ini, GFX.ini, Logger.ini).
@@ -373,7 +385,8 @@ pub fn emissary_config(existing: &str, game_folder: &str) -> String {
     }
 }
 
-async fn link_or_replace(target: &str, link: &str) -> EmissaryResult<()> {
+/// Makes `link` a hard link to `target`; `Some` of the drive's answer when it makes none (exFAT has no links).
+async fn link_or_replace(target: &str, link: &str) -> EmissaryResult<Option<NodeError>> {
     // Held by a program that lets nobody delete it: the game itself, started outside the launcher (from its own
     // file or a taskbar pin), which the launcher can't see running (bug report #979).
     if let Err(err) = ppo_common::node_fs::unlink_path(link).await {
@@ -386,14 +399,17 @@ async fn link_or_replace(target: &str, link: &str) -> EmissaryResult<()> {
     use tokio::fs::hard_link;
     #[cfg(target_os = "android")]
     use tokio::fs::symlink as hard_link;
-    if let Err(err) = hard_link(target, link).await {
-        let node = ppo_common::node_error::NodeError::from_io_dest(&err, "link", target, link);
-        return Err(EmissaryError::plain(format!(
-            "Could not link the SD card into EmissaryRecomp's folder ({}). It must be on the same drive as the game files.",
-            node.message
-        )));
-    }
-    Ok(())
+    Ok(hard_link(target, link).await.err().map(|err| NodeError::from_io_dest(&err, "link", target, link)))
+}
+
+fn card_not_linked(err: &NodeError) -> EmissaryError {
+    // Windows' "Incorrect function" (Node's EISDIR) is exFAT's answer to a link.
+    let why = match err.code.as_str() {
+        "EXDEV" => " It must be on the same drive as the game files.",
+        "EISDIR" | "ENOTSUP" => " The game files must be on an NTFS drive, not exFAT.",
+        _ => "",
+    };
+    EmissaryError::plain(format!("Could not link the SD card into EmissaryRecomp's folder ({}).{why}", err.message))
 }
 
 /// Takes away the link `link_brawl_save` made in `nand` (never the folder it points to). Node's
@@ -407,15 +423,17 @@ pub async fn unlink_brawl_save(nand: &str) -> EmissaryResult<()> {
     Ok(())
 }
 
-/// Makes `nand`'s Brawl save folder a link to the one in `netplay_nand` when that one is a save P+
-/// boots with (the launcher seeds it before Play); returns whether it did. Otherwise `nand` keeps
-/// what it has (the template's copy).
-pub async fn link_brawl_save(nand: &str, netplay_nand: &str) -> EmissaryResult<bool> {
+/// The Brawl save folder in `netplay_nand` when it holds a save P+ boots with (the launcher seeds it before Play).
+async fn usable_brawl_save(netplay_nand: &str) -> Option<String> {
     let own = node_path::resolve(&[&brawl_save_dir(netplay_nand)]);
-    match list_brawl_save_files(&own).await {
-        Some(files) if is_usable_brawl_save(&files) => {}
-        _ => return Ok(false),
-    }
+    let files = list_brawl_save_files(&own).await?;
+    is_usable_brawl_save(&files).then_some(own)
+}
+
+/// Makes `nand`'s Brawl save folder a link to the one in `netplay_nand` when that one is a save P+
+/// boots with; returns whether it did. Otherwise `nand` keeps what it has (the template's copy).
+pub async fn link_brawl_save(nand: &str, netplay_nand: &str) -> EmissaryResult<bool> {
+    let Some(own) = usable_brawl_save(netplay_nand).await else { return Ok(false) };
     unlink_brawl_save(nand).await?;
     let link = brawl_save_dir(nand);
     remove_tree(&link).await?;
@@ -439,16 +457,62 @@ pub async fn unlink_shared(user_data: &str) -> EmissaryResult<()> {
     Ok(())
 }
 
+/// Play's Config.toml as the playback program last took it, beside its own (keep_replay_sound).
+const PLAY_SETTINGS_TAKEN_FILE: &str = "Config.play.toml";
+/// What the recomp notes of its volume in Windows' mixer, in Play's UserData, and Play's as the playback program is told it.
+const MIXER_VOLUME_FILE: &str = "mixer-volume.txt";
+const PLAY_MIXER_VOLUME_FILE: &str = "mixer-volume-play.txt";
+
+/// Play's settings for the next replay, with the volume and mute set in a replay's window (`own`, the playback
+/// program's Config.toml) unless Play's were changed since it took them (`taken`): the last change counts. Before,
+/// a replay turned down was back at Play's volume at the next one (board card).
+fn keep_replay_sound(play: &str, own: &str, taken: &str) -> String {
+    let mut text = play.to_owned();
+    for key in ["volume", "muted"] {
+        let of = |toml: &str| get_toml_value(toml, "audio", key);
+        if let Some(value) = of(own).filter(|_| of(play) == of(taken)) {
+            if of(play).as_ref() != Some(&value) {
+                text = set_toml_value(&text, "audio", key, &value);
+            }
+        }
+    }
+    text
+}
+
 /// The playback program's UserData (EmissaryRecomp.prepare_for_playback) before a start, from Play's:
 /// the player's settings (Config.toml, copied each time: a change made in a replay's window is not
-/// kept), the shader caches when Play's are newer (no pipelines compiled again), and Play's HD
-/// texture packs (a link). prepare_emissary_launch then does the rest, as for Play.
+/// kept, but for its sound: keep_replay_sound), the volume Play has in Windows' mixer
+/// (PLAY_MIXER_VOLUME_FILE), the shader caches when Play's are newer (no pipelines compiled again), and
+/// Play's HD texture packs (a link). prepare_emissary_launch then does the rest, as for Play.
 pub async fn seed_playback_user_data(play_user_data: &str, user_data: &str) -> EmissaryResult<()> {
     ppo_common::fs_stat::create_dir_all_async(user_data).await.map_err(|e| EmissaryError::io(&e, "mkdir", user_data))?;
     if let Ok(config) = tokio::fs::read(node_path::join(&[play_user_data, "Config.toml"])).await {
         // (Read as UTF-8 text and written back: an invalid byte becomes U+FFFD.)
+        let play = String::from_utf8_lossy(&config).into_owned();
         let to = node_path::join(&[user_data, "Config.toml"]);
-        tokio::fs::write(&to, String::from_utf8_lossy(&config).as_bytes()).await.map_err(|e| EmissaryError::io(&e, "open", &to))?;
+        let taken = node_path::join(&[user_data, PLAY_SETTINGS_TAKEN_FILE]);
+        let before = match (tokio::fs::read(&to).await, tokio::fs::read(&taken).await) {
+            (Ok(own), Ok(taken)) => Some((String::from_utf8_lossy(&own).into_owned(), String::from_utf8_lossy(&taken).into_owned())),
+            _ => None,
+        };
+        let text = match &before {
+            Some((own, taken)) => keep_replay_sound(&play, own, taken),
+            None => play.clone(),
+        };
+        tokio::fs::write(&to, &text).await.map_err(|e| EmissaryError::io(&e, "open", &to))?;
+        // Without it the next start takes Play's volume, as the first one does.
+        let _ = tokio::fs::write(&taken, &play).await;
+    }
+    // Windows keeps a mixer volume for each program file, so the playback program has its own, 100% until it is moved.
+    // The recomp sets it from Play's (the recomp's mixer_volume.h); a release before that leaves both files alone.
+    let mixer = node_path::join(&[user_data, PLAY_MIXER_VOLUME_FILE]);
+    match tokio::fs::read(node_path::join(&[play_user_data, MIXER_VOLUME_FILE])).await {
+        Ok(volume) => {
+            let _ = tokio::fs::write(&mixer, volume).await;
+        }
+        Err(_) => {
+            let _ = tokio::fs::remove_file(&mixer).await;
+        }
     }
     let cache = node_path::join(&[play_user_data, "Cache"]);
     let mut names = Vec::new();
@@ -475,7 +539,8 @@ pub async fn seed_playback_user_data(play_user_data: &str, user_data: &str) -> E
         let target = node_path::resolve(&[play_user_data, name]);
         let link = node_path::join(&[user_data, name]);
         if ppo_common::fs_stat::symlink_metadata_async(&link).await.is_err() && ppo_common::fs_stat::metadata_async(&target).await.is_ok() {
-            fsx::symlink_junction(&target, &link).await?;
+            // A drive without links (exFAT, bug report #1208): it plays without the texture packs.
+            let _ = fsx::symlink_junction(&target, &link).await;
         }
     }
     Ok(())
@@ -506,10 +571,13 @@ pub async fn prepare_emissary_launch(
         tokio::fs::write(&config, &text).await.map_err(|e| EmissaryError::io(&e, "open", &config))?;
     }
 
-    link_or_replace(&input.sd_card_image, &node_path::join(&[user_data, "sd.raw"])).await?;
+    let unlinked = link_or_replace(&input.sd_card_image, &node_path::join(&[user_data, "sd.raw"])).await?;
+    if let Some(err) = unlinked.as_ref().filter(|_| !input.card_in_place) {
+        return Err(card_not_linked(err));
+    }
 
     let (image, folder) = (input.sd_card_image.clone(), input.folder.clone().unwrap_or_else(|| PPLUS_FOLDER.into()));
-    let (codeset, boot) = (input.codeset.clone().unwrap_or_else(|| NETPLAY_CODESET.into()), input.boot_file.clone());
+    let (codeset, boot) = (input.codeset.clone().unwrap_or_else(|| boot_codeset(input.boot_file.as_deref()).into()), input.boot_file.clone());
     let folders = code_folders.clone();
     // The codeset is written before gc.txt is looked for (a card without gc.txt
     // still leaves RSBE01.gct); the card is closed whatever happens.
@@ -540,8 +608,20 @@ pub async fn prepare_emissary_launch(
     unlink_brawl_save(&nand).await?;
     remove_tree(&nand).await?;
     ppo_common::node_fs::cp_recursive(&input.netplay_save, &nand).await?;
-    let shared = link_brawl_save(&nand, &input.netplay_nand).await?;
+    // Without a link the recomp opens the netplay Dolphin's save folder itself (BRAWL_SAVE_DIR).
+    let mut save_dir = None;
+    let shared = match link_brawl_save(&nand, &input.netplay_nand).await {
+        Ok(shared) => shared,
+        Err(_) if input.card_in_place => {
+            save_dir = usable_brawl_save(&input.netplay_nand).await;
+            save_dir.is_some()
+        }
+        Err(err) => return Err(err),
+    };
     if let Some(log) = log {
+        if let Some(err) = &unlinked {
+            log(&format!("EmissaryRecomp opens the card where it is: {}", err.message));
+        }
         log(&if shared {
             format!("EmissaryRecomp plays with the netplay Dolphin's Brawl save ({})", brawl_save_dir(&input.netplay_nand))
         } else {
@@ -550,6 +630,12 @@ pub async fn prepare_emissary_launch(
     }
 
     let mut env = vec![("BRAWL_ONLINE_CORE".to_owned(), node_path::resolve(&[&input.online_user_folder]))];
+    if unlinked.is_some() {
+        env.push(("BRAWL_SD_IMAGE".into(), node_path::resolve(&[&input.sd_card_image])));
+    }
+    if let Some(dir) = save_dir {
+        env.push(("BRAWL_SAVE_DIR".into(), dir));
+    }
     if !input.card_writes {
         env.push(("BRAWL_SD_VOLATILE_WRITES".into(), "1".into()));
     }

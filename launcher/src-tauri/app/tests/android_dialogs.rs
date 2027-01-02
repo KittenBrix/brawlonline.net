@@ -38,6 +38,17 @@ fn the_endings_are_told_in_words() {
 }
 
 #[test]
+fn a_packed_game_is_to_be_extracted_first() {
+    let discs = endings(&["iso", "rvz"]);
+    for name in ["Brawl.zip", "Brawl.7Z", "Brawl.rar"] {
+        let (message, detail) = wrong_ending(name, &discs);
+        assert_eq!(message, format!("{name} is a compressed file"));
+        assert_eq!(detail, "Extract it first (your Files app can), then choose the file inside that ends in .iso or .rvz.");
+    }
+    assert_eq!(wrong_ending("a.txt", &discs), ("a.txt can't be used here".into(), "Choose a file that ends in .iso or .rvz.".into()));
+}
+
+#[test]
 fn another_apps_name_is_no_path() {
     assert_eq!(file_name("Brawl (Europe).iso"), "Brawl (Europe).iso");
     assert_eq!(file_name("../../.config/settings.json"), "_.._.config_settings.json");

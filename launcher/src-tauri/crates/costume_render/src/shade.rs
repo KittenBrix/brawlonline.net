@@ -25,6 +25,8 @@ const RIM_BOOST: f32 = 5.0;
 const RIM_LIMIT: f32 = 0.5;
 const RIM_WIDTH: f32 = 1.8;
 const RIM_ANGLE: f32 = 0.15;
+/// The light from behind made a white line on top of tails and hats, so only a bit of it stays.
+const BACK_SHINE: f32 = 0.15;
 /// Keeps surfaces from shading themselves.
 const SHADOW_LIFT: f32 = 0.012;
 /// How far mirrors go towards the game's own shading.
@@ -35,7 +37,11 @@ const SHADOWED_REFLECTION: f32 = 0.5;
 /// How much shine picks up the colour of the surface.
 const SHINE_TINT: f32 = 0.5;
 /// Highlights from the lights in front.
-const FRONT_SHINE: f32 = 1.5;
+const FRONT_SHINE: f32 = 0.25;
+/// The poses lights are too strong as they come, they burn white parts out and make colours look milky. So the lights
+/// go down and the light from all around goes up.
+const POSE_LIGHTS: f32 = 0.5;
+const ALL_AROUND: f32 = 1.5;
 /// How much pale surfaces dim so that highlights show on them.
 const PALE_HEADROOM: f32 = 0.3;
 /// Where bright colours begin to ease off, and how much colour they keep instead of burning out to white.
@@ -326,7 +332,7 @@ impl Scene<'_> {
         let at = Vec3x8 { x: p.x + n.x * SHADOW_LIFT, y: p.y + n.y * SHADOW_LIFT, z: p.z + n.z * SHADOW_LIFT };
         let tint = colour.map(|c| 1.0 - SHINE_TINT + SHINE_TINT * c / (brightest + 0.002));
         let ambient = self.pose.ambient * sky;
-        let mut result = Lighting { diffuse: [ambient; 3], shine: tint.map(|t| ambient * sky_shine * t), front: splat(1.0) };
+        let mut result = Lighting { diffuse: [ambient * ALL_AROUND; 3], shine: tint.map(|t| ambient * sky_shine * t), front: splat(1.0) };
 
         for (i, (light, area)) in self.pose.lights.iter().zip(&self.areas).enumerate() {
             let reached = n.dot1(light.to).ge(splat(-(light.angle / 2.0).sin() - 0.02));
@@ -406,12 +412,12 @@ impl Scene<'_> {
             for j in 0..3 {
                 let mut added = light.colour[j] * shine;
                 if from_behind {
-                    added *= boost;
+                    added *= boost * BACK_SHINE;
                     added *= (tint[j] + (1.0 - tint[j]) * rim) / (1.0 + added / limit);
                 } else {
                     added = added * FRONT_SHINE;
                 }
-                result.diffuse[j] += light.colour[j] * diffuse;
+                result.diffuse[j] += light.colour[j] * diffuse * POSE_LIGHTS;
                 result.shine[j] += added;
             }
         }

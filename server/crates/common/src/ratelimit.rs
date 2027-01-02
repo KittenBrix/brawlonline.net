@@ -31,6 +31,12 @@ pub const DAY: Duration = Duration::from_secs(24 * 3600);
 /// (per IP), password changes (per account).
 pub const AUTH_WINDOWS: [Window; 2] = [Window::new(5, MINUTE), Window::new(20, HOUR)];
 
+/// Codes for signing a Wii in (`POST /v1/auth/wii/start` for the app, `wii-signin` at mm for the game, counted apart)
+/// per client IP (IPv6 per /64): 10 per minute and 60 per hour.
+/// A Wii asks for one when its player opens the screen and every 10 minutes it stays open; a venue's Wiis share an
+/// address.
+pub const WII_CODE_IP_WINDOWS: [Window; 2] = [Window::new(10, MINUTE), Window::new(60, HOUR)];
+
 /// Accounts created per client IP (an IPv6 /64 counts as one): 3 per hour and
 /// 10 per day. Each new account sends one verification email.
 pub const SIGNUP_IP_WINDOWS: [Window; 2] = [Window::new(3, HOUR), Window::new(10, DAY)];
@@ -40,7 +46,7 @@ pub const SIGNUP_IP_WINDOWS: [Window; 2] = [Window::new(3, HOUR), Window::new(10
 pub const MAIL_RECIPIENT_WINDOWS: [Window; 3] = [Window::new(1, MINUTE), Window::new(3, HOUR), Window::new(5, DAY)];
 
 /// Leaderboard pages per client IP (IPv6 per /64), searches included: 30 per minute and 600 per
-/// hour. The launcher loads a page of 50 as the player scrolls, so this is 1,500 rows a minute;
+/// hour. The launcher loads the pages of 100 the player stops at, so this is 3,000 rows a minute;
 /// its search box waits for a pause in typing and sends at most one search a second.
 pub const LEADERBOARD_IP_WINDOWS: [Window; 2] = [Window::new(30, MINUTE), Window::new(600, HOUR)];
 
@@ -62,6 +68,25 @@ pub const TAG_CHECK_WINDOWS: [Window; 2] = [Window::new(20, MINUTE), Window::new
 /// Rulesets published per account (`POST /v1/rulesets`): 10 per hour and 30 per day. Each one is
 /// a row that is never deleted, so the limit is the store's growth.
 pub const RULESET_PUBLISH_WINDOWS: [Window; 2] = [Window::new(10, HOUR), Window::new(30, DAY)];
+
+/// Lines an account writes in tournaments' chat (the room and the threads with the staff,
+/// together): 5 in 10 seconds and 30 per minute, the pace of a conversation.
+pub const TOURNAMENT_CHAT_WINDOWS: [Window; 2] = [Window::new(5, Duration::from_secs(10)), Window::new(30, MINUTE)];
+
+/// Tournaments created per account (`POST /v1/tournaments`): 5 per hour and 20 per day.
+pub const TOURNAMENT_CREATE_WINDOWS: [Window; 2] = [Window::new(5, HOUR), Window::new(20, DAY)];
+
+/// The tournament list and a tournament read without a session (`GET /v1/tournaments`,
+/// `GET /v1/tournaments/<code>`: the website's page) per client IP (IPv6 per /64): 120 per minute
+/// and 2,000 per hour. A page that follows a live bracket reads it every few seconds.
+pub const TOURNAMENT_IP_WINDOWS: [Window; 2] = [Window::new(120, MINUTE), Window::new(2000, HOUR)];
+
+/// Every tournament read without a session per client IP (IPv6 per /64), the ones answered from
+/// the view shared for a few seconds too (only a read that makes the view counts against
+/// [`TOURNAMENT_IP_WINDOWS`]): 600 per minute and 10,000 per hour, so a room full of people
+/// behind one address can follow a bracket on the website (one read every 15 s each: 40 viewers
+/// at 160 a minute, 9,600 an hour), and a flood still stops.
+pub const TOURNAMENT_VIEW_IP_WINDOWS: [Window; 2] = [Window::new(600, MINUTE), Window::new(10_000, HOUR)];
 
 /// Ruleset lookups by code (`GET /v1/rulesets/<code>`, public: the website's /r/ page) per client
 /// IP (IPv6 per /64): 60 per minute and 1,000 per hour. Codes are random, so this also keeps

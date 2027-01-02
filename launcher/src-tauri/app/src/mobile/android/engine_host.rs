@@ -164,6 +164,7 @@ fn off_the_runtime<T>(wait: impl FnOnce() -> T) -> T {
 pub extern "system" fn Java_net_brawlonline_tauri_Native_gameEnded<'l>(_: EnvUnowned<'l>, _: JClass<'l>, code: i32) {
     let on_exit = on_exit_slot().take();
     LOG.info(format!("The game's process ended (code {code})"));
+    let _ = std::thread::Builder::new().name("android-exits".into()).spawn(super::phone::save_exits_soon);
     if let Some(on_exit) = on_exit {
         tauri::async_runtime::spawn_blocking(move || on_exit(i64::from(code)));
     }

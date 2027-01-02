@@ -23,6 +23,7 @@ const { updateDolphin, showInfo, showError, checkAppUpdate, checkForAppUpdates }
 vi.mock("@/app/shell/sidebar", () => {
   const none = () => null;
   return {
+    AdminButton: none,
     LogoButton: none,
     NavLink: none,
     PlayDialogs: none,
@@ -31,6 +32,7 @@ vi.mock("@/app/shell/sidebar", () => {
     Tools: none,
     TournamentsLink: none,
     useNavIndicator: none,
+    useShownPages: none,
   };
 });
 vi.mock("@/app/header/user_menu/user_menu", () => ({ UserMenu: () => null }));

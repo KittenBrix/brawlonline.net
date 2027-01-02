@@ -40,6 +40,8 @@ export type LiveGameEntry = {
   /** The build of the game it is played on, mm's id (`cobalt-1.34`); absent for Project+ (docs/design/every-game.md):
    * the spectator plays it on that build's card. */
   build?: string;
+  /** The tournament's set it is; absent otherwise and from an older server. */
+  tournament?: { code: string; name: string; event: number; eventName: string; set: number };
   game: {
     /** The game number the players see. */
     number: number;
@@ -100,8 +102,9 @@ export type SpectateApi = {
   stop(): Promise<void>;
   getState(): Promise<SpectateState>;
   setAutoPlay(on: boolean): Promise<void>;
-  /** The games Spectate's games filter picked (liveGameOf's ids), none for every game: Auto play picks only theirs. */
-  setAutoPlayGames(games: readonly string[]): Promise<void>;
+  /** The games Spectate's games filter picked (liveGameOf's ids) and the modes its mode filter did, none for every
+   * one: Auto play picks only a game of theirs. */
+  setAutoPlayGames(games: readonly string[], modes: readonly LiveMode[]): Promise<void>;
   onStateChange(handle: (state: SpectateState) => void): () => void;
   /** Opens Multiview's window (or brings it forward). */
   openMultiview(): Promise<void>;

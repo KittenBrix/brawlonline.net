@@ -94,6 +94,11 @@ class MainActivity : TauriActivity() {
   /** The launcher's page, for Back and the controllers. */
   private var launcherPage: WebView? = null
 
+  /** Its process ended (PageRecovery.kt). */
+  fun pageGone() {
+    launcherPage = null
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     launcherPage = webView
     if (BuildConfig.DEBUG) TryBox.page = webView

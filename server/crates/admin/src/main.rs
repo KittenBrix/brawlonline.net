@@ -5,6 +5,7 @@
 mod badges;
 mod changelog;
 mod filter;
+mod tournament;
 
 use std::time::Duration as StdDuration;
 
@@ -72,6 +73,11 @@ enum Cmd {
     /// The icon shown in place of a player's primary main.
     #[command(subcommand)]
     MainIcon(badges::MainIconCmd),
+    /// Tournaments: who sees them (testers or everyone), who creates them (admins or everyone),
+    /// the testers, and tournaments on other sites to promote (docs/design/tournaments.md 12.1,
+    /// 12.3). No restart needed.
+    #[command(subcommand, alias = "tournaments")]
+    Tournament(tournament::TournamentCmd),
     /// Bug reports from the launcher's bug button, with their logs zips.
     #[command(subcommand)]
     Bug(BugCmd),
@@ -102,6 +108,10 @@ enum Cmd {
     /// admin account's trash button), which tells every launcher.
     #[command(subcommand)]
     Chat(ChatCmd),
+    /// Notifications to every player's launcher (docs/social-protocol.md section 11): shown until
+    /// the player closes them.
+    #[command(subcommand)]
+    Notify(NotifyCmd),
     /// Published rulesets (docs/rulesets-protocol.md). CODE is a ruleset code (one version).
     #[command(subcommand)]
     Ruleset(RulesetCmd),
@@ -264,6 +274,35 @@ enum ChatCmd {
         #[arg(long, default_value_t = 50)]
         limit: i64,
     },
+}
+
+#[derive(Subcommand)]
+enum NotifyCmd {
+    /// Send TEXT to every launcher open now, and to the ones opened in the next 24 hours by accounts
+    /// that exist now; then it disappears from all of them. A ruleset link in it
+    /// (brawlonline.net/r/CODE) shows as the ruleset's name and opens it in the launcher, a link to
+    /// an image as the image. With --to only that player's launcher gets it, for 7 days. Without
+    /// --yes it only prints what would be sent.
+    Send {
+        text: String,
+        /// Play the invite sound in the launchers that are open.
+        #[arg(long)]
+        sound: bool,
+        /// Only this player (uid, email or connect code).
+        #[arg(long)]
+        to: Option<String>,
+        /// Required: confirms sending it.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// The newest notifications, newest first: id, when, who sent it, and whether launchers opened
+    /// now still get it.
+    List {
+        #[arg(long, default_value_t = 20)]
+        limit: i64,
+    },
+    /// Take one back: it disappears from every launcher within seconds.
+    Withdraw { id: i64 },
 }
 
 #[derive(Subcommand)]
@@ -951,6 +990,53 @@ async fn main() -> anyhow::Result<()> {
                 println!("  ... {} more", v.moved.len() - 15);
             }
         }
+        Cmd::Notify(NotifyCmd::Send { text, sound, to, yes }) => {
+            let text = accounts::notices::clean(&text).map_err(anyhow::Error::msg)?;
+            let sound_note = if sound { " (with the invite sound)" } else { "" };
+            let to = match &to {
+                Some(ident) => Some(admin::find(&pool, ident).await?),
+                None => None,
+            };
+            let who = match &to {
+                Some(u) => format!("only {} ({})", u.display_name, u.connect_code.as_deref().unwrap_or("-")),
+                None => "every player".to_string(),
+            };
+            println!("{text}\n");
+            anyhow::ensure!(yes, "not sent: this goes to {who}{sound_note}; add --yes to send it");
+            let n = accounts::notices::send(&pool, &actor, &text, sound, to.map(|u| u.uid)).await?;
+            println!("sent notification {} to {who}{sound_note}", n.id);
+        }
+        Cmd::Notify(NotifyCmd::List { limit }) => {
+            type Row = (i64, chrono::DateTime<Utc>, String, String, bool, bool, bool, Option<String>);
+            let rows: Vec<Row> = sqlx::query_as(
+                "SELECT n.id, n.created_at, n.sent_by, n.text, n.sound, n.withdrawn_at IS NOT NULL, n.show_until > now(),
+                        u.display_name || COALESCE(' (' || u.connect_code || ')', '')
+                   FROM notices n LEFT JOIN users u ON u.uid = n.to_uid ORDER BY n.id DESC LIMIT $1",
+            )
+            .bind(limit.clamp(1, 1000))
+            .fetch_all(&pool)
+            .await?;
+            for (id, at, by, text, sound, withdrawn, current, to) in &rows {
+                let state = match (withdrawn, current) {
+                    (true, _) => "  WITHDRAWN",
+                    (false, true) => "  current",
+                    (false, false) => "",
+                };
+                let sound = if *sound { "  [sound]" } else { "" };
+                let to = to.as_ref().map(|to| format!("  to {to}")).unwrap_or_default();
+                println!("#{id}  {}  {by}{to}{sound}{state}", at.format("%Y-%m-%d %H:%M UTC"));
+                for line in text.lines() {
+                    println!("  {line}");
+                }
+            }
+            println!("{} notification(s)", rows.len());
+        }
+        Cmd::Notify(NotifyCmd::Withdraw { id }) => {
+            let text = accounts::notices::withdraw(&pool, &actor, id)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("no notification {id} to withdraw (see `notify list`)"))?;
+            println!("withdrew notification {id}: {}", text.lines().next().unwrap_or(""));
+        }
         Cmd::Ruleset(RulesetCmd::Delete { code, all_versions, yes }) => {
             anyhow::ensure!(yes, "this deletes ruleset {code} for good; add --yes to confirm");
             let c = admin::delete_ruleset(&pool, &actor, &code, all_versions).await?;
@@ -1004,6 +1090,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Cmd::Filter(cmd) => filter::run(&pool, &actor, cmd).await?,
         Cmd::Icon(cmd) => badges::icon(&pool, &actor, cmd).await?,
+        Cmd::Tournament(cmd) => tournament::tournament(&pool, &actor, cmd).await?,
         Cmd::Changelog(cmd) => changelog::run(&pool, &actor, cmd).await?,
         Cmd::Games(cmd) => admin::games::run(&pool, &actor, cmd).await?,
         Cmd::Badge(cmd) => badges::badge(&pool, &actor, cmd).await?,

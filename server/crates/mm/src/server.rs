@@ -49,6 +49,7 @@ use crate::engine::{ConnId, Engine, EngineConfig, FetchResult, Input, MatchRecor
 use crate::games::Games;
 use crate::live::{Cursor, LiveStore};
 use crate::port_check::MmSocket;
+use crate::versions::App;
 
 const TICK: Duration = Duration::from_millis(100);
 const IDLE_SLEEP: Duration = Duration::from_millis(2);
@@ -194,6 +195,9 @@ pub fn start_with_ipv6(
     let (job_tx, job_rx) = tk_mpsc::channel::<FetchJob>(FETCH_QUEUE);
     let (done_tx, done_rx) = std_mpsc::channel::<Fetched>();
     let (rulesets_tx, rulesets_rx) = std_mpsc::channel::<RulesetFetched>();
+    let (wii_tx, wii_rx) = std_mpsc::channel::<(ConnId, crate::wii_signin::Step)>();
+    let (calls_tx, calls_rx) = std_mpsc::channel::<crate::account_calls::Answer>();
+    let accounts_url = engine_cfg.accounts_url.clone();
     let (lists_tx, lists_rx) = std_mpsc::channel::<RulesetListFetched>();
     let (accounts_tx, accounts_rx) = std_mpsc::channel::<Vec<db::MmUser>>();
     rt.spawn(watch_accounts(pool.clone(), accounts_tx));
@@ -205,9 +209,11 @@ pub fn start_with_ipv6(
     if let Some(url) = engine_cfg.emissary_release_url.clone() {
         rt.spawn(watch_emissary_release(url, emissary_tx));
     }
-    let (android_tx, android_rx) = std_mpsc::channel::<String>();
-    if let Some(url) = engine_cfg.android_releases_url.clone() {
-        rt.spawn(watch_android_release(url, android_tx));
+    let (apps_tx, apps_rx) = std_mpsc::channel::<(&'static str, String)>();
+    for app in crate::versions::APPS {
+        if let Some(url) = engine_cfg.app_releases_urls.get(app.platform) {
+            rt.spawn(watch_app_release(app, url.clone(), apps_tx.clone()));
+        }
     }
     // The games table mm plays, as the status listener's `GET /games` gives it.
     let games_json: SharedGamesJson = Arc::new(RwLock::new(engine_cfg.games.json()));
@@ -228,6 +234,8 @@ pub fn start_with_ipv6(
     ));
 
     let status: SharedStatus = Arc::new(RwLock::new(MmStatus::default()));
+    let (tournaments_tx, tournaments_rx) = std_mpsc::channel::<Vec<common::rooms::TournamentRoomSpec>>();
+    let (tournament_mods_tx, tournament_mods_rx) = std_mpsc::channel::<Vec<common::rooms::TournamentModRoomSpec>>();
     let engine = Engine::new(engine_cfg, secret);
     let live = engine.live_store();
     let (status_addr, status_task) = match status_listen {
@@ -237,7 +245,7 @@ pub fn start_with_ipv6(
             let status_addr = listener.local_addr()?;
             let _guard = rt.enter();
             let listener = tokio::net::TcpListener::from_std(listener)?;
-            let task = rt.spawn(serve_status(listener, status.clone(), live, invites_tx, games_json));
+            let task = rt.spawn(serve_status(listener, status.clone(), live, invites_tx, games_json, tournaments_tx, tournament_mods_tx));
             tracing::info!("mm status on http://{status_addr}/status");
             (Some(status_addr), Some(task))
         }
@@ -247,9 +255,21 @@ pub fn start_with_ipv6(
     let stop = Arc::new(AtomicBool::new(false));
     let keep_rooms = Arc::new(AtomicBool::new(false));
     let (stop2, keep_rooms2) = (stop.clone(), keep_rooms.clone());
-    let db = Db { fetches: job_tx, fetched: done_tx, rulesets: rulesets_tx, ruleset_lists: lists_tx, pool, rt };
+    let db = Db {
+        fetches: job_tx,
+        fetched: done_tx,
+        rulesets: rulesets_tx,
+        ruleset_lists: lists_tx,
+        wii_signins: wii_tx,
+        account_calls: calls_tx,
+        accounts: (crate::account_calls::client(), accounts_url),
+        pool,
+        rt,
+    };
     let thread = std::thread::Builder::new().name("mm-enet".into()).spawn(move || {
         let inputs = LoopInputs {
+            wii_signins: wii_rx,
+            account_calls: calls_rx,
             done: done_rx,
             rulesets: rulesets_rx,
             ruleset_lists: lists_rx,
@@ -257,8 +277,10 @@ pub fn start_with_ipv6(
             search_pairs: pairs_rx,
             restored: restored_rx,
             saved_rooms: rooms_rx,
+            tournaments: tournaments_rx,
+            tournament_mods: tournament_mods_rx,
             emissary_release: emissary_rx,
-            android_release: android_rx,
+            app_releases: apps_rx,
             room_invites: invites_rx,
             games: games_rx,
         };
@@ -279,17 +301,46 @@ struct RoomInvite {
 /// plays (its file as read), which accounts serves launchers. `GET /live/{stream}`: a live
 /// stream for accounts. `POST /room-invite {code, uid}`: accounts tells mm that `uid` accepted a
 /// launcher invite to the P+ room `code`, which lets them into it while it is invite only
-/// (`docs/design/rooms.md` §1.5); 204 once the loop has it queued. Local only: accounts reads
-/// them and serves launchers.
+/// (`docs/design/rooms.md` §1.5); 204 once the loop has it queued. `PUT /tournament-rooms`: the
+/// rooms accounts wants kept for tournaments' sets, the whole list
+/// ([`common::rooms::TournamentRoomSpec`]); what became of them is in the next snapshots. Local
+/// only: accounts reads them and serves launchers.
 async fn serve_status(
     listener: tokio::net::TcpListener,
     status: SharedStatus,
     live: Arc<LiveStore>,
     invites: std_mpsc::Sender<RoomInvite>,
     games_json: SharedGamesJson,
+    tournaments: std_mpsc::Sender<Vec<common::rooms::TournamentRoomSpec>>,
+    tournament_mods: std_mpsc::Sender<Vec<common::rooms::TournamentModRoomSpec>>,
 ) {
-    use axum::routing::{get, post};
+    use axum::routing::{get, post, put};
     let app = axum::Router::new()
+        // The Other Games rooms tournaments' sets may be played in, the whole list too.
+        .route(
+            "/tournament-mod-rooms",
+            put(move |axum::Json(specs): axum::Json<Vec<common::rooms::TournamentModRoomSpec>>| {
+                let sent = tournament_mods.send(specs);
+                async move {
+                    match sent {
+                        Ok(()) => axum::http::StatusCode::NO_CONTENT,
+                        Err(_) => axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    }
+                }
+            }),
+        )
+        .route(
+            "/tournament-rooms",
+            put(move |axum::Json(specs): axum::Json<Vec<common::rooms::TournamentRoomSpec>>| {
+                let sent = tournaments.send(specs);
+                async move {
+                    match sent {
+                        Ok(()) => axum::http::StatusCode::NO_CONTENT,
+                        Err(_) => axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    }
+                }
+            }),
+        )
         .route(
             "/games",
             get(move || {
@@ -818,6 +869,11 @@ struct Db {
     rulesets: std_mpsc::Sender<RulesetFetched>,
     /// Where ruleset lists come back.
     ruleset_lists: std_mpsc::Sender<RulesetListFetched>,
+    /// Where Wiis' sign-ins come back.
+    wii_signins: std_mpsc::Sender<(ConnId, crate::wii_signin::Step)>,
+    /// Where accounts' answers to consoles come back, and how it is asked.
+    account_calls: std_mpsc::Sender<crate::account_calls::Answer>,
+    accounts: (reqwest::Client, String),
     pool: PgPool,
     rt: tokio::runtime::Handle,
 }
@@ -831,6 +887,8 @@ struct Loop {
     next_conn: ConnId,
     /// Server-initiated disconnects waiting for DISCONNECT_GRACE.
     pending_disconnects: Vec<(ConnId, Instant)>,
+    /// The Wiis on their sign-in screen: dropping one ends its task and its code.
+    wii_signins: HashMap<ConnId, tokio::sync::oneshot::Sender<()>>,
 }
 
 impl Loop {
@@ -871,8 +929,20 @@ impl Loop {
             Output::FetchUser { conn, seq, uid } => {
                 queue_fetch(&self.db.fetches, &self.db.fetched, FetchJob { conn, seq, uid });
             }
+            Output::WiiSignin { conn } => {
+                let (here, gone) = tokio::sync::oneshot::channel();
+                self.wii_signins.insert(conn, here);
+                let (pool, steps) = (self.db.pool.clone(), self.db.wii_signins.clone());
+                self.db.rt.spawn(crate::wii_signin::run(pool, conn, steps, gone));
+            }
+            Output::AccountCall(job) => {
+                let ((http, url), done) = (self.db.accounts.clone(), self.db.account_calls.clone());
+                self.db.rt.spawn(async move {
+                    let _ = done.send(crate::account_calls::run(http, url, *job).await);
+                });
+            }
             Output::RecordMatch(m) => {
-                self.db.rt.spawn(record_match(self.db.pool.clone(), m));
+                self.db.rt.spawn(record_match(self.db.pool.clone(), *m));
             }
             Output::RecordChatKey { uid, key } => {
                 self.db.rt.spawn(record_chat_key(self.db.pool.clone(), uid, key));
@@ -969,6 +1039,7 @@ impl Loop {
             EventNoRef::Disconnect { peer, .. } => {
                 if let Some(conn) = self.peer_conn.remove(&peer) {
                     self.conn_peer.remove(&conn);
+                    self.wii_signins.remove(&conn);
                     tracing::debug!(conn, "peer disconnected");
                     self.feed(Input::Disconnected { conn });
                 }
@@ -990,6 +1061,8 @@ impl Loop {
 #[allow(clippy::too_many_arguments)]
 /// What the database tasks send the loop.
 struct LoopInputs {
+    wii_signins: std_mpsc::Receiver<(ConnId, crate::wii_signin::Step)>,
+    account_calls: std_mpsc::Receiver<crate::account_calls::Answer>,
     done: std_mpsc::Receiver<Fetched>,
     rulesets: std_mpsc::Receiver<RulesetFetched>,
     ruleset_lists: std_mpsc::Receiver<RulesetListFetched>,
@@ -997,8 +1070,10 @@ struct LoopInputs {
     search_pairs: std_mpsc::Receiver<Vec<db::SearchPair>>,
     restored: std_mpsc::Receiver<Vec<db::RecentMatch>>,
     saved_rooms: std_mpsc::Receiver<Option<serde_json::Value>>,
+    tournaments: std_mpsc::Receiver<Vec<common::rooms::TournamentRoomSpec>>,
+    tournament_mods: std_mpsc::Receiver<Vec<common::rooms::TournamentModRoomSpec>>,
     emissary_release: std_mpsc::Receiver<crate::versions::EmissaryRelease>,
-    android_release: std_mpsc::Receiver<String>,
+    app_releases: std_mpsc::Receiver<(&'static str, String)>,
     room_invites: std_mpsc::Receiver<RoomInvite>,
     games: std_mpsc::Receiver<Games>,
 }
@@ -1076,61 +1151,63 @@ async fn read_emissary_release(
     Ok(Some((release, new_etag)))
 }
 
-/// How often the Android app's releases are read. The list has download counts, so it changes (no
-/// 304) with every download, and its calls come out of the same 60 an hour as
-/// [`EMISSARY_RELEASE_EVERY`]'s: 6 at most. Reading a release late only lets the version before
+/// How often the releases of each of [`crate::versions::APPS`] are read. The list has download
+/// counts, so it changes (no 304) with every download, and its calls come out of the same 60 an
+/// hour as [`EMISSARY_RELEASE_EVERY`]'s: 6 at most for each app. Reading a release late only lets the version before
 /// it play a few minutes longer.
-const ANDROID_RELEASE_EVERY: Duration = Duration::from_secs(600);
+const APP_RELEASE_EVERY: Duration = Duration::from_secs(600);
 
-/// Reads the Brawl Online release of the Android app's newest release
-/// ([`crate::versions::android_manifest_url`]) from `url`, GitHub's list of its releases, and sends
-/// it to the loop when it is another one. A failed read keeps the last.
-async fn watch_android_release(url: String, tx: std_mpsc::Sender<String>) {
+/// Reads the Brawl Online release of `app`'s newest release ([`crate::versions::app_manifest_url`])
+/// from `url`, GitHub's list of its releases, and sends it to the loop when it is another one. A
+/// failed read keeps the last.
+async fn watch_app_release(app: &'static App, url: String, tx: std_mpsc::Sender<(&'static str, String)>) {
     let client = match reqwest::Client::builder().user_agent("brawl-online-mm").timeout(Duration::from_secs(20)).build()
     {
         Ok(c) => c,
         Err(e) => {
-            tracing::warn!("Android release check off: {e}");
+            tracing::warn!(platform = app.platform, "app release check off: {e}");
             return;
         }
     };
     let mut last: Option<String> = None;
     loop {
-        match read_android_release(&client, &url).await {
+        match read_app_release(&client, app, &url).await {
             Ok(version) if last.as_ref() != Some(&version) => {
-                tracing::info!(%version, "the Android app's newest release");
+                tracing::info!(platform = app.platform, %version, "the app's newest release");
                 last = Some(version.clone());
-                if tx.send(version).is_err() {
+                if tx.send((app.platform, version)).is_err() {
                     return;
                 }
             }
             Ok(_) => {}
-            Err(e) => tracing::warn!(%url, "the Android app's newest release unread: {e}"),
+            Err(e) => tracing::warn!(platform = app.platform, %url, "the app's newest release unread: {e}"),
         }
-        tokio::time::sleep(ANDROID_RELEASE_EVERY).await;
+        tokio::time::sleep(APP_RELEASE_EVERY).await;
     }
 }
 
-async fn read_android_release(client: &reqwest::Client, url: &str) -> anyhow::Result<String> {
+async fn read_app_release(client: &reqwest::Client, app: &App, url: &str) -> anyhow::Result<String> {
     let resp = client.get(url).header("Accept", "application/vnd.github+json").send().await?.error_for_status()?;
-    let manifest_url = crate::versions::android_manifest_url(&resp.json().await?)
-        .ok_or_else(|| anyhow::anyhow!("no android-v* release with an APK and manifest-android.json"))?;
+    let manifest_url = crate::versions::app_manifest_url(app, &resp.json().await?)
+        .ok_or_else(|| anyhow::anyhow!("no release with a download and {}", app.manifest))?;
     let bytes = client.get(&manifest_url).send().await?.error_for_status()?.bytes().await?;
-    anyhow::ensure!(bytes.len() <= 64 * 1024, "manifest-android.json is {} bytes", bytes.len());
+    anyhow::ensure!(bytes.len() <= 64 * 1024, "{} is {} bytes", app.manifest, bytes.len());
     // GitHub Actions' PowerShell may write it with a byte order mark.
     let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
     crate::versions::emissary_manifest_version(&serde_json::from_slice(json)?)
-        .ok_or_else(|| anyhow::anyhow!("manifest-android.json names no brawlOnline version"))
+        .ok_or_else(|| anyhow::anyhow!("{} names no brawlOnline version", app.manifest))
 }
 
 #[cfg(test)]
-mod android_release_tests {
+mod app_release_tests {
+    use crate::versions::{ANDROID_APP, ANDROID_RELEASES_URL};
+
     /// The real releases on GitHub, read as production's mm reads them.
     #[tokio::test]
     #[ignore = "reads GitHub"]
     async fn reads_the_android_apps_newest_release() {
         let client = reqwest::Client::builder().user_agent("brawl-online-mm").build().unwrap();
-        let version = super::read_android_release(&client, crate::versions::ANDROID_RELEASES_URL).await.unwrap();
+        let version = super::read_app_release(&client, &ANDROID_APP, ANDROID_RELEASES_URL).await.unwrap();
         println!("the Android app's newest release: {version}");
         assert!(crate::engine::parse_version(&version) >= (0, 2, 64), "{version}");
     }
@@ -1148,6 +1225,8 @@ fn event_loop(
     status: SharedStatus,
 ) {
     let LoopInputs {
+        wii_signins,
+        account_calls,
         done,
         rulesets,
         ruleset_lists,
@@ -1156,9 +1235,11 @@ fn event_loop(
         restored,
         saved_rooms,
         emissary_release,
-        android_release,
+        app_releases,
         room_invites,
         games,
+        tournaments,
+        tournament_mods,
     } = inputs;
     // The last mm's rooms first: their members' games join them again as soon as they connect.
     match saved_rooms.recv_timeout(SAVED_ROOMS_WAIT) {
@@ -1181,6 +1262,7 @@ fn event_loop(
         conn_peer: HashMap::new(),
         next_conn: 1,
         pending_disconnects: Vec::new(),
+        wii_signins: HashMap::new(),
     };
     let mut last_tick = Instant::now();
     let mut last_rtt = Instant::now();
@@ -1219,6 +1301,14 @@ fn event_loop(
             busy = true;
             lp.feed(Input::UserFetched { conn, seq, result });
         }
+        while let Ok((conn, step)) = wii_signins.try_recv() {
+            busy = true;
+            lp.feed(Input::WiiSignin { conn, step });
+        }
+        while let Ok(answer) = account_calls.try_recv() {
+            busy = true;
+            lp.feed(Input::AccountAnswer(answer));
+        }
         while let Ok((f, result)) = rulesets.try_recv() {
             busy = true;
             lp.feed(Input::RulesetFetched(f, result));
@@ -1231,6 +1321,14 @@ fn event_loop(
             busy = true;
             lp.feed(Input::AccountsChanged(users));
         }
+        while let Ok(specs) = tournaments.try_recv() {
+            busy = true;
+            lp.feed(Input::TournamentRooms(specs));
+        }
+        while let Ok(specs) = tournament_mods.try_recv() {
+            busy = true;
+            lp.feed(Input::TournamentModRooms(specs));
+        }
         while let Ok(pairs) = search_pairs.try_recv() {
             busy = true;
             lp.feed(Input::SearchPairs(pairs));
@@ -1239,9 +1337,9 @@ fn event_loop(
             busy = true;
             lp.feed(Input::MatchesRestored(rows));
         }
-        while let Ok(version) = android_release.try_recv() {
+        while let Ok((platform, version)) = app_releases.try_recv() {
             busy = true;
-            lp.feed(Input::AndroidRelease(version));
+            lp.feed(Input::AppRelease(platform, version));
         }
         while let Ok(release) = emissary_release.try_recv() {
             busy = true;

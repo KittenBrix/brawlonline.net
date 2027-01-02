@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.system.Os
 import android.util.Log
 import android.view.InputDevice
@@ -18,6 +19,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.RelativeLayout
 import android.window.OnBackInvokedDispatcher
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -34,6 +36,7 @@ class SdlEngineActivity : SDLActivity() {
   private val wanted = CountDownLatch(1)
   private var loadError: String? = null
   private var wifi: WifiManager.WifiLock? = null
+  private val network by lazy { GameNetwork(this) }
 
   private fun extra(name: String) = intent.getStringExtra(name).orEmpty()
 
@@ -42,6 +45,12 @@ class SdlEngineActivity : SDLActivity() {
     // Where the client's files are. It reads these as it starts, then launch.env in the data folder.
     Os.setenv("WIICOMPILED_RUNTIME_DIR", extra(GameLink.RUNTIME_DIR), true)
     Os.setenv("WIICOMPILED_DATA_DIR", extra(GameLink.DATA_DIR), true)
+    val data = File(extra(GameLink.DATA_DIR))
+    FirstStart.prepare(this, File(data, "Config.toml"))
+    GameLog.prepare(data)
+    // On mobile data a frame more of input delay where the game chooses it (core GameplaySession.cpp MobileDataFrames), not in
+    // a replay or a spectated game.
+    if (intent.getBooleanExtra(GameLink.TOUCH, true) && Phone.onMobileData(this)) Os.setenv("BRAWL_ONLINE_MOBILE_DATA", "1", true)
     super.onCreate(savedInstanceState) // Loads the library.
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     hideBars()
@@ -51,6 +60,7 @@ class SdlEngineActivity : SDLActivity() {
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { gameMenu() }
       }
     }
+    network.hold()
     link.connect()
   }
 
@@ -140,11 +150,15 @@ class SdlEngineActivity : SDLActivity() {
     val lock = wifi ?: (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
       .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "BrawlOnline:game").also { it.setReferenceCounted(false); wifi = it }
     lock.acquire()
+    steadyCpu(true)
+    GameLog.start(this)
   }
 
   override fun onPause() {
     link.visible = false
     wifi?.release()
+    steadyCpu(false)
+    GameLog.stop()
     super.onPause()
   }
 
@@ -158,6 +172,7 @@ class SdlEngineActivity : SDLActivity() {
 
   /** The player removed the game from the list of apps, or the system took its screen away. */
   override fun onDestroy() {
+    network.release()
     super.onDestroy() // Asks the client to end, and waits a second for it.
     link.leave(null)
   }
@@ -176,6 +191,18 @@ class SdlEngineActivity : SDLActivity() {
     window.attributes = window.attributes.apply { preferredDisplayModeId = even.modeId }
     val surface = mSurface?.holder?.surface?.takeIf { it.isValid } ?: return
     surface.setFrameRate(even.refreshRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+  }
+
+  /**
+   * Sustained performance mode where the phone has it: a steady CPU speed instead of bursts and throttling as the phone
+   * warms up. As the older app's GamePerformance.java (EmissaryRecomp), which this app's game screen did not have yet.
+   */
+  private fun steadyCpu(on: Boolean) {
+    try {
+      if (getSystemService(PowerManager::class.java)?.isSustainedPerformanceModeSupported == true) window.setSustainedPerformanceMode(on)
+    } catch (e: RuntimeException) {
+      Log.w("BrawlOnline", "SdlEngineActivity: sustained performance: $e")
+    }
   }
 
   @Suppress("DEPRECATION") // As in EngineActivity.kt.

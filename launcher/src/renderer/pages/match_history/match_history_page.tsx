@@ -59,6 +59,7 @@ import {
   teamName,
 } from "@/lib/ranked_format";
 import { convertFrameCountToDurationString } from "@/lib/time";
+import { useTournamentsShown } from "@/lib/tournaments/use_tournaments";
 import { FolderButtons } from "@/pages/replays/folder_buttons/folder_buttons";
 import { FileListMessages } from "@/pages/replays/replay_browser/file_list/file_list.messages";
 import { useMatchRenders } from "@/pages/replays/replay_browser/file_list/use_match_renders";
@@ -75,7 +76,7 @@ import { useServices } from "@/services";
 import type { MatchHistoryFilter, MatchHistoryItem, MatchHistoryPlayer } from "@/services/backend/types";
 
 import { FavoriteStar, fileNameOf } from "./favorite_replays";
-import { ListModeSelect, LOCAL_MODES } from "./list_mode_select";
+import { ListModeSelect, LOCAL_MODES, WITHOUT_TOURNAMENTS } from "./list_mode_select";
 import {
   leaveJump,
   setCharacter,
@@ -102,12 +103,16 @@ import {
   modeOfFile,
   playerKey,
   roomRunsOf,
+  sameTeams,
   sessionsOf,
+  sidesOf,
+  sideWon,
   viewerOf,
   winsByPlayer,
 } from "./match_sets";
 import { type TaggedPlayer, PlayerFilter, TaggedPicture } from "./player_filter";
-import { type MatchHistoryRow, condenseRoomRuns } from "./room_runs";
+import { type MatchHistoryRow, condenseRoomRuns, resultAmong } from "./room_runs";
+import { TournamentLine, usePlayedSets } from "./tournament_line";
 
 /**
  * Stage tiles shown on a set's row; the rest are "+N" (all of them show when the row is opened). A page under 900 px
@@ -135,7 +140,9 @@ export const MatchHistoryPage = React.memo(function MatchHistoryPage() {
   const jump = useListView((store) => store.jump);
   const hideShortGames = useListView((store) => store.hideShortGames);
   const uid = user?.uid;
-  const mode = uid || LOCAL_MODES.includes(picked) ? picked : "all";
+  const tournamentsShown = useTournamentsShown();
+  const modes = !uid ? LOCAL_MODES : tournamentsShown ? undefined : WITHOUT_TOURNAMENTS;
+  const mode = !modes || modes.includes(picked) ? picked : "all";
 
   return (
     <div className={styles.page}>
@@ -155,7 +162,7 @@ export const MatchHistoryPage = React.memo(function MatchHistoryPage() {
         <FolderButtons row={true} />
       </div>
       <div className={styles.filters}>
-        <ListModeSelect value={mode} onChange={setMode} only={uid ? undefined : LOCAL_MODES} />
+        <ListModeSelect value={mode} onChange={setMode} only={modes} />
         {uid ? <PlayerFilter value={players} onChange={setPlayers} /> : null}
         <FighterPicker value={character} onChange={setCharacter} />
         {jump && (
@@ -294,20 +301,22 @@ const MatchHistory = ({
   // Games of no server set are listed in All alone (their mode is only the file's name), with every tagged player in
   // them: the games the head-to-head counts besides the server's sets, and all a player of the replays alone has.
   // Spectated games are in their own tab.
-  // The Rooms tab takes a room game the server has no match for into its room run, as All does (roomRunsOf).
+  // The Rooms and Tournaments tabs take a room game the server has no match for into its room run or set, as All does
+  // (roomRunsOf).
   const withLocal = mode === "all";
   const local = useLocalOnlyGames(
-    withLocal || mode === "rooms",
+    withLocal || mode === "rooms" || mode === "tournaments",
     items.map((m) => m.matchId),
     codes,
     false,
     character,
     day,
   );
+  const playedSets = usePlayedSets(local);
   const joined = useMemo(() => {
-    const runs = roomRunsOf(rows, found.games, local);
+    const runs = roomRunsOf(rows, found.games, local, playedSets);
     return local.filter((g) => runs.has(g.fullPath));
-  }, [rows, found.games, local]);
+  }, [rows, found.games, local, playedSets]);
   const joinedEndings = useJoinedEndings(joined);
   const allSets = useMemo(
     () =>
@@ -316,9 +325,10 @@ const MatchHistory = ({
         games: found.games,
         endings: found.endings && { ...joinedEndings, ...found.endings },
         localOnly: withLocal ? local : joined,
+        played: playedSets,
         complete: !pages.hasMore,
       }),
-    [rows, found, local, joined, joinedEndings, withLocal, pages.hasMore],
+    [rows, found, local, joined, joinedEndings, playedSets, withLocal, pages.hasMore],
   );
   const sets = useShownSets(allSets);
   // The set jumped to can be on a later page of its day's.
@@ -427,7 +437,11 @@ const LocalSets = ({
   /** Short games too, whatever Hide short games says. */
   everyLength?: boolean;
 }) => {
-  const all = useMemo(() => mergeSets({ rows: [], games: new Map(), localOnly: games, complete: true }), [games]);
+  const played = usePlayedSets(games);
+  const all = useMemo(
+    () => mergeSets({ rows: [], games: new Map(), localOnly: games, played, complete: true }),
+    [games, played],
+  );
   const shown = useShownSets(all);
   const sets = everyLength ? all : shown;
   return (
@@ -796,6 +810,16 @@ const HeadToHead = ({
 /** Whether the set went the player's way: from the server's score, else from the games here. */
 function setResult(set: MatchSet, me: Me, myUid: string | undefined): "win" | "loss" | "draw" | null {
   const item = set.item;
+  const players = item ? item.players.map((p) => p.uid) : set.games[0]?.game.players.map((p) => p.userId) ?? [];
+  // A tournament's set went as its bracket says (a forfeit's winner can be behind in games).
+  const result = resultAmong(set.tournament, players);
+  if (result && me.uid && players.includes(me.uid)) {
+    const mine = item?.players.find((p) => p.uid === me.uid)?.team;
+    const won = item?.players.some(
+      (p) => result.winners.includes(p.uid) && (p.uid === me.uid || (mine != null && p.team === mine)),
+    );
+    return won || result.winners.includes(me.uid) ? "win" : "loss";
+  }
   if (!item) {
     const [won, lost] = gameRecord(set.games, me);
     return won + lost === 0 ? null : won > lost ? "win" : won < lost ? "loss" : "draw";
@@ -824,8 +848,9 @@ function setScore(
   if (item.mode === "room" && item.room?.mode === "ffa" && (item.matchIds?.length ?? 1) === 1) {
     return self.place == null ? null : self.place === 1 ? [1, 0] : [0, 1];
   }
-  const theirs =
-    item.mode === "twos" ? Math.max((item.games ?? 0) - self.wins, 0) : Math.max(0, ...others.map((p) => p.wins));
+  // The teams may change from game to game (a 2v2 match, a room run with random teams), so the others' wins say nothing.
+  const teamGames = item.mode === "twos" ? item.games ?? 0 : item.room?.mode === "teams" ? item.games : undefined;
+  const theirs = teamGames != null ? Math.max(teamGames - self.wins, 0) : Math.max(0, ...others.map((p) => p.wins));
   return [self.wins, theirs];
 }
 
@@ -858,14 +883,15 @@ export const MatchRow = React.memo(function MatchRow({
   return (
     <div className={clsx(styles.set, open && styles.setOpen)} data-result={result ?? undefined}>
       <div
-        className={styles.setRow}
+        className={clsx(styles.setRow, set.tournament && styles.tournamentRow)}
         // Only a click on the row itself: a player's hover card and menu are portals, whose clicks React bubbles here.
         onClick={set.games.length > 0 ? (e) => e.currentTarget.contains(e.target as Node) && toggle() : undefined}
       >
+        {set.tournament && <TournamentLine set={set.tournament} />}
         {set.item ? (
           <ServerSet item={set.item} myUid={myUid} replays={set.replays} games={set.games} />
         ) : (
-          <LocalSet games={set.games} me={me} time={set.time} />
+          <LocalSet games={set.games} me={me} time={set.time} tournament={set.tournament} />
         )}
         <div className={styles.tiles} data-part="tiles">
           {set.games.length > 0 ? (
@@ -955,15 +981,17 @@ const OneGameSet = ({
     >
       {picture ? <img className={styles.oneGameStage} src={picture} alt="" draggable={false} /> : null}
       <div
-        className={styles.setRow}
+        className={clsx(styles.setRow, set.tournament && styles.tournamentRow)}
         // Only a click on the row itself: the menu and a player's hover card are portals, whose clicks React bubbles.
         {...rowButton((e) => e.currentTarget.contains(e.target as Node) && actions.select(0))}
+        {...rowMenu((at) => actions.openRowMenu(0, at))}
         data-part="game"
       >
+        {set.tournament && <TournamentLine set={set.tournament} />}
         {set.item ? (
           <ServerSet item={set.item} myUid={myUid} replays={set.replays} games={set.games} />
         ) : (
-          <LocalSet games={set.games} me={me} time={set.time} />
+          <LocalSet games={set.games} me={me} time={set.time} tournament={set.tournament} />
         )}
         <Tooltip title={stage?.name ?? ReplayFileMessages.unknownStage()}>
           <div className={clsx(styles.tiles, styles.oneGame)} data-part="tiles">
@@ -1013,7 +1041,7 @@ const OneGameSet = ({
   );
 };
 
-/** A server set's mode, time, other players and score. */
+/** A server set's mode, time, players (the others; in a team battle everyone, by side) and score. */
 const ServerSet = ({
   item,
   myUid,
@@ -1027,10 +1055,20 @@ const ServerSet = ({
 }) => {
   // A room's team battle: my teammates on my side. A free-for-all: everyone else's place.
   const [mine, others] = matchSides(item, myUid);
+  const inTeams = item.mode === "twos" || (item.mode === "room" && item.room?.mode === "teams");
+  // Teams that changed from game to game (room_runs.ts, a 2v2 match) have no sides: everyone, me first.
+  const sides = inTeams && mine[0]?.team != null && others.length > 0 ? [mine, others] : undefined;
   // A room run's free-for-all or team battle: each player's wins, as a 2v2 match's (a 1v1 run's are the score).
   const runWins = item.mode === "room" && item.room?.mode !== "1v1" && (item.matchIds?.length ?? 1) > 1;
   const showPlaces = item.room?.mode === "ffa" && !runWins;
-  const note = matchNote(item);
+  const tournament = item.room?.tournament;
+  // (A tournament's set is no room of anybody's: its length alone.)
+  const note = tournament ? null : matchNote(item);
+  const fromBracket = resultAmong(
+    tournament,
+    item.players.map((p) => p.uid),
+  );
+  const bestOf = item.room?.set?.bestOf ? RulesetsPageMessages.summaryBestOf(item.room.set.bestOf) : null;
   return (
     <>
       <div className={styles.mode} data-part="mode">
@@ -1039,32 +1077,36 @@ const ServerSet = ({
           {item.game ? `${buildName(item.game) ?? item.game} · ` : null}
           {modeLabel(item.mode, item.room?.mode)}
         </div>
-        {note && (
-          <div className={styles.small}>
-            {note}
-            {/* A room's best-of set (its games are this row), as the Rulesets page names its length. */}
-            {item.room?.set?.bestOf ? ` · ${RulesetsPageMessages.summaryBestOf(item.room.set.bestOf)}` : null}
-          </div>
-        )}
+        {/* A room's best-of set (its games are this row), as the Rulesets page names its length. */}
+        {(note || bestOf) && <div className={styles.small}>{[note, bestOf].filter(Boolean).join(" · ")}</div>}
         {item.room?.ruleset && <RulesetLink ruleset={item.room.ruleset} />}
         <div className={styles.small}>{timeOf(Date.parse(item.createdAt))}</div>
       </div>
       {/* (Not a stop on the whole column, the row's widest: the names' buttons stop their own clicks.) */}
-      <div className={styles.players} data-part="players">
-        {others.map((p) => (
-          <PlayerCell
-            key={p.uid}
-            player={p}
-            fighter={fighterOf(games, p)}
-            showPlace={showPlaces}
-            showWins={item.mode === "twos" || runWins}
-          />
-        ))}
+      <div className={clsx(styles.players, inTeams && !sides && styles.everyone)} data-part="players">
+        {sides
+          ? sides.map((side) => (
+              <TeamSide key={side[0].uid} team={side[0].team}>
+                {side.map((p) => (
+                  <PlayerCell key={p.uid} player={p} fighter={fighterOf(games, p)} />
+                ))}
+              </TeamSide>
+            ))
+          : (inTeams ? [...mine, ...others] : others).map((p) => (
+              <PlayerCell
+                key={p.uid}
+                player={p}
+                fighter={fighterOf(games, p)}
+                showPlace={showPlaces}
+                showWins={item.mode === "twos" || (runWins && !tournament)}
+              />
+            ))}
       </div>
       <div className={styles.score} data-part="score">
         <div className={styles.scoreValue}>{formatMatchScore(item, myUid)}</div>
         <OwnRatingChange player={mine.find((p) => p.uid === myUid)} />
-        <NoWinGamesNote replays={replays} />
+        {/* (Not beside a bracket's result, which can count a game that was quit.) */}
+        <NoWinGamesNote replays={fromBracket ? null : replays} />
       </div>
     </>
   );
@@ -1072,15 +1114,41 @@ const ServerSet = ({
 
 /**
  * A set of games of no server match, as the files say: its mode (the file's name), the time, the other players (every
- * player when the account did not play) and the score.
+ * player when the account did not play, or in a team battle, by side) and the score.
  */
-const LocalSet = ({ games, me, time }: { games: FileResult[]; me: Me; time: number }) => {
+const LocalSet = ({
+  games,
+  me,
+  time,
+  tournament,
+}: {
+  games: FileResult[];
+  me: Me;
+  time: number;
+  /** The tournament's set it was: its bracket's result is the score. */
+  tournament?: MatchSet["tournament"];
+}) => {
   const first = games[0];
   const mine = myPortOf(first, me);
   const myKey = mine != null ? playerKey(first.game.players.find((p) => p.port === mine)!) : undefined;
   const sides = winsByPlayer(games);
-  const others = sides.filter((s) => playerKey(s.player) !== myKey).sort((a, b) => b.wins - a.wins);
-  const [won, lost] = gameRecord(games, me);
+  const result = resultAmong(
+    tournament,
+    first.game.players.map((p) => p.userId),
+  );
+  const wonIt = ({ player }: (typeof sides)[number]) => Number(result?.winners.includes(player.userId ?? "") ?? false);
+  const others = sides
+    .filter((s) => playerKey(s.player) !== myKey)
+    .sort((a, b) => wonIt(b) - wonIt(a) || b.wins - a.wins);
+  // A team battle's sides, mine first; teams that changed from game to game have none (everyone, me first).
+  const inTeams = first.game.isTeams && first.game.players.length > 2;
+  const teams = inTeams && games.every((g) => sameTeams(g, first)) ? sidesOf(first, mine) : undefined;
+  const listed = inTeams ? [...sides.filter((s) => playerKey(s.player) === myKey), ...others] : others;
+  const [won, lost] = !result
+    ? gameRecord(games, me)
+    : me.uid && result.winners.includes(me.uid)
+    ? result.score
+    : [result.score[1], result.score[0]];
   const recordedOn = gameOfRecording(first.game.gameBuild);
   const mode = modeOfFile(first.fileName);
   const count = first.game.players.length;
@@ -1091,7 +1159,7 @@ const LocalSet = ({ games, me, time }: { games: FileResult[]; me: Me; time: numb
     myKey != null ? (
       `${won} - ${lost}`
     ) : others.length === 2 ? (
-      <WinnerFirstScore wins={[others[0].wins, others[1].wins]} />
+      <WinnerFirstScore wins={result?.score ?? [others[0].wins, others[1].wins]} />
     ) : null;
   return (
     <>
@@ -1102,19 +1170,60 @@ const LocalSet = ({ games, me, time }: { games: FileResult[]; me: Me; time: numb
         </div>
         <div className={styles.small}>{timeOf(time)}</div>
       </div>
-      <div className={styles.players} data-part="players">
-        {others.map(({ player, wins }) => (
-          <div key={playerKey(player)} className={styles.player}>
-            <FighterIcon build={first.game.gameBuild} player={player} />
-            <span className={styles.playerName}>{player.displayName || player.tag || player.connectCode}</span>
-            {score == null && <span className={styles.small}>{Messages.twosWins(wins)}</span>}
-          </div>
-        ))}
+      <div className={clsx(styles.players, inTeams && !teams && styles.everyone)} data-part="players">
+        {teams
+          ? teams.map((side) => (
+              <TeamSide key={side[0].port} team={side[0].teamId}>
+                {side.map((player) => (
+                  <LocalPlayer
+                    key={player.port}
+                    build={first.game.gameBuild}
+                    player={player}
+                    wins={
+                      score == null ? sides.find((s) => playerKey(s.player) === playerKey(player))?.wins : undefined
+                    }
+                  />
+                ))}
+              </TeamSide>
+            ))
+          : listed.map(({ player, wins }) => (
+              <LocalPlayer
+                key={playerKey(player)}
+                build={first.game.gameBuild}
+                player={player}
+                wins={score == null || inTeams ? wins : undefined}
+              />
+            ))}
       </div>
       <div className={styles.score} data-part="score">
         {score && (myKey == null || won + lost > 0) ? <div className={styles.scoreValue}>{score}</div> : null}
       </div>
     </>
+  );
+};
+
+/** A player of a set of no server match: their character, name and (with `wins`) the games they won. */
+const LocalPlayer = ({ build, player, wins }: { build: string | undefined; player: PlayerInfo; wins?: number }) => (
+  <div className={styles.player}>
+    <FighterIcon build={build} player={player} />
+    <span className={styles.playerName}>{player.displayName || player.tag || player.connectCode}</span>
+    {wins != null && <span className={styles.small}>{Messages.twosWins(wins)}</span>}
+  </div>
+);
+
+/** One side of a team battle: its players under each other, its colour down their left. */
+const TeamSide = ({ team, children }: { team: number | null | undefined; children: React.ReactNode }) => {
+  const color = team != null ? TEAM_COLORS[team] : undefined;
+  return (
+    <div className={styles.side} data-part="side">
+      <span
+        className={styles.sideBar}
+        title={color ? teamName(team!) : undefined}
+        aria-label={color ? teamName(team!) : undefined}
+        style={{ backgroundColor: color }}
+      />
+      <div className={styles.sidePlayers}>{children}</div>
+    </div>
   );
 };
 
@@ -1179,11 +1288,10 @@ const StageTile = ({ game, me, className }: { game: FileResult; me: Me; classNam
   const picture = game.game.stageId != null ? stageIconOf(game.game.stageId) : undefined;
   const iconOf = useRecordingCharacterIcon(build);
   const won = iWon(game, me);
-  // The player first, then the others by port.
-  const mine = myPortOf(game, me);
-  const players = [...game.game.players].sort(
-    (a, b) => Number(b.port === mine) - Number(a.port === mine) || a.port - b.port,
-  );
+  // The player first, then their teammates, then the others by port.
+  const sides = sidesOf(game, myPortOf(game, me));
+  const players = sides.flat();
+  const winners = new Set(sides.filter(sideWon).flatMap((side) => side.map((p) => p.port)));
   return (
     <Tooltip title={stage?.name ?? ""}>
       <div className={clsx(styles.tile, className)} data-won={won == null ? undefined : String(won)}>
@@ -1193,8 +1301,9 @@ const StageTile = ({ game, me, className }: { game: FileResult; me: Me; classNam
             <RecordingStockIcon
               key={p.port}
               stock={iconOf(p.characterId, p.characterColor)}
-              size={16}
-              className={p.isWinner ? undefined : styles.tileLoser}
+              // (Four fit the tile's width.)
+              size={players.length > 3 ? 11 : players.length > 2 ? 15 : 16}
+              className={winners.has(p.port) ? undefined : styles.tileLoser}
               named={false}
             />
           ))}
@@ -1218,7 +1327,8 @@ const renderLabelOf = (render: RenderJobInfo | undefined) =>
 
 /**
  * What a set's games do: open the stats page (its previous and next are the set's games), Play (the set as the
- * playback's << >>), Render (w/ Music / No Music) and the "..." menu (Reveal location, Delete).
+ * playback's << >>), Render (w/ Music / No Music) and the "..." menu (Reveal location, Delete), which a right click on
+ * the row opens too, with Play.
  */
 function useGameActions(games: FileResult[]) {
   const { replayService, dolphinService } = useServices();
@@ -1229,7 +1339,9 @@ function useGameActions(games: FileResult[]) {
   const renders = useMatchRenders();
   const queryClient = useQueryClient();
   const { showError, showSuccess } = useToasts();
-  const [menu, setMenu] = useState<{ index: number; anchorEl: HTMLElement } | null>(null);
+  const [menu, setMenu] = useState<{ index: number; anchorEl?: HTMLElement } | null>(null);
+  // (Still the closed one's while it fades out.)
+  const [menuPlace, setMenuPlace] = useState<MenuPlace>();
   const [renderMenu, setRenderMenu] = useState<{ index: number; anchorEl: HTMLElement } | null>(null);
   const paths = games.map((g) => g.fullPath);
 
@@ -1251,7 +1363,20 @@ function useGameActions(games: FileResult[]) {
       setRenderMenu({ index, anchorEl });
     }
   };
-  const openMenu = (index: number, anchorEl: HTMLElement) => setMenu({ index, anchorEl });
+  const openMenu = (index: number, anchorEl: HTMLElement) => {
+    setMenu({ index, anchorEl });
+    setMenuPlace(undefined);
+  };
+  const openRowMenu = (index: number, at: MenuPlace) => {
+    setMenu({ index });
+    setMenuPlace(at);
+  };
+  const playFromMenu = () => {
+    if (menu) {
+      play(menu.index);
+    }
+    setMenu(null);
+  };
   const reveal = () => {
     if (menu) {
       window.launcher.shell.showItemInFolder(games[menu.index].fullPath);
@@ -1323,10 +1448,21 @@ function useGameActions(games: FileResult[]) {
     <>
       <IconMenu
         anchorEl={menu?.anchorEl}
+        anchorReference={menuPlace ? "anchorPosition" : "anchorEl"}
+        anchorPosition={menuPlace}
         open={menu != null}
         onClose={() => setMenu(null)}
         onClick={(e) => e.stopPropagation()}
         items={[
+          ...(menuPlace
+            ? [
+                {
+                  onClick: playFromMenu,
+                  icon: <PlayCircleOutlineIcon fontSize="small" />,
+                  label: ReplayFileMessages.launchReplay(),
+                },
+              ]
+            : []),
           { onClick: reveal, icon: <FolderIcon fontSize="small" />, label: FileListMessages.revealLocation() },
           { onClick: remove, icon: <DeleteIcon fontSize="small" />, label: FileListMessages.delete() },
         ]}
@@ -1340,7 +1476,7 @@ function useGameActions(games: FileResult[]) {
       />
     </>
   );
-  return { select, play, openMenu, openRender, cancelRender, renders, menus };
+  return { select, play, openMenu, openRowMenu, openRender, cancelRender, renders, menus };
 }
 
 /**
@@ -1363,6 +1499,7 @@ const SetGames = ({ games, me }: { games: FileResult[]; me: Me }) => {
           onPlay={() => actions.play(index)}
           onRender={(anchorEl) => actions.openRender(index, anchorEl)}
           onMenu={(anchorEl) => actions.openMenu(index, anchorEl)}
+          onRowMenu={(at) => actions.openRowMenu(index, at)}
         />
       ))}
       {actions.menus}
@@ -1382,6 +1519,22 @@ const rowButton = (onClick: (event: React.MouseEvent<HTMLElement>) => void) => (
   },
 });
 
+/** Where a right click was: its menu opens there. */
+type MenuPlace = { left: number; top: number };
+
+/** A game's row with a right-click menu, which controller mode's menu button opens too (lib/controller). */
+const rowMenu = (open: (at: MenuPlace) => void) => ({
+  "data-row-menu": "",
+  onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
+    // (A player's hover card and menu are portals, whose clicks React bubbles here.)
+    if (event.currentTarget.contains(event.target as Node)) {
+      event.preventDefault();
+      event.stopPropagation();
+      open({ left: event.clientX, top: event.clientY });
+    }
+  },
+});
+
 /** One game of an opened set. */
 const SetGame = ({
   file,
@@ -1392,6 +1545,7 @@ const SetGame = ({
   onPlay,
   onRender,
   onMenu,
+  onRowMenu,
 }: {
   file: FileResult;
   number: number;
@@ -1401,15 +1555,15 @@ const SetGame = ({
   onPlay: () => void;
   onRender: (anchorEl: HTMLElement) => void;
   onMenu: (anchorEl: HTMLElement) => void;
+  onRowMenu: (at: MenuPlace) => void;
 }) => {
   const game = file.game;
   const stageIconOf = useStageIcon(gameOfBuild(game.gameBuild) ?? undefined);
   const stage = game.stageId != null ? gameStageInfo(gameOfRecording(game.gameBuild).id, game.stageId) : undefined;
   const picture = game.stageId != null ? stageIconOf(game.stageId) : undefined;
-  const mine = myPortOf(file, me);
-  const players = [...game.players].sort(
-    (a, b) => Number(b.port === mine) - Number(a.port === mine) || a.port - b.port,
-  );
+  const sides = sidesOf(file, myPortOf(file, me));
+  // A team battle's names too: the set's row can't say who played with whom in a game.
+  const named = game.isTeams && game.players.length > 2;
   const playing = usePlaylistStore((store) => store.source === REPLAY_LIST && store.current?.path === file.fullPath);
   const practiceInTraining = usePracticeInTraining();
   const practicable = isPracticable(file);
@@ -1420,24 +1574,35 @@ const SetGame = ({
       ref={ref}
       className={clsx(styles.game, playing && styles.gamePlaying, jumpedTo && styles.jumpedTo)}
       {...rowButton(onSelect)}
+      {...rowMenu(onRowMenu)}
       data-part="game"
     >
       <span className={styles.gameNumber}>G{number}</span>
       {picture ? <img className={styles.gameStage} src={picture} alt="" draggable={false} /> : <span />}
       <span className={styles.gameStageName}>{stage?.name ?? ReplayFileMessages.unknownStage()}</span>
       <span className={styles.gameFighters}>
-        {players.map((p, i) => (
-          <React.Fragment key={p.port}>
-            {i > 0 && (!game.isTeams || p.teamId !== players[i - 1].teamId) && <span className={styles.dim}>vs</span>}
-            <Tooltip title={p.displayName || p.tag || p.connectCode || ""}>
-              <span className={styles.gameFighter}>
-                <FighterIcon
-                  build={game.gameBuild}
-                  player={p}
-                  className={p.isWinner || !game.players.some((q) => q.isWinner) ? undefined : styles.tileLoser}
-                />
-              </span>
-            </Tooltip>
+        {sides.map((side, i) => (
+          <React.Fragment key={side[0].port}>
+            {i > 0 && <span className={styles.dim}>vs</span>}
+            <span className={styles.gameSide}>
+              {side.map((p) => {
+                const name = p.displayName || p.tag || p.connectCode || "";
+                return (
+                  <Tooltip key={p.port} title={name}>
+                    <span className={styles.gameFighter}>
+                      <FighterIcon
+                        build={game.gameBuild}
+                        player={p}
+                        className={
+                          sideWon(side) || !game.players.some((q) => q.isWinner) ? undefined : styles.tileLoser
+                        }
+                      />
+                      {named && <span className={styles.playerName}>{name}</span>}
+                    </span>
+                  </Tooltip>
+                );
+              })}
+            </span>
           </React.Fragment>
         ))}
       </span>
@@ -1534,18 +1699,9 @@ const PlayerCell = ({
   /** A 2v2 match: the games the player's team won (the teams change every game). */
   showWins?: boolean;
 }) => {
-  const team = player.team;
   return (
     <div className={styles.player}>
       {fighter && <FighterIcon build={fighter.build} player={fighter.player} />}
-      {team != null && TEAM_COLORS[team] && (
-        <span
-          title={teamName(team)}
-          aria-label={teamName(team)}
-          className={styles.teamDot}
-          style={{ backgroundColor: TEAM_COLORS[team] }}
-        />
-      )}
       <UserName
         user={{ ...player, displayName: playerName(player) }}
         showBadge={true}

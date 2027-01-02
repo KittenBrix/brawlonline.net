@@ -156,7 +156,7 @@ export const ipc_accountsLauncherSettings = makeEndpoint.main(
 
 export const ipc_accountsLeaderboard = makeEndpoint.main(
   "accounts_leaderboard",
-  <{ limit?: number; after?: string; q?: string; game?: string }>_,
+  <{ limit?: number; after?: string; from?: number; q?: string; game?: string }>_,
   <R<LeaderboardPage>>_,
 );
 
@@ -242,6 +242,12 @@ export const ipc_accountsAdminRenameRoom = makeEndpoint.main(
   "accounts_adminRenameRoom",
   <{ uid: string; code: string; name: string | null }>_,
   <R<string | null>>_,
+);
+
+export const ipc_accountsTournament = makeEndpoint.main(
+  "accounts_tournament",
+  <{ uid: string | null; method: "GET" | "POST" | "PUT" | "DELETE"; path: string; body?: unknown }>_,
+  <R<unknown>>_,
 );
 
 export const ipc_accountsModRoom = makeEndpoint.main(

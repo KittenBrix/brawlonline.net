@@ -67,6 +67,24 @@ pub fn read(list: &str, abi: &str, downloads: &str) -> Result<Releases, String> 
     Ok(found)
 }
 
+fn listed(sums: &str) -> impl Iterator<Item = &str> {
+    sums.lines().filter_map(|line| Some(line.trim().split_once(char::is_whitespace)?.1.trim_start().trim_start_matches('*')))
+}
+
+/// The names of a release's packs for `abi`, by its SHA256SUMS.
+pub fn listed_packs(sums: &str, abi: &str) -> Vec<String> {
+    listed(sums).filter(|name| pack_id(name, abi).is_some()).map(str::to_owned).collect()
+}
+
+/// GitHub's list with one release that is no prerelease, as [`read`] takes it, made of the release's own SHA256SUMS: for
+/// when the API answers no more. `folder`: where its files are. `sizes`: of its packs; one without is left out.
+pub fn list_of_one(tag: &str, sums: &str, folder: &str, sizes: &[(String, u64)]) -> String {
+    let asset = |name: &str, size: u64| serde_json::json!({ "name": name, "size": size, "browser_download_url": format!("{folder}{name}") });
+    let mut assets: Vec<Value> = sizes.iter().map(|(name, size)| asset(name, *size)).collect();
+    assets.extend(listed(sums).filter(|name| name.ends_with(".apk")).chain([SUMS, MANIFEST]).map(|name| asset(name, 0)));
+    serde_json::json!([{ "tag_name": tag, "draft": false, "prerelease": false, "published_at": "", "assets": assets }]).to_string()
+}
+
 struct Release {
     /// The core's version and the rebuild number.
     core: (Version, u32),
