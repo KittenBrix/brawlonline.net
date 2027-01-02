@@ -154,11 +154,11 @@ object EngineHost {
 
   /**
    * When a game freezes or crashes, Android can start its process again with no game in it, and that one stays. Play said
-   * "a game is already running" until the phone got rid of it. This launcher saw its game end, so whats left is not a game.
-   * (Before that it can be a game from an earlier run of the launcher, so its left alone.) true: they are gone.
+   * "a game is already running" until the phone got rid of it, also after the launcher was closed and opened again. A real
+   * game from an earlier run of the launcher still has its screen, so that one is left alone. true: they are gone.
    */
   private fun endStrays(): Boolean {
-    if (endedPid == 0) return false
+    if (endedPid == 0 && gameTasks().isNotEmpty()) return false
     repeat(20) {
       val left = strays()
       if (left.isEmpty()) return true
@@ -234,13 +234,17 @@ object EngineHost {
     if (tell) thread(name = "game-ended") { Native.gameEnded(mine.code ?: codeOf(mine)) }
   }
 
+  /** The games' screens there are, also the ones in the list of apps. */
+  private fun gameTasks(): List<ActivityManager.AppTask> {
+    val names = listOf(EngineActivity::class.java, SdlEngineActivity::class.java, DolphinEngineActivity::class.java).map { it.name }
+    return context.getSystemService(ActivityManager::class.java).appTasks
+      .filter { it.taskInfo?.baseIntent?.component?.className in names }
+  }
+
   /** Of a game whose process was killed, the system keeps the screen, to start it again from the list of apps. */
   private fun removeTask() {
-    val names = listOf(EngineActivity::class.java, SdlEngineActivity::class.java, DolphinEngineActivity::class.java).map { it.name }
     try {
-      context.getSystemService(ActivityManager::class.java).appTasks
-        .filter { it.taskInfo?.baseIntent?.component?.className in names }
-        .forEach { it.finishAndRemoveTask() }
+      gameTasks().forEach { it.finishAndRemoveTask() }
     } catch (e: RuntimeException) {
       Log.i(TAG, "EngineHost: the game's task is gone already ($e)")
     }
