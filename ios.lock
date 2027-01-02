@@ -1,7 +1,7 @@
 {
   "emissary": {
     "repo": "KittenBrix/EmissaryRecomp",
-    "commit": "a7b0975b1f0413aac74f155f962929a1eb60a9e2"
+    "commit": "3bba4e2c6930ee58fe30a901cfae5dbed7e306bc"
   },
-  "follows": "android-v0.2.77"
+  "follows": "android-v0.2.77+ipad9-texture-fix"
 }
