@@ -61,7 +61,8 @@ page; `utils/ipc.ts` lets its handlers register there), the app answering the re
   Interface zoom: 200 % by default (a phone's own size; 100 % is too small to read), and a two-finger pinch
   changes it as Settings > Appearance's slider does. Held upright the page is 980 CSS pixels wide at 100 % and
   narrower as the zoom grows (490 at 200 %); below 760 the sidebar folds to its icons until the player opens it,
-  and Settings' menu narrows.
+  and Settings' menu narrows. Held sideways the page is never narrower than 780, a 19.5:9 phone's width at 200 %: a
+  16:9 screen would get 640 there, and with it the layout for a phone held upright in a page only 360 tall.
 
 Since then (0.2.48-1): highlights saved as videos (the app's Dolphin renders the ticked clips into Movies/Brawl
 Online), the seek bar's Clip and Save as highlight, Other Games rooms and added games played offline (rooms.ts,
