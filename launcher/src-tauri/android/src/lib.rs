@@ -195,6 +195,8 @@ impl Backend {
                 user_data: paths.user_data.to_string_lossy().into_owned(),
                 builds: Arc::new(Vec::new),
                 website: paths.website.clone(),
+                // (The accounts API is at the website's address: common/src/product.rs.)
+                api: paths.website.clone(),
                 games: GAMES.into(),
                 songs: Some(Arc::new(PageSongs(music.clone()))),
                 stages: Some(Arc::new(PageStages(stages.clone()))),
