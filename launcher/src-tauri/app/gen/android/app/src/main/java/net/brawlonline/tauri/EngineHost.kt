@@ -139,16 +139,34 @@ object EngineHost {
 
   /** A game runs, also one of an earlier run of the launcher that has not come back to this one yet. */
   @JvmStatic
-  fun running(): Boolean = synchronized(lock) { session != null || strayProcess() }
+  fun running(): Boolean = synchronized(lock) { session != null || (strays().isNotEmpty() && !endStrays()) }
 
   /** Whether an SDL library reads a disc image (EngineProbe.kt): its code, 0 for yes, or -1 without an answer. */
   @JvmStatic
   fun probeDisc(library: String, image: String): Int = EngineProbe.ask(context, library, image)
 
-  private fun strayProcess(): Boolean {
+  /** Games' processes that no session here is for. */
+  private fun strays(): List<Int> {
     val names = PROCESSES.map { context.packageName + it }
     val processes = context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()
-    return processes.any { it.processName in names && it.pid != endedPid }
+    return processes.filter { it.processName in names && it.pid != endedPid }.map { it.pid }
+  }
+
+  /**
+   * When a game freezes or crashes, Android can start its process again with no game in it, and that one stays. Play said
+   * "a game is already running" until the phone got rid of it. This launcher saw its game end, so whats left is not a game.
+   * (Before that it can be a game from an earlier run of the launcher, so its left alone.) true: they are gone.
+   */
+  private fun endStrays(): Boolean {
+    if (endedPid == 0) return false
+    repeat(20) {
+      val left = strays()
+      if (left.isEmpty()) return true
+      if (it == 0) Log.w(TAG, "EngineHost: processes $left are left from a game that ended, they are killed")
+      left.forEach(Process::killProcess)
+      Thread.sleep(50)
+    }
+    return strays().isEmpty()
   }
 
   private fun askToStop(game: IGame) {
