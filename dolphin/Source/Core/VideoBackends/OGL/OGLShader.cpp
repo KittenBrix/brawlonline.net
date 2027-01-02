@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "VideoBackends/OGL/OGLConfig.h"
 #include "VideoBackends/OGL/ProgramShaderCache.h"
 
 #include "VideoCommon/ShaderCompileUtils.h"
@@ -129,7 +130,7 @@ OGLShader::OGLShader(ShaderStage stage, GLenum gl_type, GLuint gl_id, std::strin
     : AbstractShader(stage), m_id(ProgramShaderCache::GenerateShaderID()), m_type(gl_type),
       m_gl_id(gl_id), m_source(std::move(source)), m_name(std::move(name))
 {
-  if (!m_name.empty() && g_backend_info.bSupportsSettingObjectNames)
+  if (m_gl_id != 0 && !m_name.empty() && g_backend_info.bSupportsSettingObjectNames)
   {
     glObjectLabel(GL_SHADER, m_gl_id, (GLsizei)m_name.size(), m_name.c_str());
   }
@@ -154,6 +155,16 @@ OGLShader::~OGLShader()
     glDeleteProgram(m_gl_compute_program_id);
 }
 
+GLuint OGLShader::GetGLShaderID() const
+{
+  // (Two compiler threads may want the same one.)
+  std::call_once(m_compile_once, [this] {
+    if (m_gl_id == 0)
+      m_gl_id = ProgramShaderCache::CompileSingleShader(m_type, m_source);
+  });
+  return m_gl_id;
+}
+
 std::unique_ptr<OGLShader> OGLShader::CreateFromSource(ShaderStage stage, std::string_view source,
                                                        VideoCommon::ShaderIncluder* shader_includer,
                                                        std::string_view name)
@@ -165,9 +176,13 @@ std::unique_ptr<OGLShader> OGLShader::CreateFromSource(ShaderStage stage, std::s
   if (stage != ShaderStage::Compute)
   {
     GLenum shader_type = GetGLShaderTypeForStage(stage);
-    GLuint shader_id = ProgramShaderCache::CompileSingleShader(shader_type, source_str);
-    if (!shader_id)
-      return nullptr;
+    GLuint shader_id = 0;
+    if (!g_ogl_config.bIsES || !DeferShaderCompiles::IsOn())
+    {
+      shader_id = ProgramShaderCache::CompileSingleShader(shader_type, source_str);
+      if (!shader_id)
+        return nullptr;
+    }
 
     return std::make_unique<OGLShader>(stage, shader_type, shader_id, std::move(source_str),
                                        std::move(name_str));

@@ -731,7 +731,10 @@ void ShaderCache::LoadPipelineCache(T& cache, Common::LinearDiskCache<DiskKeyTyp
         return false;
       }
 
-      auto config = this_ptr->GetGXPipelineConfig(real_uid);
+      const auto config = [&] {
+        const DeferShaderCompiles defer;
+        return this_ptr->GetGXPipelineConfig(real_uid);
+      }();
       if (!config)
         return false;
 
