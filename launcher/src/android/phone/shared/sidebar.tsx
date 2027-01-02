@@ -2,7 +2,7 @@
 // ring, play dialogs) in a column of the phone's own. The phone bundles use this module wherever the app imports
 // @/app/shell/sidebar; this file's own import of it is upstream's.
 //
-// copy-of: renderer/app/shell/sidebar.tsx Sidebar e7bee0a3
+// copy-of: renderer/app/shell/sidebar.tsx Sidebar bf3791ec
 // copy-of: renderer/app/shell/sidebar.tsx ToolsMenu 9cf5ec6e
 // copy-of: renderer/app/shell/sidebar.tsx LogoButton 541c2cd5
 import { PRODUCT_NAME } from "@common/product";
@@ -40,6 +40,7 @@ import { useSettingsModal } from "@/lib/hooks/use_settings_modal";
 import { useShownVersion } from "@/lib/hooks/use_shown_version";
 import { useToasts } from "@/lib/hooks/use_toasts";
 import { openLatestIosRelease } from "@/lib/ios_release";
+import { CalledSets } from "@/pages/tournaments/called_box";
 import { useServices } from "@/services";
 
 import { OldAppFirstRun } from "./old_app_import";
@@ -49,7 +50,7 @@ import { PhoneMessages } from "./phone.messages";
 // eslint-disable-next-line import/export
 export * from "@/app/shell/sidebar";
 
-const { NavLink, PlayDialogs, SetupStatus, TournamentsLink, useNavIndicator } = upstream;
+const { AdminButton, NavLink, PlayDialogs, SetupStatus, TournamentsLink, useNavIndicator, useShownPages } = upstream;
 
 /**
  * Open, or folded to its icons; remembered on this phone. `auto` (until the player picks) folds it held upright.
@@ -78,6 +79,8 @@ const PhoneSidebar = ({ items }: { items: readonly NavItem[] }) => {
   const toolTip = folded ? "right" : undefined;
   const foldLabel = folded ? Messages.openSidebar() : Messages.foldSidebar();
   const { navRef, indicatorRef } = useNavIndicator(folded);
+  // Tournaments only shows if the server lets this player see it
+  const pages = useShownPages(items);
 
   return (
     <>
@@ -102,10 +105,11 @@ const PhoneSidebar = ({ items }: { items: readonly NavItem[] }) => {
             <SetupStatus folded={folded} />
             <nav ref={navRef} className={styles.nav} data-indicator="">
               <span ref={indicatorRef} className={styles.indicator} aria-hidden="true" />
-              {items.map((item) => (
+              {pages.map((item) => (
                 <NavLink key={item.subpath} item={item} folded={folded} />
               ))}
               <TournamentsLink folded={folded} />
+              <AdminButton folded={folded} />
             </nav>
           </div>
         </div>
@@ -139,6 +143,7 @@ const PhoneSidebar = ({ items }: { items: readonly NavItem[] }) => {
               </Tooltip>
             </div>
           )}
+          <CalledSets folded={folded} />
           <QueueBox folded={folded} />
           {currentUser ? (
             <UserMenu user={currentUser} handleError={showError} variant={folded ? "folded" : "sidebar"} />
