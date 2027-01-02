@@ -45,11 +45,11 @@ impl File {
 
 /// A Mario's file: a ball of `rings` x 2 `rings` squares, all of them in one primitive, around the bone HeadN.
 fn ball(rings: usize) -> Vec<u8> {
-    ball_with_head(rings, 0.0)
+    ball_with_head(rings, 0.0, false)
 }
 
-/// The same, the matrix of HeadN `up` above its own numbers.
-fn ball_with_head(rings: usize, up: f32) -> Vec<u8> {
+/// The same, the matrix of HeadN `up` above its own numbers, and painted white if asked (its black else).
+fn ball_with_head(rings: usize, up: f32, white: bool) -> Vec<u8> {
     let mut f = File(b"bres".to_vec());
     f.0.resize(16, 0);
     f.0[13] = 16;
@@ -106,8 +106,16 @@ fn ball_with_head(rings: usize, up: f32) -> Vec<u8> {
     }
     let (materials, entries) = f.group(&["Skin"]);
     section(&mut f, 6, materials);
-    let material = f.space(0x600);
+    let material = f.space(0x700);
     f.point(materials, entries[0], material);
+    if white {
+        // (One step that is just the light times two, as parts without textures are painted for half of it.)
+        f.put(material + 0x28, 0x440);
+        f.0[material + 0x440 + 12] = 1;
+        f.0[material + 0x440 + 32..][..5].copy_from_slice(&[0x61, 0xC0, 0x18, 0xFF, 0xFA]);
+        f.0[material + 0x3EC + 4..][..4].fill(255);
+        f.put(material + 0x3EC + 12, 2);
+    }
 
     let (objects, entries) = f.group(&["Ball"]);
     section(&mut f, 8, objects);
@@ -169,8 +177,17 @@ fn a_primitive_of_many_points_is_drawn_whole() {
 }
 
 #[test]
+fn white_parts_dont_burn_out() {
+    let made = render(&ball_with_head(12, 0.0, true), "Mario").unwrap();
+    let solid: Vec<_> = made.csp.rgba.chunks_exact(4).filter(|p| p[3] == 255).collect();
+    let burnt = solid.iter().filter(|p| p[..3].iter().all(|&c| c > 250)).count() as f32 / solid.len() as f32;
+    let bright = solid.iter().filter(|p| p[1] > 150).count() as f32 / solid.len() as f32;
+    assert!(burnt < 0.2 && bright > 0.3, "burnt {burnt}, bright {bright}");
+}
+
+#[test]
 fn a_head_is_where_the_game_puts_it() {
-    let [usual, moved] = [0.0, 5.0].map(|up| render(&ball_with_head(12, up), "Mario").unwrap());
+    let [usual, moved] = [0.0, 5.0].map(|up| render(&ball_with_head(12, up, false), "Mario").unwrap());
     assert!(usual.csp == moved.csp && usual.stc == moved.stc);
 }
 
