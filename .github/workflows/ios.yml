@@ -385,6 +385,7 @@ jobs:
           app="$RUNNER_TEMP/dd/Build/Products/release-iphoneos/Brawl Online.app"
           test -f "$app/dsp_coef.bin" -a -f "$app/bundled/plugins/PPOnline.rel" -a -f "$app/dist/renderer/index.html"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$app/Info.plist"
+          rm -rf out   # a self-hosted runner still has the last build's .ipa there, and out/*.ipa is what is published
           mkdir -p "$RUNNER_TEMP/ipa/Payload" out
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/BrawlOnline-$TAG-iOS.ipa" Payload)
