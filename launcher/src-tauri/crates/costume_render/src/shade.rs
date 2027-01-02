@@ -25,6 +25,8 @@ const RIM_BOOST: f32 = 5.0;
 const RIM_LIMIT: f32 = 0.5;
 const RIM_WIDTH: f32 = 1.8;
 const RIM_ANGLE: f32 = 0.15;
+/// The light from behind made a white line on top of tails and hats, so only a bit of it stays.
+const BACK_SHINE: f32 = 0.15;
 /// Keeps surfaces from shading themselves.
 const SHADOW_LIFT: f32 = 0.012;
 /// How far mirrors go towards the game's own shading.
@@ -410,7 +412,7 @@ impl Scene<'_> {
             for j in 0..3 {
                 let mut added = light.colour[j] * shine;
                 if from_behind {
-                    added *= boost;
+                    added *= boost * BACK_SHINE;
                     added *= (tint[j] + (1.0 - tint[j]) * rim) / (1.0 + added / limit);
                 } else {
                     added = added * FRONT_SHINE;

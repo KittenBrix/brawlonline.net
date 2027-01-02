@@ -32,6 +32,7 @@ mod tables;
 mod tests;
 mod texture;
 mod vec3;
+mod worn;
 
 pub use costume::own_name;
 use costume::Costume;
@@ -135,6 +136,7 @@ pub fn render(pac: &[u8], fighter: &str) -> Result<Pictures, &'static str> {
     aim_reflections(&mut mesh, &view);
     combiner::measure_reflections(&mut mesh, view.back);
     combiner::find_see_through(&mut mesh);
+    mesh.lift_chains(view.back);
 
     let in_place = has_head && is_in_place(&pose.usual_head, head);
     let csp = if in_place { crop(&pose.csp) } else { fit_body(&pose.csp, &pose.usual_body, body) };

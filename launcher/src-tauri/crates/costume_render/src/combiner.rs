@@ -130,6 +130,9 @@ fn passes(how: i32, value: i32, limit: i32) -> bool {
     }
 }
 
+/// How much glasses cover of whats behind them.
+const GLASS: f32 = 0.55;
+
 /// How much of a pixel a cutout material covers.
 pub fn coverage(mesh: &Mesh, m: &Material, t: &Triangle, b: f32, c: f32) -> f32 {
     let uv = mesh.uv_at(t, b, c);
@@ -144,6 +147,8 @@ pub fn coverage(mesh: &Mesh, m: &Material, t: &Triangle, b: f32, c: f32) -> f32 
     };
     if !is_kept(m, alpha) {
         0.0
+    } else if m.glass {
+        GLASS
     } else if m.blend {
         alpha
     } else {

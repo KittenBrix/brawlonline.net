@@ -87,6 +87,8 @@ pub struct Material<'a> {
     /// The reflection turns white at its edge.
     pub halo: bool,
     pub cutout: bool,
+    /// Glasses you can see the eyes through.
+    pub glass: bool,
     pub see_through: bool,
     pub floats: bool,
     pub painted: bool,
@@ -180,6 +182,7 @@ impl<'a> Material<'a> {
             reflects: false,
             halo: false,
             cutout: false,
+            glass: false,
             see_through: false,
             floats: false,
             painted: false,

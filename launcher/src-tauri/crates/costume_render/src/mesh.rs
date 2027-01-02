@@ -51,6 +51,8 @@ pub struct Mesh<'a> {
     loose_weight: Vec<f32>,
     pub uvs: Vec<[f32; UV_SLOTS]>,
     edges: Vec<Edge>,
+    /// The points of each chain, and how far it comes out of the neck.
+    chains: Vec<(std::ops::Range<usize>, f32)>,
 }
 
 /// A model's bones as the pose has them.
@@ -209,6 +211,10 @@ fn prepare_material<'a>(costume: &mut Costume<'a>, m: &mut Material<'a>, part: &
         m.halo |= layer.projection != Projection::Uv && has_bright_edge(texture);
     }
     m.cutout = (m.blend && (!m.simple || has_alpha)) || (tests_alpha && has_alpha);
+    // (Most skins have solid glasses, which hide the eyes.)
+    if !m.cutout && crate::worn::is_glasses(m.name) {
+        (m.glass, m.cutout) = (true, true);
+    }
     let painted_on = || part.points.iter().any(|p| p.uv[DYE_SLOT..].iter().any(|&c| c < 0.96 * m.full_light));
     if m.dyed == Dye::Maybe && m.uses_light && painted_on() {
         m.dyed = Dye::Yes;
@@ -408,6 +414,16 @@ impl<'a> Mesh<'a> {
         }
     }
 
+    /// Chains sink into the neck in the pose, so they count as a bit closer to the camera.
+    pub fn lift_chains(&mut self, towards_camera: Vec3) {
+        const LIFT: f32 = 0.18;
+        for (points, size) in std::mem::take(&mut self.chains) {
+            for at in &mut self.flat[points] {
+                *at = *at + towards_camera * (size * LIFT);
+            }
+        }
+    }
+
     /// Hair left out of the icon closes up where it starts instead of being sliced.
     pub fn close_loose_ends(&mut self) {
         for i in 0..self.positions.len() {
@@ -457,6 +473,10 @@ impl<'a> Mesh<'a> {
             let first_point = self.positions.len() as u32;
             self.place_points(actor, &model, &posed, part, sticker.as_deref(), shift);
             self.split_triangles(part, first_point, first_material + part.material, flip);
+            if let Some(size) = crate::worn::chain_size(part) {
+                let scale = vec3(p[0], p[4], p[8]);
+                self.chains.push((first_point as usize..self.positions.len(), size * scale.dot(scale).sqrt()));
+            }
         }
         self.materials.append(&mut materials);
         costume.models[which] = model;
