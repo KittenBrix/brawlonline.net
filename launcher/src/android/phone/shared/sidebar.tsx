@@ -18,7 +18,7 @@ import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { clsx } from "clsx";
 import log from "electron-log";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 
 import { HeaderMessages } from "@/app/header/header.messages";
 import { UserMenu } from "@/app/header/user_menu/user_menu";
@@ -50,7 +50,15 @@ import { PhoneMessages } from "./phone.messages";
 // eslint-disable-next-line import/export
 export * from "@/app/shell/sidebar";
 
-const { AdminButton, NavLink, PlayDialogs, SetupStatus, TournamentsLink, useNavIndicator, useShownPages } = upstream;
+const { AdminButton, NavLink, PlayDialogs, SetupStatus, TournamentsLink, useNavIndicator } = upstream;
+
+/** (The old Android app cant make a Wii card, so it has no Wii page. The Tauri apps do.) */
+// eslint-disable-next-line import/export -- this file's own wins over the star export's (as in skins_parts.tsx)
+export const useShownPages: typeof upstream.useShownPages = (items) => {
+  const pages = upstream.useShownPages(items);
+  const tauri = window.launcher?.bootstrap?.isTauriMobile === true;
+  return useMemo(() => (tauri ? pages : pages.filter((page) => page.subpath !== "wii")), [pages, tauri]);
+};
 
 /**
  * Open, or folded to its icons; remembered on this phone. `auto` (until the player picks) folds it held upright.

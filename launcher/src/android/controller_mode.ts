@@ -7,7 +7,14 @@ import { ipc_controllerStateEvent, ipc_setControllerMode } from "../main/ipc";
 import type { ControllerState } from "../main/types";
 
 export function setupControllerMode() {
-  const state = (): ControllerState => ({ gameOpen: gameOpenNow(), adapter: "none", controllers: 0, buttons: 0 });
+  const state = (): ControllerState => ({
+    gameOpen: gameOpenNow(),
+    adapter: "none",
+    controllers: 0,
+    buttons: 0,
+    stickX: 0,
+    stickY: 0,
+  });
   let on = false;
   let told = gameOpenNow();
   useDolphinStore.subscribe(() => {
