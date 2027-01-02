@@ -163,7 +163,8 @@ fi
 
 # 2. EmissaryRecomp
 rm -rf emissary
-git clone -q --filter=blob:none --branch master "https://github.com/$EMISSARY_REPO.git" emissary
+# The whole thing, not --filter=blob:none: git then asks our fork for files only upstream has, and the merge fails (0.2.84).
+git clone -q --branch master "https://github.com/$EMISSARY_REPO.git" emissary
 (
   cd emissary
   git checkout -q "${EMISSARY_REF:-master}"
