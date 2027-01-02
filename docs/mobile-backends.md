@@ -203,7 +203,7 @@ pruning run logs, and touch controls off in a playback.
   into a start, and `DolphinEngineActivity` opens Dolphin's own screens in a process `:dolphin`. Its DolphinTool is
   there too, as `libdolphintool.so`: a program, linked to where upstream looks for it (`link_tool`), which reads the
   character icons and the rest of the launcher's look off the disc image. Not there: anything that needs a Dolphin
-  without a window (live previews, videos, pictures of skins; `dolphin_programs_absent`), nor the games that Other Games
+  without a window (live previews, videos; `dolphin_programs_absent`), nor the games that Other Games
   lists by itself (`refresh_built_in`). Without the option the app is as before, `PPO_ANDROID_DOLPHIN` unset.
 - **SpawnHost (desktop).** On desktop upstream spawns programs itself and that stays. SpawnHost exists for tests with a fake program, and
   for a desktop Dragoon if the owner wants one (question 4).
